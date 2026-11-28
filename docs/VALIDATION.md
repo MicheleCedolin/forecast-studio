@@ -107,6 +107,14 @@ compared with the Python engine's forecasts on NN5 weekly/daily and synthetic se
 also offers R library counterparts of several of them (`src/tsfstudio/r/lib/extra_models.R`); how far their forecasts differ is stated in
 `src/tsfstudio/app/models_info.py` (`R_NOTES`).
 
+## 2c. Platform-specific tolerance: C++ thief / mapa against the Windows-R reference
+`tests/test_cpp_engine.py::test_temporal_aggregation_reproduces_r` keeps its 1e-12 bound for every series on Windows, where
+`tests/golden/r_temporal` was made. On other platforms, one quarterly series (row 3) only has to be within 1e-5. The observed differences
+on Linux/glibc are 1.4e-6 (thief) and 1.2e-6 (mapa). The reason: the series' ETS(M,N,A) fit has alpha and gamma near their lower bounds.
+For some Nelder-Mead trial points, R_cpolyroot's root of modulus 1 lands on the admissibility cut-off of 1 + 1e-10, so whether the point is
+accepted depends on the last bit of the C library's `hypot()`. With a Windows-like `hypot` the series matches to 1.3e-15. The evidence is
+in the comment above `TEMPORAL_LIBM_SENSITIVE` in that file. All other series, monthly and quarterly, keep 1e-12 on every platform.
+
 ## 3. Verified here (in an environment without R)
 The job protocol (column-major reading, fallback/NA counters, progress, error and crash messages, cancellation) with an `Rscript` mock; the runner, missing-value
 policies, splitting, manifest, memory and run-time estimator are tested with the reference engine. R itself, PyTorch and Docker cannot be run in this environment
