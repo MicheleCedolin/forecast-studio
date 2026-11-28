@@ -1,0 +1,67 @@
+/* Forecast Studio shared design tokens (both editions; UI review 28 Nov 2026, H4).
+
+   The brand is the local app's manuscript page: Latin Modern type, navy ink, a yellow highlighter for selection and the
+   forecast horizon, a red pen for warnings, a grey pencil for secondary text, hairline rules instead of cards, and a
+   margin note. This file holds only custom properties (no selectors other than :root), so it can be linked before any
+   page's own stylesheet. The canonical copy is src/tsfstudio/app/static/shared/tokens.css; tools/sync_shared_ui.py
+   copies it to web/shared/ (tests/test_app_shared_ui.py checks that the copies are identical).
+
+   Fonts: the --serif and --sans stacks name "LM Roman" and "LM Sans" first. A page that wants them declares the
+   @font-face rules itself (the local app serves static/fonts/*.woff, about 300 kB); without them the stacks fall back to
+   Cambria/Georgia and Segoe UI/Helvetica.
+
+   Colour roles:
+     --paper page background      --white  surface (tables, charts, fields)   --ink  text and primary action
+     --ink-2 secondary text       --pencil muted text, history line            --rule / --rule-soft  hairlines
+     --hl highlighter (selection, forecast horizon, significant leader)        --hl-soft hover on ghost buttons
+     --hl-ink text on the highlighter (dark in both themes)                    --sel-bg selected row
+     --pen / --pen-soft warning and error                                       --blue links, forecast line, focus
+     --ok positive state          --on-ink text on an ink-filled control        --hover neutral row hover
+     --band-op opacity of the forecast-horizon band in charts
+   Spacing: --s-1 … --s-6 (4, 8, 12, 16, 24, 40 px). Type scale: --fs-xs … --fs-xl (sans for controls and data,
+   serif for text). Dark mode follows the system setting; <html data-theme="light|dark"> overrides it.
+*/
+:root {
+  --paper: #f5f7f8;
+  --white: #ffffff;
+  --ink: #12294b;
+  --ink-2: #34496b;
+  --pencil: #586a7e;
+  --rule: #c5d0d9;
+  --rule-soft: #e2e8ed;
+  --hl: #ffe45c;
+  --hl-soft: #fff1a3;
+  --pen: #b3261e;
+  --pen-soft: #fbe9e7;
+  --blue: #2457c5;
+  --ok: #1c6b4a;
+  --on-ink: #ffffff;
+  --ink-hover: #0b1d38;
+  --hl-ink: #12294b;
+  --field-border: #98a9b9;
+  --placeholder: #586a7e;      /* = --pencil: placeholders carry real defaults (UI review L6: 5.6:1 on white) */
+  --sel-bg: #fffbe0;
+  --veil: rgba(255, 255, 255, .58);
+  --band-op: .25;              /* forecast-horizon band (UI review M1); a 2 px top rule in --hl carries the cue */
+  --hover: rgba(18, 41, 75, .05);
+  --eng-no: #8796a6;           /* struck-through engine badge (UI review L7) */
+  color-scheme: light;
+
+  --serif: "LM Roman", "Latin Modern Roman", "Cambria", "Georgia", serif;
+  --sans: "LM Sans", "Latin Modern Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 40px;
+  --fs-xs: 12.5px; --fs-sm: 13.5px; --fs-ui: 14.5px; --fs-body: 18px; --fs-note: 16.5px; --fs-h3: 20px; --fs-h2: 27px; --fs-xl: 31px;
+  --radius: 3px;
+  --rule-w: 1px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --paper: #11171e; --white: #19222c; --ink: #e3eaf1; --ink-2: #b9c6d3; --pencil: #93a3b4; --rule: #364452; --rule-soft: #26313d;
+  --hl: #e9cc45; --hl-soft: #3d3716; --pen: #ff8a80; --pen-soft: #3e1f1d; --blue: #86a9ff; --ok: #5cc995;
+  --on-ink: #11171e; --ink-hover: #ffffff; --hl-ink: #12294b; --field-border: #4c5c6d; --placeholder: #93a3b4; --sel-bg: #302c12;
+  --veil: rgba(25, 34, 44, .6); --band-op: .16; --hover: rgba(227, 234, 241, .06); --eng-no: #8a99a9; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --paper: #11171e; --white: #19222c; --ink: #e3eaf1; --ink-2: #b9c6d3; --pencil: #93a3b4; --rule: #364452; --rule-soft: #26313d;
+  --hl: #e9cc45; --hl-soft: #3d3716; --pen: #ff8a80; --pen-soft: #3e1f1d; --blue: #86a9ff; --ok: #5cc995;
+  --on-ink: #11171e; --ink-hover: #ffffff; --hl-ink: #12294b; --field-border: #4c5c6d; --placeholder: #93a3b4; --sel-bg: #302c12;
+  --veil: rgba(25, 34, 44, .6); --band-op: .16; --hover: rgba(227, 234, 241, .06); --eng-no: #8a99a9; color-scheme: dark; }
