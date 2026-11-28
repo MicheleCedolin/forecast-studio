@@ -174,6 +174,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(s.run_series(rid, q("name", "")))
                 if sub == "names":
                     return self._json({"names": s.run_series_names(rid)})
+                if sub == "zip" and len(parts) == 3:              # every output file of the run (UI review M8)
+                    body, name = s.run_zip(rid)
+                    return self._send(200, body, "application/zip", {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
                 if sub == "file" and len(parts) == 4:
                     p, dl = s.run_file(rid, parts[3])
                     ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
@@ -182,6 +185,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, p.read_bytes(), ctype, {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(dl)}"})
             if head == "jobs" and len(parts) == 2:
                 return self._json(s.job(parts[1]))
+            if parts == ["rank"]:                                  # UI review H2: /api/rank?runs=a,b,c&metric=MASE&benchmark=a
+                runs = [r for r in (q("runs", "") or "").split(",") if r]
+                return self._json(s.rank(runs, q("metric", "MASE") or "MASE", q("benchmark") or None))
             if parts == ["features"]:
                 return self._json(s.features(self._feat_query(qs)))
             if parts == ["features", "pca"]:
@@ -200,6 +206,9 @@ class Handler(BaseHTTPRequestHandler):
             if parts == ["run"]:
                 body = self._body_json()
                 return self._json(s.start_run(body.get("config") or {}, confirm_long=bool(body.get("confirm_long"))))
+            if parts == ["study"]:                                 # UI review H1: several models as one job
+                body = self._body_json()
+                return self._json(s.start_study(body.get("configs") or [], confirm_long=bool(body.get("confirm_long"))))
             if parts == ["features"]:
                 return self._json(s.start_features(self._body_json()))
             if head == "jobs" and len(parts) == 3 and parts[2] == "cancel":

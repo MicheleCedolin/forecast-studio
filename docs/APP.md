@@ -21,18 +21,41 @@ runs `runs/` (`$TSFSTUDIO_RUNS_DIR`), uploads `uploads/` (`$TSFSTUDIO_UPLOADS_DI
 | Step | What you do | In the background |
 |---|---|---|
 | 1 Data | Choose one of the 43 catalogue datasets or an uploaded `.tsf`/`.xlsx` file | When chosen, frequency, horizon, number of series, length, share of missing and zero values, demand pattern (ADI/CV²) and sample series are extracted automatically |
-| 2 Model | 21 methods in three groups (local, intermittent demand, global); Python or R engine | If the engine is not installed the method is marked and cannot be started |
-| 3 Settings | Horizon, lag, number of series, rounding to integers, missing values, measures, model-specific parameters | Defaults are the values from your study; a changed field is highlighted and one click returns it to the default |
-| 4 Run | Pre-run check (number of series, horizon, memory, time), optional 8-series time measurement, start, cancel | A run longer than 15 minutes asks for a confirmation tick; it does not start if memory will not suffice |
-| 5 Results | Summary table, forecast diagnostics, sample-series chart, error distribution, per-series error table, file download | Everything is read from the files under `runs/<run>/` |
+| 2 Model | Tick one method, or several for a **study**; each row has its own engine choice (Py / R / C++). Search box and filter chips (Available only, on by default; Py, R, C++; Suggested for this data). A "Suggested for &lt;dataset&gt;" group on top comes from the catalogue (the reference study's methods) and the demand profile (the Croston family when more than half of the profiled series are intermittent or lumpy) | Models whose engines are not installed are folded into "N models need extra packages". Keyboard: Up/Down between rows, Space ticks, Left/Right change the row's engine |
+| 3 Settings | Purpose (**Test a method** / **Forecast the future**), horizon, lag, number of series, rounding to integers, missing values, measures, rolling origin, prediction intervals, model-specific parameters | Defaults are the values from the reference study (catalogue data) or the file header (uploads); a changed field is highlighted and one click returns it to the default. In a study every method runs with its own default model settings |
+| 4 Run | Pre-run check (number of series, horizon, memory, time; for a study one row per model and the summed time), optional 8-series time measurement, start, cancel | A run (or study) longer than 15 minutes asks for a confirmation tick; it does not start if memory will not suffice. Progress is one progress bar ("model 2 of 5, series 40/111"); stage changes are announced to screen readers |
+| 5 Results | Summary table, forecast diagnostics, sample-series chart (real dates on the first, cut-off and last ticks; readout by mouse, touch or Left/Right on the focused chart), error distribution, per-series error table, files with one line of explanation each, **Download all (.zip)** | Everything is read from the files under `runs/<run>/`. A forecast of the future shows the chart and files only (there is nothing to score) |
 
 **Margin note.** When you hover over (or focus with the keyboard) a model, a setting, a measure or a dataset, its explanation appears in the right column:
 how it works, when to use it, what to watch out for, what each engine offers, run time, references. On narrow screens it opens as a bottom panel
 that can be collapsed. In the references, the **citation verified** tag appears only on citations that were matched against a bibliographic record page; the others
 are marked **citation to be verified** (check them before publication).
 
-**Past runs.** The link in the left column lists all runs in the `runs/` folder. Two or more ticked runs are shown side by side per measure
-(mean or median; the lowest value in each measure is highlighted). A warning is given for different datasets or horizons.
+**Studies (several models at once).** Ticking more than one model in step 2 turns the run into a study: one server job (`POST /api/study`)
+runs the (method, engine) pairs one after another with the same settings, with the same progress, cancel and one-job-at-a-time rules as a
+single run. A model that fails is reported and the others still run. When the study finishes, Past runs opens with the comparison of its runs.
+One ticked model is the usual single run (`POST /api/run`, unchanged).
+
+**Past runs, comparison and ranking.** The link in the left column lists all runs in the `runs/` folder (the lead shows only the folder name;
+the full path is in its tooltip). Two or more ticked runs are shown side by side per measure (mean or median). For comparable runs (same
+dataset, horizon, number of origins and series) `GET /api/rank?runs=a,b,c&metric=MASE&benchmark=<run>` wraps `tsfstudio.ranking`:
+
+* each cell carries its position by **mean rank** over the series (1 = best; ties share the mean rank); the first place is bold, and only a
+  *significant* leader is highlighted in yellow (Friedman test p < 0.05 and a lead larger than the Nemenyi critical difference for three or
+  more runs; a Wilcoxon signed-rank test for two);
+* a "relative to" select (default: the Seasonal naive run if one is ticked) adds the geometric mean of the per-series ratios of the chosen
+  measure to the benchmark's (AvgRelMAE form; Davydenko & Fildes 2013);
+* with three or more runs a critical-difference diagram (Demšar 2006) shows the mean ranks, the CD and bars joining runs that are not
+  significantly different, with the Friedman p-value.
+ME and Percent bias are ranked by their absolute value and coverage by its distance from the nominal level. Runs that are not comparable
+get the reason instead of ranks.
+
+**Forecast the future.** In Settings, *Forecast the future* fits the model on every observation and forecasts H steps beyond the data
+(`RunConfig.mode = "future"`, `runner.prepare_future`). With prediction intervals (80% and 95% are ticked when you switch) the bounds are
+split-conformal, calibrated on the model's errors over the last H observations (the same code as the test mode, `tsfstudio.intervals`);
+bounds that fall on the wrong side of the forecast are moved to it and counted in the manifest. Outputs: `forecasts.csv/xlsx`,
+`forecast_table.csv` (one row per series and step, with the date and the bounds), `intervals.csv`, `fallbacks.csv`, `manifest.json`
+(`"mode": "future"`); no actuals or measures. Rolling origin is not available in this mode.
 
 ## Design decisions and their rationale
 
@@ -49,7 +72,7 @@ are marked **citation to be verified** (check them before publication).
 The application binds to `127.0.0.1` only. Because another page in the browser can send requests to a local application too: (1) the `Host` header
 may only be `127.0.0.1`/`localhost`/`[::1]` (against DNS rebinding); (2) every `/api` request must carry the random token generated at start-up; (3) the client never sends a file path: datasets are chosen by catalogue name or by `upload:<name>`, and downloads are
 limited to the outputs recorded in the run's manifest; (4) uploads are limited to 400 MB, the uploaded file name is sanitised and an existing file is not overwritten.
-These properties are tested in `tests/test_app_server.py`.
+These properties are tested in `tests/test_app_server.py`. When the server rejects the token (for example after the application was restarted), the page shows a persistent banner with **Reload page** instead of a passing message.
 
 ## Warnings for interpreting results
 
@@ -81,6 +104,20 @@ Open data and code: the Monash Forecasting Archive (Godahewa et al., 2021; verif
 (Apache-2.0) is the open-source implementation of the statistical methods in the Python engine; on the R side, the `forecast` package (Hyndman & Khandakar, 2008;
 verified) and (not verified in this session) the `tsintermittent` package can serve as a separate reference implementation for intermittent-demand methods.
 
+## Shared look and vocabulary with the browser edition
+
+The manuscript style of this app is the brand of both editions, and its terms are canonical (Measures, Excluded, Series features, Valid
+series, nRMSE (mean), Percent bias, ...). Two framework-free files hold what both editions share:
+
+* `static/shared/tokens.css`: colour, spacing and type tokens, light and dark (custom properties only);
+* `static/shared/format.js`: `TsfFormat` (number formats with a true minus sign, the per-measure formatter `fmtM`, a per-column
+  formatter, ISO dates, durations, metric display names and units). It works in a page and in a Web Worker (`importScripts`). Its metric
+  table is generated from `models_info.METRICS_INFO`.
+
+`python tools/sync_shared_ui.py` regenerates the metric table and copies both files to `web/shared/` (the browser edition loads them from
+there); `--check` only reports. `tests/test_app_shared_ui.py` fails if the copies differ or the table is stale. Edit only the copies under
+`src/tsfstudio/app/static/shared/`.
+
 ## File layout
 
 ```
@@ -88,8 +125,10 @@ src/tsfstudio/app/
   server.py        HTTP layer based on http.server (the security checks are here)
   service.py       business logic: catalogue, pre-run check, job management, reading results, upload
   models_info.py   model/parameter/measure/reference schema (checked by tests against the engines' real keys)
-  static/          index.html, app.css, app.js (dependency-free), fonts/
-tests/test_app_models_info.py, tests/test_app_server.py
+  static/          index.html, app.css, app.js (dependency-free), fonts/, shared/ (tokens.css, format.js; see above)
+tools/sync_shared_ui.py   copies static/shared/ to web/shared/ and generates format.js's metric table
+tests/test_app_models_info.py, tests/test_app_server.py, tests/test_app_study_rank.py (studies, ranking, future runs, zip),
+tests/test_app_shared_ui.py, tests/test_runner_future.py
 ```
 
 If something goes wrong, details are written to `runs/_app_errors.log`; setting the environment variable `TSFSTUDIO_APP_LOG=1` prints every HTTP request to the command
