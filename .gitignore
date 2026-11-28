@@ -43,3 +43,6 @@ third_party/
 web/tsfcore.js
 web/tsfcore.wasm
 wasm_work/
+
+# data scans written next to the browser examples
+web/data/_index.json
