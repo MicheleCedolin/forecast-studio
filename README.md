@@ -24,7 +24,8 @@ machine; `src/tsfstudio/app/models_info.py` holds every method's engines, parame
   [releases page](https://github.com/MicheleCedolin/forecast-studio/releases) and need no Python installation.
 - **Browser page (`web/`):** tsfcore compiled to WebAssembly. The page runs the C++ methods (without CatBoost and
   LightGBM) on the example datasets or on a `.tsf` file of the user's, and the data never leaves the device.
-  `.github/workflows/pages.yml` builds it and publishes it with GitHub Pages.
+  Open it at <https://michelecedolin.com/forecast-studio>; `.github/workflows/pages.yml` builds it and publishes it
+  with GitHub Pages.
 - **Command line:** `python -m tsfstudio run | estimate | sweep | rank | reliability | instability | …`.
 - **Cluster:** batch runs over datasets × methods with SGE or SLURM scripts, and an engine speed study (`docs/HPC.md`,
   `docs/HPC_SPEED.md`).
