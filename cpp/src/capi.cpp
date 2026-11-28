@@ -291,13 +291,22 @@ PFn find_pmethod(const std::string& name) {
 
 }  // namespace
 
-TSF_API const char* tsf_version() {
-    return "tsfcore 0.4.0 (naive, snaive, drift, ses, theta, naive2, holt, comb_shd, ets, holt_winters, arima, dhr_arima, croston_classic, croston_sba, croston_optimized, tsb, adida, imapa, dotm, auto_ces, scum, auto_theta, mstl, auto_mfles, tbats, holt_ets, historic_average, window_average, seasonal_window_average, seasonal_es, zero_model)";
+// Both strings are built from the METHODS table, so they cannot fall behind it (before 2026-11-28 they were written by
+// hand and missed 15 methods).
+static const std::string& method_list(const char* sep) {
+    static std::string comma, spaced;
+    std::string& out = sep[1] ? spaced : comma;
+    if (out.empty())
+        for (const auto& e : METHODS) { if (!out.empty()) out += sep; out += e.name; }
+    return out;
 }
 
-TSF_API const char* tsf_methods() { return "naive,snaive,drift,ses,theta,naive2,comb_shd,holt,holt_damped,ets,holt_winters,arima,dhr_arima,"
-                                         "croston_classic,croston_sba,croston_optimized,tsb,adida,imapa,dotm,auto_ces,scum,auto_theta,mstl,auto_mfles,tbats,"
-                                         "holt_ets,historic_average,window_average,seasonal_window_average,seasonal_es,zero_model"; }
+TSF_API const char* tsf_version() {
+    static const std::string v = "tsfcore 0.4.0 (" + method_list(", ") + ")";
+    return v.c_str();
+}
+
+TSF_API const char* tsf_methods() { return method_list(",").c_str(); }
 
 // Test hook for auto.arima (the study's chain). info = {p, d, q, P, D, Q, period, drift, mean, step, loglik, aicc,
 // sigma2}. Returns 0, or 1 on error (message in msg).
