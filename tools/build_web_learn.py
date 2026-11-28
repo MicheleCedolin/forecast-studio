@@ -19,9 +19,10 @@ from tsfstudio.engines.cpp_engine import CppEngine  # noqa: E402
 from tsfstudio.metrics import ALL_METRICS, DEFAULT_METRICS  # noqa: E402
 
 
-# The series characteristics the page computes (tsfstudio.features: basic_features, catch22, tsfeatures) and the map drawn from
-# them. The basic texts follow basic_features' definitions; the catch22 texts are the short descriptions of the catch22
-# documentation (feature overview table), matched to the names of the Rcatch22 0.1.13 code that tsfcore runs.
+# The series features the page computes (tsfstudio.features: basic_features, catch22, tsfeatures) and the map drawn from
+# them ("Series features", the desktop application's term). The basic texts follow basic_features' definitions; the catch22
+# texts are the short descriptions of the catch22 documentation (feature overview table), matched to the names of the
+# Rcatch22 0.1.13 code that tsfcore runs.
 BASIC_TEXT = {
     "length": "Number of observations (missing values not counted).",
     "mean": "Mean of the series.",
@@ -112,15 +113,15 @@ CLASS_TEXT = [
     ("lumpy", "Demand in few periods, sizes that vary a lot (ADI 1.32 or more, CV² 0.49 or more)."),
 ]
 MAP_TEXT = [
-    "The map is a principal component analysis (PCA) of the characteristics. Each characteristic is first standardised (mean 0, "
-    "standard deviation 1), so that none dominates because of its unit; this is a PCA on the correlation matrix. A characteristic "
+    "The map is a principal component analysis (PCA) of the features. Each feature is first standardised (mean 0, "
+    "standard deviation 1), so that none dominates because of its unit; this is a PCA on the correlation matrix. A feature "
     "that is constant, or missing for more than half of the series, is left out; other missing values are replaced by the median.",
     "The first component (PC1) is the direction along which the series differ most, PC2 the next one that is unrelated to it, and "
     "so on. The percentage next to each axis is the share of the total variation it shows; when PC1 and PC2 together show a small "
     "share, the flat picture hides much of the difference between series.",
-    "Each point is one series. Two points close together are series with similar characteristics; the distance to the centre says "
-    "how unusual a series is. The arrows (loadings) show which characteristics pull the points in which direction: a series far "
-    "along an arrow has a high value of that characteristic. The sign of a component has no meaning of its own.",
+    "Each point is one series. Two points close together are series with similar features; the distance to the centre says "
+    "how unusual a series is. The arrows (loadings) show which features pull the points in which direction: a series far "
+    "along an arrow has a high value of that feature. The sign of a component has no meaning of its own.",
     "Colouring the map by the error of a run shows where on the map a method does well or badly, that is, for which kind of "
     "series. This is the idea of the instance space of Kang, Hyndman and Smith-Miles (2017).",
 ]
