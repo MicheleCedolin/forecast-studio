@@ -29,8 +29,7 @@ machine; `src/tsfstudio/app/models_info.py` holds every method's engines, parame
   Open it at <https://michelecedolin.com/forecast-studio>; `.github/workflows/pages.yml` builds it and publishes it
   with GitHub Pages.
 - **Command line:** `python -m tsfstudio run | estimate | sweep | rank | reliability | instability | …`.
-- **Cluster:** batch runs over datasets × methods with SGE or SLURM scripts, and an engine speed study (`docs/HPC.md`,
-  `docs/HPC_SPEED.md`).
+- **Cluster:** batch runs over datasets × methods with SGE or SLURM scripts (`docs/HPC.md`).
 
 ## What a run produces
 
@@ -114,7 +113,7 @@ Every port is compared with its reference implementation on real data, and the c
 | `docs/CHANGES_R.md` | changes to the original R code, with reasons |
 | `docs/VALIDATION.md` | golden tests: what is compared, how, results |
 | `cpp/README.md` | tsfcore: build, every ported method and its check |
-| `docs/HPC.md`, `docs/HPC_SPEED.md` | cluster set-up, batch runs, speed study |
+| `docs/HPC.md` | cluster set-up and batch runs |
 | `docs/DOCKER_WINDOWS.md` | Docker on Windows (R engine) |
 | `docs/RESEARCH_MODELS_METRICS.md` | research notes on methods and measures |
 | `docs/reports/` | dated reports: interface reviews, HPC speed test, WASM check, golden comparison tables |
@@ -140,7 +139,6 @@ tools/                 validation, comparison, benchmark and packaging scripts
 scripts/hpc/, scripts/windows/      cluster and Windows launchers
 tests/                 unit, golden and engine-agreement tests
 reference/             the original R / Python code of the study (unchanged)
-manuscript/            papers that use the software
 ```
 
 Some source comments and the Windows set-up scripts are still in Turkish.

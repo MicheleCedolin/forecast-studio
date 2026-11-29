@@ -35,7 +35,7 @@ Thumbs.db
 # Claude Code local settings
 .claude/settings.local.json
 
-# Inputs of the manuscript's feature analysis (about 60 MB; provenance in manuscript/analysis/README.md)
+# Local research inputs (not part of the app)
 data/ranking_study/
 
 # downloaded third-party binaries (CatBoost CLI and model library; see cpp/README.md)
