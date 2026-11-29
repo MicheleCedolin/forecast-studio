@@ -129,12 +129,49 @@ const entry = id => (S.datasets ? S.datasets.items.find(d => d.id === id) : null
 const BIG = 40e6;
 
 // ================================================================================================ kenar notu
+// UI review L4: a click (or Enter/Space on a row) PINS that item's note. While a note is pinned, hovering or focusing another
+// item does not replace it: a short preview (title and lead) appears below it. "unpin" or Escape returns to hover notes.
+// The margin itself is not a live region (H3); pinning and unpinning are announced once through #note-live.
 const Note = {
-  node: null, base: null, hovering: false,
+  node: null, base: null, hovering: false, pin: null,   // pin: { name, build, elm, id }
   set(n) { this.node.replaceChildren(n); },
-  restore() { this.hovering = false; this.set(this.base ? this.base() : introNote()); },
+  restore() { this.hovering = false; if (this.pin) this.showPin(); else this.set(this.base ? this.base() : introNote()); },
   refresh() { if (!this.hovering) this.restore(); },
+  showPin(preview) {
+    // The bar (with its unpin button) is built once per pin and never re-inserted, so keyboard focus on "unpin" survives the
+    // focusout/hover redraws of the note below it.
+    if (!this.pin.bar) {
+      const unpin = el("button", { type: "button", class: "linkish unpin", "aria-label": `Unpin the note on ${this.pin.name}`, title: "Unpin (Esc)",
+        onclick: () => this.unpin(true) }, "unpin");
+      this.pin.bar = el("p", { class: "pinbar" }, "pinned: ", el("b", { text: this.pin.name }), " · ", unpin);
+    }
+    const bar = this.pin.bar, kids = [this.pin.build()];
+    if (preview) {
+      const h = preview.querySelector ? preview.querySelector("h3") : null, lead = preview.querySelector ? preview.querySelector(".lead") : null;
+      kids.push(el("section", { class: "notepreview", "aria-label": "Preview" }, el("p", { class: "pv-head", text: "Preview (click to pin it instead)" }),
+        el("p", { class: "pv-title", text: h ? h.textContent : "" }), lead && lead.textContent ? el("p", { class: "pv-lead", text: lead.textContent }) : null));
+    }
+    if (this.node.firstChild === bar) { while (bar.nextSibling) bar.nextSibling.remove(); this.node.append(...kids); }
+    else this.node.replaceChildren(bar, ...kids);
+  },
+  pinTo(name, build, elm) {
+    const same = this.pin && this.pin.name === name;
+    this.pin = { name, build, elm, id: elm.getAttribute("data-id"), bar: same ? this.pin.bar : null }; this.hovering = false; this.showPin();
+    if (!same) announce(`Note pinned: ${name}. Press Escape to unpin.`);
+  },
+  unpin(focusBack, quiet) {
+    if (!this.pin) return;
+    const { elm, id } = this.pin, inMargin = $("#margin").contains(document.activeElement);
+    this.pin = null; this.restore();
+    if (!quiet) announce("Note unpinned. It follows the pointer and keyboard focus again.");
+    if (focusBack || inMargin) {
+      const back = elm && elm.isConnected ? elm : id ? $$(`[data-id="${CSS.escape(id)}"]`).find(x => x.getAttribute("tabindex") != null) : null;
+      if (back && back.getAttribute("aria-disabled") !== "true") back.focus({ preventScroll: true }); else $("#margin").focus({ preventScroll: true });
+    }
+  },
 };
+function announce(msg) { const r = $("#note-live"); if (!r) return; r.textContent = ""; setTimeout(() => { r.textContent = msg; }, 30); }
+const noteName = n => { const h = n && n.querySelector ? n.querySelector("h3") : null; return h ? h.textContent : "note"; };
 // Roving tabindex for a radiogroup (UI review H3): the whole list is ONE Tab stop; Up/Down/Home/End move focus between rows,
 // Enter or Space selects. (Selection does not follow focus, because selecting a dataset loads it.)
 function roving(group, rowSel) {
@@ -166,13 +203,22 @@ function selectedLine() {
   return el("p", { class: "selnote" }, el("span", { text: "Selected: " }), [d ? dsName(d) : null, m ? `${m.name} (${ENGINE_NAME[S.sel.engine]})` : null].filter(Boolean).join(", "));
 }
 function bindNote(elm, build) {
-  const show = () => { Note.hovering = true; const n = build(); const sl = selectedLine(); if (sl && n && n.prepend) n.prepend(sl); Note.set(n); };
+  const show = () => {
+    const n = build();
+    Note.hovering = true;
+    if (Note.pin) { if (noteName(n) === Note.pin.name) Note.restore(); else Note.showPin(n); return; }   // L4: preview, not replace
+    const sl = selectedLine(); if (sl && n && n.prepend) n.prepend(sl); Note.set(n);
+  };
   const on = ev => { if (ev && ev.type === "mouseenter" && Date.now() - autoScrollAt < 900) return; show(); };
   const off = () => Note.restore();
+  // The innermost bound item wins (an engine button inside a model row); links keep their own meaning.
+  const pin = ev => { if (ev.tsfNotePinned || (ev.target.closest && ev.target.closest("a[href]"))) return; ev.tsfNotePinned = true; Note.pinTo(noteName(build()), build, elm); };
   elm.addEventListener("mouseenter", on);
   elm.addEventListener("focusin", on);
   elm.addEventListener("mouseleave", off);
   elm.addEventListener("focusout", off);
+  elm.addEventListener("click", pin);
+  elm.addEventListener("keydown", ev => { if ((ev.key === "Enter" || ev.key === " ") && ev.target === elm) pin(ev); });
   return elm;
 }
 const runIn = (head, text, cls) => el("p", { class: cls || "" }, el("b", { class: "run-in" }, head + " "), text);
@@ -185,7 +231,7 @@ function refList(refs) {
 function introNote() {
   return el("div", {},
     el("h3", { text: "Margin note" }),
-    el("p", { class: "lead", text: "Hover over (or keyboard-focus) a model, setting or measure and its explanation appears here." + (wideNote() ? "" : " Tap a row to see its note.") }),
+    el("p", { class: "lead", text: "Hover over (or keyboard-focus) a model, setting or measure and its explanation appears here. Click or tap it (or press Enter) to pin the note; Esc unpins it." }),
     el("p", { text: "Work through the steps: choose the data, choose the model, change settings if needed, check the pre-run summary and start the run. Every run is saved together with its settings so it can be reproduced." }),
     el("p", { class: "hint", text: "All model explanations and references appear in this panel; references whose details have not been verified are flagged." }));
 }
@@ -243,6 +289,7 @@ async function init() {
   Note.node = $("#margin-body");
   bindNoteSheet();
   Note.base = null; Note.restore();
+  document.addEventListener("keydown", ev => { if (ev.key === "Escape" && Note.pin && !ev.defaultPrevented) Note.unpin(false); });
   try {
     const [sys, models, ds] = await Promise.all([api("system"), api("models"), api("datasets")]);
     S.sys = sys; S.models = models; S.datasets = ds;
@@ -331,6 +378,7 @@ function updateRail() {
   else if (m) p.append(el("div", {}, el("span", { text: "Model" }), el("b", { text: m.name }), el("span", { text: ENGINE_NAME[S.sel.engine] + " engine" })));
 }
 function setView(v) {
+  if (S.view !== v) Note.unpin(false, true);          // a pinned note belongs to the view it was pinned in
   S.view = v;
   for (const k of ["work", "history", "features"]) { $(`#view-${k}-body`).hidden = v !== k; $(`#view-${k}`).hidden = v === k; }
   if (v !== "work") markStep(null);                    // UI review L5: no "here" step outside the workspace
@@ -1572,12 +1620,17 @@ function renderFeatureBody() {
   // One formatter per feature, with its decimals chosen from that feature's values, so a column lines up (UI review M4).
   const colFmt = {};
   d.columns.forEach((c, j) => { colFmt[c] = F.column(d.rows.map(r => r[j])); });
+  // UI review L10: long catch22 names may break after "_" (full name in the title); data-l labels the numbers when a narrow
+  // column turns each row into a card.
+  const nameCell = n => el("td", { class: "name", title: n }, ...n.split("_").flatMap((part, i, a) => (i < a.length - 1 ? [part + "_", el("wbr")] : [part])));
+  const SUMCOLS = [["Missing", "Number of series without a value"], ["Mean"], ["SD", "Standard deviation"], ["Min", "Minimum"], ["Median"], ["Max", "Maximum"], ["Distinct", "Number of distinct values"]];
   const sumRow = n => {
     const s = byName[n];
-    if (s.levels) return el("tr", {}, el("td", { class: "name", text: n }), el("td", { text: fint(s.missing) }),
-      el("td", { colspan: 6, text: Object.entries(s.levels).map(([k, c]) => `${k} ${fint(c)}`).join(", ") }));
-    return el("tr", {}, el("td", { class: "name", text: n }), el("td", { text: fint(s.missing) }),
-      ["mean", "sd", "min", "median", "max"].map(k => el("td", { text: colFmt[n](s[k]) })), el("td", { text: fint(s.distinct) }));
+    if (s.levels) return el("tr", {}, nameCell(n), el("td", { "data-l": "Missing", text: fint(s.missing) }),
+      el("td", { class: "lv", colspan: 6, "data-l": "Levels", text: Object.entries(s.levels).map(([k, c]) => `${k} ${fint(c)}`).join(", ") }));
+    return el("tr", {}, nameCell(n), el("td", { "data-l": "Missing", text: fint(s.missing) }),
+      ["mean", "sd", "min", "median", "max"].map((k, i) => el("td", { "data-l": SUMCOLS[i + 1][0], text: colFmt[n](s[k]) })),
+      el("td", { "data-l": "Distinct", text: fint(s.distinct) }));
   };
   const groups = FSETS.filter(([k]) => d.groups[k] && d.groups[k].length);
   const nPrev = Math.min(d.rows.length, 200);
@@ -1585,9 +1638,10 @@ function renderFeatureBody() {
     el("p", {}, `${fint(d.n_series)} series, ${d.columns.length} features. Stored ${F.isoDateTime(d.updated * 1000)}. `,
       el("a", { href: `/api/features/file?${featQuery()}&t=${encodeURIComponent(TOKEN)}`, download: "" }, "Download CSV")),
     el("h3", { text: "Summary" }),
-    el("div", { class: "tablewrap" }, el("table", { class: "t" },
-      el("thead", {}, el("tr", {}, ["Feature", "Missing", "Mean", "SD", "Min", "Median", "Max", "Distinct"].map(h => el("th", { text: h })))),
-      groups.map(([k, l]) => el("tbody", {}, el("tr", { class: "grp" }, el("th", { colspan: 8, text: l })), d.groups[k].map(sumRow))))),
+    el("div", { class: "tablewrap featsum-wrap" }, el("table", { class: "t featsum" },
+      el("colgroup", {}, el("col", { class: "c-n" }), el("col", { class: "c-cnt" }), [1, 2, 3, 4, 5].map(() => el("col", { class: "c-num" })), el("col", { class: "c-cnt" })),
+      el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Feature" }), SUMCOLS.map(([h, t]) => el("th", { scope: "col", title: t || null, text: h })))),
+      groups.map(([k, l]) => el("tbody", {}, el("tr", { class: "grp" }, el("th", { colspan: 8, scope: "colgroup", text: l })), d.groups[k].map(sumRow))))),
     // UI review L10: the wide values table is folded away; the summary above is what most readers need.
     el("details", { class: "adv featvals" }, el("summary", { text: `Values per series (first ${fint(nPrev)} series, ${d.columns.length} columns; scrolls sideways)` }),
       el("div", { class: "tablewrap tall" }, el("table", { class: "t" },

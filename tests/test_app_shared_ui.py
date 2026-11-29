@@ -71,3 +71,32 @@ console.log(JSON.stringify([
     M = "−"
     assert got == [f"{M}3.2%", "11.7%", "0.120", "81.2%", "1,235", f"{M}2.50", "—", "0.0567", "128.8", "2", "0.00", "+3.2%",
                    f"{M}3.2%", "2026-11-28", "2026-11-28 07:42", "nRMSE (mean)", "Coverage (90%)", True, "3:07", f"{M}12,345"]
+
+
+def _theme_tokens(css: str) -> dict[str, dict[str, str]]:
+    """{"light": {...}, "dark": {...}}: the hex colour tokens of the :root block and of the explicit dark block."""
+    import re
+    light_block = css.split("@media (prefers-color-scheme: dark)")[0]
+    dark_block = css.split(':root[data-theme="dark"]')[1]
+    grab = lambda block: dict(re.findall(r"(--[\w-]+):\s*(#[0-9a-fA-F]{6})", block))
+    return {"light": grab(light_block), "dark": {**grab(light_block), **grab(dark_block)}}
+
+
+def _contrast(a: str, b: str) -> float:
+    def lum(h):
+        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_engine_badge_and_text_contrast(theme):
+    """UI review L7: the struck-through engine badge (text and dashed border share --eng-no) and the muted text tokens stay
+    at WCAG AA (4.5:1) on the page, the surface and a selected row, in both themes."""
+    t = _theme_tokens((SRC / "tokens.css").read_text(encoding="utf-8"))[theme]
+    for fg in ("--eng-no", "--pencil", "--ink-2", "--pen"):
+        for bg in ("--paper", "--white", "--sel-bg"):
+            assert _contrast(t[fg], t[bg]) >= 4.5, f"{theme}: {fg} {t[fg]} on {bg} {t[bg]} is {_contrast(t[fg], t[bg]):.2f}:1"
+    assert _contrast(t["--hl-ink"], t["--hl"]) >= 4.5
