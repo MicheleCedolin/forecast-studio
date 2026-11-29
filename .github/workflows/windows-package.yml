@@ -87,6 +87,28 @@ jobs:
           if (-not (Test-Path (Join-Path $internal "tsfstudio/native/lightgbm/lib_lightgbm.dll"))) { throw "lib_lightgbm.dll is missing from tsfstudio/native/lightgbm" }
           if ($found.Count -gt 0) { $found | ForEach-Object { "FORBIDDEN: $_" }; throw "Python-engine libraries found in the bundle" }
 
+      # Diagnosis of the C++ lightgbm crash in the frozen build (access violation, 29 Nov). Never fails the job by itself.
+      - name: LightGBM diagnosis (non-fatal)
+        continue-on-error: true
+        env:
+          PYTHONPATH: src
+        run: |
+          $int = (Resolve-Path dist/ForecastStudio/_internal).Path
+          "C/C++ runtime DLLs in _internal:"
+          Get-ChildItem $int -Recurse -Include msvcp*.dll,vcruntime*.dll,vcomp*.dll,concrt*.dll,libgomp*.dll,libwinpthread*.dll |
+            ForEach-Object { "  {0}  {1}" -f $_.FullName.Substring($int.Length + 1), $_.VersionInfo.FileVersion }
+          $wheel = python -c "import lightgbm, pathlib; print(next(pathlib.Path(lightgbm.__file__).parent.rglob('lib_lightgbm.dll')))"
+          $code = "import numpy as np; from tsfstudio.engines import cpp_engine as C; r=np.random.default_rng(0); t=[r.normal(100,10,120) for _ in range(111)]; print('ok', C.lightgbm(t, 65, 8).shape)"
+          "A) source Python, tsfcore loads the bundled lib_lightgbm.dll itself (no lightgbm import):"
+          $env:TSFSTUDIO_LIGHTGBM_LIB = "$int\tsfstudio\native\lightgbm\lib_lightgbm.dll"
+          python -X faulthandler -c $code; "  exit code $LASTEXITCODE"
+          "B) source Python, lightgbm package imported first:"
+          python -X faulthandler -c "import lightgbm; $code"; "  exit code $LASTEXITCODE"
+          "C) frozen exe with the wheel's lib_lightgbm.dll:"
+          $env:TSFSTUDIO_LIGHTGBM_LIB = $wheel
+          dist/ForecastStudio/ForecastStudio.exe run --engine cpp --dataset nn5_weekly --task global --method lightgbm --out "$env:RUNNER_TEMP/diag"; "  exit code $LASTEXITCODE"
+          Remove-Item Env:TSFSTUDIO_LIGHTGBM_LIB
+
       - name: Smoke test the executable (C++ engine)
         run: |
           python packaging/make_dist.py --dist dist/ForecastStudio --version "${{ github.event.release.tag_name || 'dev' }}" --out dist
