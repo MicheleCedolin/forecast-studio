@@ -43,6 +43,50 @@ DRIVE_FILES = [
     ("bitcoin_dataset_without_missing_values.tsf", 583250, "extra"), ("electricity_weekly_dataset.tsf", 334919, "extra"),
     ("solar_weekly_dataset.tsf", 57779, "extra"), ("cif_2016_dataset.tsf", 108787, "extra"),
 ]
+# Where to download each file: the dataset's own Zenodo record in the Monash Time Series Forecasting Archive (Godahewa et
+# al. 2021; Zenodo community "forecasting"). One record per dataset/variant; each record holds <file stem>.zip, which
+# contains exactly <file>. Verified 2026-11-29 through the Zenodo API: the zip name matches and the .tsf inside the zip
+# (read from the zip's central directory) has the byte size given in DRIVE_FILES.
+ZENODO_RECORDS = {
+    "australian_electricity_demand_dataset.tsf": 4659727, "bitcoin_dataset_without_missing_values.tsf": 5122101,
+    "cif_2016_dataset.tsf": 4656042, "dominick_dataset.tsf": 4654802, "electricity_hourly_dataset.tsf": 4656140,
+    "electricity_weekly_dataset.tsf": 4656141, "kaggle_web_traffic_weekly_dataset.tsf": 4656664,
+    "london_smart_meters_dataset_without_missing_values.tsf": 4656091, "m4_monthly_dataset.tsf": 4656480,
+    "m4_quarterly_dataset.tsf": 4656410, "m4_yearly_dataset.tsf": 4656379, "pedestrian_counts_dataset.tsf": 4656626,
+    "rideshare_dataset_without_missing_values.tsf": 5122232, "solar_10_minutes_dataset.tsf": 4656144,
+    "solar_weekly_dataset.tsf": 4656151, "temperature_rain_dataset_without_missing_values.tsf": 5129091,
+    "weather_dataset.tsf": 4654822, "car_parts_dataset_without_missing_values.tsf": 4656021,
+    "covid_deaths_dataset.tsf": 4656009, "fred_md_dataset.tsf": 4654833, "hospital_dataset.tsf": 4656014,
+    "kdd_cup_2018_dataset_without_missing_values.tsf": 4656756, "m1_monthly_dataset.tsf": 4656159,
+    "m1_quarterly_dataset.tsf": 4656154, "m1_yearly_dataset.tsf": 4656193, "m3_monthly_dataset.tsf": 4656298,
+    "m3_other_dataset.tsf": 4656335, "m3_quarterly_dataset.tsf": 4656262, "m3_yearly_dataset.tsf": 4656222,
+    "m4_daily_dataset.tsf": 4656548, "m4_hourly_dataset.tsf": 4656589, "m4_weekly_dataset.tsf": 4656522,
+    "nn5_daily_dataset_without_missing_values.tsf": 4656117, "nn5_weekly_dataset.tsf": 4656125,
+    "tourism_monthly_dataset.tsf": 4656096, "tourism_quarterly_dataset.tsf": 4656093, "tourism_yearly_dataset.tsf": 4656103,
+    "traffic_hourly_dataset.tsf": 4656132, "traffic_weekly_dataset.tsf": 4656135,
+    "vehicle_trips_dataset_without_missing_values.tsf": 5122537,
+    # referenced in the study scripts but not in the package
+    "kaggle_web_traffic_dataset_without_missing_values.tsf": 4656075, "saugeenday_dataset.tsf": 4656058,
+    "sunspot_dataset_without_missing_values.tsf": 4654722, "us_births_dataset.tsf": 4656049,
+}
+# Files that are not in a Zenodo record: (url or None, why).
+OTHER_SOURCES = {
+    "sample.tsf": ("https://github.com/rakshitha123/TSForecasting/blob/master/tsf_data/sample.tsf",
+                   "Not a Monash archive dataset: the sample file of the archive's code repository (same byte size)."),
+    "m5_daily_dataset.tsf": (None, "Built in this project from the raw M5 competition CSV files (Kaggle, M5 Forecasting - "
+                                   "Accuracy) with tools/m5/build_m5_tsf.py; not in the Monash archive."),
+    "m5_item_state_daily_dataset.tsf": (None, "Built in this project from the raw M5 competition CSV files (Kaggle, M5 "
+                                              "Forecasting - Accuracy) with tools/m5/build_m5_tsf.py; not in the Monash archive."),
+}
+
+
+def source_fields(file: str) -> dict:
+    if file in ZENODO_RECORDS:
+        return {"source_url": f"https://zenodo.org/records/{ZENODO_RECORDS[file]}"}
+    url, why = OTHER_SOURCES[file]
+    return {"source_url": url, "source_note": why}
+
+
 # M5 (bu çalışmada üretildi; boyutlar m5_tsf/out ile aynı)
 M5_FILES = [("m5_daily_dataset.tsf", 99129403), ("m5_item_state_daily_dataset.tsf", 31992314)]
 
@@ -159,6 +203,7 @@ def main():
             "local_methods": sorted(loc.get(ds_id, {}), key=["ses", "ets", "theta", "tbats", "arima", "dhr_arima"].index),
             "global_methods": sorted(glo.get(ds_id, {})),
             "deep_methods": sorted(dl.get(ds_id, {}), key=["feed_forward", "deepar", "nbeats", "wavenet", "transformer"].index),
+            **source_fields(ref_file),
         })
     # çalışmada kullanılmamış ama elimizdeki dosyalar
     for name, size, grp in DRIVE_FILES:
@@ -170,7 +215,7 @@ def main():
             "id": ds_id, "file": name, "bytes": size, "bundle": grp, "domain": domain_of(ds_id),
             "lag": sug, "lag_origin": "suggested", "horizon_override": 8 if ds_id == "sample" else None,
             "integer_conversion": False, "use_timestamps": True,
-            "local_methods": [], "global_methods": [], "deep_methods": [],
+            "local_methods": [], "global_methods": [], "deep_methods": [], **source_fields(name),
         })
     for name, size in M5_FILES:
         ds_id = "m5_item_store" if name == "m5_daily_dataset.tsf" else "m5_item_state"
@@ -178,14 +223,14 @@ def main():
             "id": ds_id, "file": name, "bytes": size, "bundle": "m5", "domain": domain_of("m5"),
             "lag": 28, "lag_origin": "suggested", "horizon_override": None, "integer_conversion": True,
             "use_timestamps": True, "local_methods": [], "global_methods": [], "deep_methods": [],
-            "wrmsse": name == "m5_daily_dataset.tsf",
+            "wrmsse": name == "m5_daily_dataset.tsf", **source_fields(name),
         })
     out = {
         "schema": 1,
         "source_note": ("lag/ufuk/tamsayı dönüşümü/yöntem listeleri kullanıcının fixed_horizon.R ve "
                         "deep_learning_experiments.py dosyalarından çıkarıldı; lag_origin=suggested olanlar çalışmada yoktur."),
         "datasets": sorted(entries, key=lambda e: (e["bundle"], e["id"])),
-        "referenced_but_not_bundled": missing,
+        "referenced_but_not_bundled": [m | source_fields(m["file"]) for m in missing],
     }
     dst = ROOT / "src/tsfstudio/data/catalog.yaml"
     dst.write_text(yaml.safe_dump(out, sort_keys=False, allow_unicode=True, width=120), encoding="utf-8")

@@ -42,6 +42,8 @@ class DatasetEntry:
     global_methods: tuple[str, ...] = ()
     deep_methods: tuple[str, ...] = ()
     wrmsse: bool = False
+    source_url: str | None = None       # download page (the dataset's Zenodo record in the Monash archive)
+    source_note: str | None = None      # why there is no Zenodo record (built here, or not a Monash dataset)
 
     def effective_horizon(self, header: TSFHeader) -> int | None:
         """R: external_forecast_horizon (varsa) aksi halde @horizon."""
