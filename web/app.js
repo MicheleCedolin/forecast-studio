@@ -55,7 +55,7 @@
     $("run").disabled = !(engineReady && data && !running);
     // say why the button is off
     const why = running ? "" : !engineReady ? "The button turns on when the engine has loaded." :
-      !data ? (pendingLoad ? "The button turns on when the data has been read." : "Choose an example dataset or a .tsf file first.") : "";
+      !data ? (pendingLoad ? "The button turns on when the data has been read." : "Choose an example dataset or a file of your own first.") : "";
     $("runWhy").textContent = why;
     $("runWhy").hidden = !why;
   }
@@ -126,7 +126,7 @@
   function onLoaded(msg) {
     const info = pendingLoad.info, st = msg.stats;
     data = { name: msg.name, id: info ? info.id : msg.name.replace(/\.tsf$/i, ""), integer: !!(info && info.integer_conversion),
-             stats: st, header: msg.header };
+             stats: st, header: msg.header, noDates: !!pendingLoad.noDates };
     const len = st.len_min === st.len_max ? st.len_min + " observations each" : st.len_min + "–" + st.len_max + " observations";
     $("dataInfo").textContent = (info ? info.title + ": " : "") + st.n_series + " " + (st.frequency || "") + " series, " + len + ", " +
       pendingLoad.mb.toFixed(2) + " MB" + (st.missing_share > 0 ? ", " + (100 * st.missing_share).toFixed(1) + "% missing" : "") +
@@ -138,11 +138,91 @@
     afterLoadCharacteristics();
   }
 
+  // A table (Excel, CSV) is converted to .tsf on this device (convert.js) and then read like any .tsf file.
+  let table = null;            // { name, bytes } of the table chosen last, kept to convert it again at another frequency
+  let converted = null;        // { name, text } of the .tsf made from it
+  const LAYOUT = { long: "one row per observation", wide: "one row per date, one column per series", columns: "columns of numbers without dates" };
+  const freqLabel = (f) => f.replace("_", " ");
+  (function () {
+    const sel = $("convFreq");
+    sel.appendChild(el("option", { value: "", text: "work it out from the dates" }));
+    for (const f of TsfConvert.FREQUENCIES) sel.appendChild(el("option", { value: f, text: freqLabel(f) }));
+  })();
+
+  function resetConversion() {
+    table = null;
+    converted = null;
+    $("convBox").hidden = true;
+    $("convSave").hidden = true;
+    $("convFreq").value = "";
+  }
+
+  function conversionText(rep) {
+    const parts = [
+      "Read as a table with " + LAYOUT[rep.layout] + (rep.sheet ? " (sheet '" + rep.sheet + "')" : "") + ": " + rep.nSeries + " series, " +
+        freqLabel(rep.frequency) + (rep.noDates ? "" : ", " + rep.first + " to " + rep.last) + "."];
+    if (rep.noDates) parts.push(rep.frequencySource === "assumed"
+      ? "The file has no dates: the data is taken as monthly, oldest value first. Choose the frequency below if it is another one."
+      : "The file has no dates: the oldest value is taken to come first.");
+    else if (rep.frequencySource === "detected") parts.push("The frequency was worked out from the dates; change it below if it is wrong.");
+    if (rep.dateOrder) parts.push("Dates were read as " + rep.dateOrder + ".");
+    if (rep.filled) parts.push(rep.filled + " dates absent inside the series became missing values.");
+    if (rep.dropped) parts.push(rep.dropped + " series without any number were left out.");
+    if (rep.renamed) parts.push(rep.renamed + " series names were simplified (letters, digits and underscores only).");
+    if (rep.ignored.length) parts.push("Columns not used: " + rep.ignored.slice(0, 6).join(", ") + (rep.ignored.length > 6 ? " and " + (rep.ignored.length - 6) + " more" : "") + ".");
+    return parts.join(" ");
+  }
+
+  async function convertTable() {
+    const mine = table;
+    $("convBox").hidden = false;
+    $("convSave").hidden = true;
+    $("convInfo").className = "note";
+    $("convInfo").textContent = "Converting " + mine.name + "…";
+    try {
+      const r = await TsfConvert.convert(mine.name, mine.bytes, { frequency: $("convFreq").value || undefined });
+      if (table !== mine) return;
+      converted = { name: r.name, text: r.text };
+      $("convInfo").textContent = conversionText(r.report);
+      $("convSave").hidden = false;
+      const bytes = new TextEncoder().encode(r.text).buffer;
+      sendFile(r.name, bytes, null);
+      pendingLoad.noDates = !!r.report.noDates;      // a table without dates: forecasts are numbered, not dated
+    } catch (err) {
+      if (table !== mine) return;
+      converted = null;
+      data = null;
+      result = null;
+      $("results").hidden = true;
+      resetCharacteristics();
+      $("dataInfo").textContent = "";
+      $("convInfo").className = "note error";
+      $("convInfo").textContent = err instanceof TsfConvert.ConvertError ? err.message
+        : "The file could not be converted (" + (err && err.message ? err.message : err) + ").";
+      refresh();
+    }
+  }
+
+  $("convFreq").addEventListener("change", () => { if (table) convertTable(); });
+  $("convSave").addEventListener("click", () => {
+    if (!converted) return;
+    const a = el("a", { download: converted.name });
+    a.href = URL.createObjectURL(new Blob([converted.text], { type: "text/plain" }));
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+
   $("file").addEventListener("change", async (e) => {
     const f = e.target.files[0];
     if (!f) return;
     $("example").value = "";
-    sendFile(f.name, await f.arrayBuffer(), null);
+    const bytes = await f.arrayBuffer();
+    resetConversion();
+    if (TsfConvert.isTsf(f.name, bytes)) { sendFile(f.name, bytes, null); return; }
+    table = { name: f.name, bytes };
+    convertTable();
   });
 
   async function loadExample(id) {
@@ -153,9 +233,10 @@
       const r = await fetch("data/" + info.file);
       if (!r.ok) throw new Error("HTTP " + r.status);
       $("file").value = "";
+      resetConversion();
       sendFile(info.file, await r.arrayBuffer(), info);
     } catch (err) {
-      $("dataInfo").textContent = "The example could not be loaded (" + err.message + "); choose a .tsf file instead.";
+      $("dataInfo").textContent = "The example could not be loaded (" + err.message + "); choose a file of your own instead.";
     }
   }
   $("example").addEventListener("change", (e) => loadExample(e.target.value));
@@ -315,21 +396,47 @@
   // ------------------------------------------------------------------------------------------- run
   const PILOT = 5;   // series timed first, to estimate the full run
 
+  const PI_MIN_SERIES = 10;   // prediction intervals pool the calibration errors over the series; fewer give no usable spread
+  let purpose = "test";       // "test": hold the last values back and measure the error; "future": forecast beyond the data
+
+  function setPurpose(p) {
+    purpose = p;
+    const future = p === "future";
+    $("modeTest").setAttribute("aria-pressed", String(!future));
+    $("modeFuture").setAttribute("aria-pressed", String(future));
+    $("horizonLabel").textContent = future ? "Steps ahead to forecast" : "Horizon (blank = file's)";
+    $("modeNote").textContent = future
+      ? "The method sees the whole of each series and forecasts the steps after its last observation. No error is computed, since " +
+        "there is nothing to compare with yet. With " + PI_MIN_SERIES + " series or more you also get 80% and 95% prediction intervals " +
+        "(the run then takes about twice as long)."
+      : "The last values of each series are held back, the method forecasts them from the rest, and the forecast is compared " +
+        "with what really happened. Use this to see how well a method works on your data.";
+    $("run").textContent = future ? "Forecast" : "Start run";
+  }
+  $("modeTest").addEventListener("click", () => setPurpose("test"));
+  $("modeFuture").addEventListener("click", () => setPurpose("future"));
+  setPurpose("test");
+
   $("run").addEventListener("click", () => {
+    const future = purpose === "future";
+    const h = $("horizon").value ? parseInt($("horizon").value, 10) : 0;
+    if (future && !(h >= 1)) { status("Enter how many steps ahead to forecast.", true); $("horizon").focus(); return; }
     const config = ["method=" + $("method").value, "missing_policy=" + $("missing").value, "threads=1", "eol=lf",
                     "dataset_id=" + data.id, "integer_conversion=" + (data.integer ? 1 : 0)];
-    if (learn) config.push("metrics=" + learn.metrics.map((x) => x.id).join(","));
-    if ($("horizon").value) config.push("horizon=" + parseInt($("horizon").value, 10));
+    if (learn) config.push("metrics=" + (future ? "MAE" : learn.metrics.map((x) => x.id).join(",")));
+    if (h >= 1) config.push("horizon=" + h);
     const limit = $("maxSeries").value ? Math.min(parseInt($("maxSeries").value, 10), data.stats.n_series) : data.stats.n_series;
     if ($("maxSeries").value) config.push("max_series=" + limit);
+    const intervals = future && limit >= PI_MIN_SERIES;
+    if (intervals) config.push("intervals=80,95");
     const pilot = limit > 4 * PILOT ? PILOT : 0;
     running = true;
     refresh();
-    pendingRun = { limit, started: performance.now(), estimate: null, timer: null };
+    pendingRun = { limit, started: performance.now(), estimate: null, timer: null, future, intervals };
     $("progress").hidden = false;
     $("progress").firstElementChild.style.width = "0";
-    status(pilot ? "Timing " + pilot + " series to estimate the run…" : "Running " + limit + " series…");
-    worker.postMessage({ type: "run", config, pilot });
+    status(pilot ? "Timing " + pilot + " series to estimate the run…" : (future ? "Forecasting " : "Running ") + limit + " series…");
+    worker.postMessage({ type: "run", config, pilot, future: future ? h : 0 });
   });
 
   function onEstimate(msg) {
@@ -354,7 +461,116 @@
   }
 
   // ------------------------------------------------------------------------------------------- results
+  // The date of a position in a series (0 = its first observation), from the series' start timestamp; null without one.
+  function stepDate(start, position, frequency) {
+    const t = start ? TsfConvert.parseDate(start) : null;
+    if (t == null || !TsfConvert.FREQUENCIES.includes(frequency)) return null;
+    return TsfConvert.shortDate(TsfConvert.advance(t, position, frequency), frequency);
+  }
+
+  // A forecast of the future: the run's forecasts (and bounds) without anything that compares them with stand-in values.
+  function showFuture(msg) {
+    const run = msg.files;
+    const manifest = JSON.parse(run["manifest.json"].replace(/\bNaN\b|-?\bInfinity\b/g, "null"));
+    const fc = run["forecasts.csv"].split("\n").filter((l) => l);
+    const excluded = new Set(manifest.split.excluded.map((e) => e.index));
+    const limit = manifest.config.max_series || manifest.dataset.n_series_total;
+    const origIndex = [];
+    for (let i = 0; i < limit; i++) if (!excluded.has(i)) origIndex.push(i);
+    const H = manifest.split.horizon, frequency = data.header.frequency, dated = !data.noDates;
+    const rows = fc.slice(1).map((l) => parseCsv(l)[0]);
+    const names = rows.map((r) => r[0]);
+    // bounds: intervals.csv holds one block of series rows per quantile
+    let bounds = null;
+    if (run["intervals.csv"]) {
+      bounds = {};
+      for (const r of parseCsv(run["intervals.csv"]).slice(1)) {
+        const q = String(Number(r[1]));
+        if (r.length > 2) (bounds[q] = bounds[q] || []).push(r.slice(2).map(num));
+      }
+      if (!["0.025", "0.1", "0.9", "0.975"].every((q) => bounds[q] && bounds[q].length === rows.length)) bounds = null;
+    }
+    // When the method erred to one side on the calibration window, a conformal bound can fall on the wrong side of the
+    // forecast. The band is then widened to hold the forecast, so that an interval never excludes its own forecast.
+    let widened = 0;
+    if (bounds) rows.forEach((r, i) => {
+      for (let h = 0; h < H; h++) {
+        const f = num(r[h + 1]);
+        if (!Number.isFinite(f)) continue;
+        for (const q of ["0.025", "0.1"]) if (bounds[q][i][h] > f) { bounds[q][i][h] = f; widened++; }
+        for (const q of ["0.9", "0.975"]) if (bounds[q][i][h] < f) { bounds[q][i][h] = f; widened++; }
+      }
+    });
+    const start = (r) => msg.info.starts[origIndex[r]], length = (r) => msg.info.lengths[origIndex[r]];
+    const date = (r, h) => (dated ? stepDate(start(r), length(r) + h, frequency) : null);     // h = 0 .. H-1
+    const anyDate = dated && rows.length > 0 && date(0, 0) !== null;
+    const lines = ["series,step" + (anyDate ? ",date" : "") + ",forecast" + (bounds ? ",lower_95,lower_80,upper_80,upper_95" : "")];
+    rows.forEach((r, i) => {
+      for (let h = 0; h < H; h++) {
+        const cells = [csvCell(r[0]), String(h + 1)];
+        if (anyDate) cells.push(date(i, h) || "");
+        cells.push(r[h + 1]);
+        if (bounds) for (const q of ["0.025", "0.1", "0.9", "0.975"]) cells.push(Number.isFinite(bounds[q][i][h]) ? String(bounds[q][i][h]) : "");
+        lines.push(cells.join(","));
+      }
+    });
+    const info = {
+      purpose: "forecast beyond the end of the data", dataset: manifest.dataset.id, method: manifest.config.method, frequency, horizon: H,
+      series_forecast: rows.length, series_in_file: manifest.dataset.n_series_total,
+      left_out: manifest.split.excluded.map((e) => ({ name: e.name, reason: /missing/.test(e.reason) ? e.reason : "too short for this horizon" })),
+      missing_values: manifest.config.missing_policy,
+      prediction_intervals: bounds ? "80% and 95%, split conformal: calibrated on the last " + H + " observations of the series" : null,
+      bounds_moved_to_the_forecast: bounds ? widened : null,
+      engine: manifest.engine || null, warnings: manifest.warnings,
+    };
+    const files = { "forecast_table.csv": lines.join("\n") + "\n", "forecasts.csv": run["forecasts.csv"],
+                    "forecast_info.json": JSON.stringify(info, null, 2) + "\n" };
+    if (run["fallbacks.csv"] && run["fallbacks.csv"].split("\n").filter((l) => l).length > 1) files["fallbacks.csv"] = run["fallbacks.csv"];
+    result = { future: true, files, manifest, fc, bounds, origIndex, H, date, anyDate, errors: [["series"]].concat(names.map((n) => [n])),
+               estimate: pendingRun && pendingRun.estimate, zipName: manifest.run_id + "_forecast" };
+
+    const span = anyDate ? " (" + date(0, 0) + (H > 1 ? " to " + date(0, H - 1) : "") + " for " + names[0] + ")" : "";
+    $("runInfo").textContent = manifest.dataset.id + ", " + manifest.config.method + ": forecast of " + rows.length + " of " +
+      manifest.dataset.n_series_total + " series, " + H + " step" + (H > 1 ? "s" : "") + " after the last observation" + span +
+      ". Time on this device: " + msg.seconds.toFixed(1) + " s.";
+    const w = $("warnings");
+    w.textContent = "";
+    if (manifest.split.excluded.length)
+      w.appendChild(el("p", { class: "warning", text: manifest.split.excluded.length + " series were left out (too short for this horizon" +
+        (bounds ? " with prediction intervals" : "") + ", or without values): " +
+        manifest.split.excluded.slice(0, 5).map((e) => e.name).join(", ") + (manifest.split.excluded.length > 5 ? ", …" : "") + "." }));
+    for (const text of manifest.warnings) if (/fallback/i.test(text)) w.appendChild(el("p", { class: "warning", text }));
+    if (widened) w.appendChild(el("p", { class: "note", text: "On the last " + H + " observations the method erred mostly to one side, so " +
+      widened + " interval bounds fell on the wrong side of the forecast; those were moved to the forecast (the bands there are one-sided)." }));
+    if (!bounds) w.appendChild(el("p", { class: "note", text: pendingRun && pendingRun.intervals
+      ? "Prediction intervals could not be computed for this run."
+      : "No prediction intervals: they need at least " + PI_MIN_SERIES + " series, because the spread is learned from the errors of all series together." }));
+    showCommon(files, names);
+  }
+
+  // What both kinds of result share: which blocks show, the series list, the files.
+  function showCommon(files, names) {
+    const future = !!result.future;
+    $("summaryBlock").hidden = future;
+    $("histBlock").hidden = future;
+    const sSel = $("seriesSel");
+    sSel.textContent = "";
+    names.forEach((n, i) => sSel.appendChild(el("option", { value: String(i), text: n })));
+    const list = $("files");
+    list.textContent = "";
+    for (const name of Object.keys(files).sort()) {
+      const a = el("a", { download: name, text: name });
+      a.href = URL.createObjectURL(new Blob([files[name]], { type: name.endsWith(".json") ? "application/json" : "text/csv" }));
+      list.appendChild(a);
+    }
+    $("results").hidden = false;
+    requestSeries(0);
+    if (!future) drawHistogram();
+    updatePcaColor();              // the map can now be coloured by this run's errors
+  }
+
   function showResults(msg) {
+    if (msg.future) { showFuture(msg); return; }
     const files = msg.files;
     const manifest = JSON.parse(files["manifest.json"].replace(/\bNaN\b|-?\bInfinity\b/g, "null"));
     const fc = files["forecasts.csv"].split("\n").filter((l) => l), ac = files["test_actuals.csv"].split("\n").filter((l) => l);
@@ -383,26 +599,12 @@
       table.appendChild(tr);
     });
 
-    const sSel = $("seriesSel");
-    sSel.textContent = "";
-    for (let i = 1; i < errors.length; i++) sSel.appendChild(el("option", { value: String(i - 1), text: errors[i][0] }));
     const mSel = $("metricSel");
     mSel.textContent = "";
     errors[0].slice(1).forEach((name, j) => mSel.appendChild(el("option", { value: String(j + 1), text: name })));
     const mase = errors[0].indexOf("MASE");
     if (mase > 0) mSel.value = String(mase);
-
-    const list = $("files");
-    list.textContent = "";
-    for (const name of Object.keys(files).sort()) {
-      const a = el("a", { download: name, text: name });
-      a.href = URL.createObjectURL(new Blob([files[name]], { type: name.endsWith(".json") ? "application/json" : "text/csv" }));
-      list.appendChild(a);
-    }
-    $("results").hidden = false;
-    requestSeries(0);
-    drawHistogram();
-    updatePcaColor();              // the map can now be coloured by this run's errors
+    showCommon(files, errors.slice(1).map((r) => r[0]));
   }
 
   // ---- forecast chart
@@ -445,18 +647,28 @@
   }
 
   function drawForecast(values) {
-    const H = result.H, row = result.row;
+    const H = result.H, row = result.row, future = !!result.future;
     const name = parseCsv(result.fc[row + 1])[0][0];
     const forecast = parseCsv(result.fc[row + 1])[0].slice(1).map(num);
-    const actual = parseCsv(result.ac[row + 1])[0].slice(1).map(num);
-    const train = Array.from(values.subarray(0, values.length - H));
+    const actual = future ? [] : parseCsv(result.ac[row + 1])[0].slice(1).map(num);
+    const train = future ? Array.from(values) : Array.from(values.subarray(0, values.length - H));
     const shown = Math.min(train.length, Math.max(3 * H, 36));
     const hist = train.slice(train.length - shown);
-    $("fcTitle").textContent = "Actual values and forecast: " + name;
+    const pi = future && result.bounds ? { lo95: result.bounds["0.025"][row], lo80: result.bounds["0.1"][row],
+                                           hi80: result.bounds["0.9"][row], hi95: result.bounds["0.975"][row] } : null;
+    $("fcTitle").textContent = (future ? "Forecast of the future: " : "Actual values and forecast: ") + name;
+    const legend = $("fcLegend");
+    legend.textContent = "";
+    legend.appendChild(el("span", {}, el("i", { style: "border-color:var(--ink2)" }), document.createTextNode(future ? "Observed" : "Actual")));
+    legend.appendChild(el("span", {}, el("i", { style: "border-color:var(--series-1)" }), document.createTextNode("Forecast")));
+    if (pi) {
+      legend.appendChild(el("span", {}, el("i", { class: "box", style: "background:var(--pi80)" }), document.createTextNode("80% interval")));
+      legend.appendChild(el("span", {}, el("i", { class: "box", style: "background:var(--pi95)" }), document.createTextNode("95% interval")));
+    }
 
     result.values = values;
     const W = chartWidth($("fcChart")), Hh = W < 480 ? 230 : 270, m = { l: 48, r: 12, t: 10, b: 30 };
-    const all = hist.concat(actual, forecast).filter(Number.isFinite);
+    const all = hist.concat(actual, forecast, pi ? pi.lo95.concat(pi.hi95) : []).filter(Number.isFinite);
     let lo = Math.min(...all), hi = Math.max(...all);
     if (lo === hi) { lo -= 1; hi += 1; }
     const pad = (hi - lo) * 0.06;
@@ -467,8 +679,11 @@
     const y = (v) => m.t + (Hh - m.t - m.b) * (1 - (v - y0) / (y1 - y0));
 
     const root = svg("svg", { viewBox: "0 0 " + W + " " + Hh, role: "img",
-                              "aria-label": "Line chart of series " + name + ": the last " + shown + " training values, the " + H +
-                                            " actual test values and the forecast." });
+                              "aria-label": future
+                                ? "Line chart of series " + name + ": its last " + shown + " observations and the forecast of the next " + H + " steps" +
+                                  (pi ? " with 80% and 95% prediction intervals." : ".")
+                                : "Line chart of series " + name + ": the last " + shown + " training values, the " + H +
+                                  " actual test values and the forecast." });
     for (const v of ty.values) {
       root.appendChild(svg("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: "var(--line)", "stroke-width": 1 }));
       root.appendChild(svg("text", { x: m.l - 6, y: y(v) + 4, "text-anchor": "end", text: fmt(v) }));
@@ -488,6 +703,15 @@
 
     const pts = (arr, offset) => arr.map((v, i) => (Number.isFinite(v) ? [x(offset + i), y(v)] : null));
     const last = Number.isFinite(hist[shown - 1]) ? [[x(shown - 1), y(hist[shown - 1])]] : [null];
+    if (pi) {       // the wider band first; both fan out from the last observation
+      for (const [lo, hi, fill] of [[pi.lo95, pi.hi95, "var(--pi95)"], [pi.lo80, pi.hi80, "var(--pi80)"]]) {
+        const up = [], down = [];
+        for (let h = 0; h < H; h++) if (Number.isFinite(lo[h]) && Number.isFinite(hi[h])) { up.push([x(shown + h), y(hi[h])]); down.push([x(shown + h), y(lo[h])]); }
+        if (!up.length) continue;
+        const ring = (last[0] ? [last[0]] : []).concat(up, down.reverse());
+        root.appendChild(svg("path", { d: ring.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join("") + "Z", fill }));
+      }
+    }
     root.appendChild(svg("path", { d: linePath(pts(hist, 0).concat(pts(actual, shown))), fill: "none", stroke: "var(--ink2)", "stroke-width": 2,
                                    "stroke-linejoin": "round", "stroke-linecap": "round" }));
     root.appendChild(svg("path", { d: linePath(last.concat(pts(forecast, shown))), fill: "none", stroke: "var(--series-1)", "stroke-width": 2,
@@ -514,13 +738,18 @@
       cross.setAttribute("visibility", "visible");
       tip.textContent = "";
       if (i < shown) {
-        tip.appendChild(el("b", { text: (shown - i) + " before the forecast start" }));
-        tip.appendChild(el("div", { text: "Actual " + fmt(hist[i]) }));
+        const when = future && result.anyDate ? result.date(row, i - shown) : null;
+        tip.appendChild(el("b", { text: when || (shown - i) + " before the forecast start" }));
+        tip.appendChild(el("div", { text: (future ? "Observed " : "Actual ") + fmt(hist[i]) }));
       } else {
-        const h = i - shown;
-        tip.appendChild(el("b", { text: "Step +" + (h + 1) }));
-        tip.appendChild(el("div", { text: "Actual " + fmt(actual[h]) }));
+        const h = i - shown, when = future && result.anyDate ? result.date(row, h) : null;
+        tip.appendChild(el("b", { text: "Step +" + (h + 1) + (when ? " · " + when : "") }));
+        if (!future) tip.appendChild(el("div", { text: "Actual " + fmt(actual[h]) }));
         tip.appendChild(el("div", { text: "Forecast " + fmt(forecast[h]) }));
+        if (pi) {
+          tip.appendChild(el("div", { text: "80%: " + fmt(pi.lo80[h]) + " to " + fmt(pi.hi80[h]) }));
+          tip.appendChild(el("div", { text: "95%: " + fmt(pi.lo95[h]) + " to " + fmt(pi.hi95[h]) }));
+        }
       }
       tip.hidden = false;
       const left = ((x(i) / W) * r.width);
@@ -531,6 +760,13 @@
     root.addEventListener("pointerdown", move);
     root.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); tip.hidden = true; });
 
+    if (future) {
+      const d0 = result.anyDate ? result.date(row, 0) : null, d1 = result.anyDate ? result.date(row, H - 1) : null;
+      $("fcNote").textContent = "Showing the last " + shown + " of " + train.length + " observations and the forecast of the next " + H + " step" +
+        (H > 1 ? "s" : "") + (d0 ? " (" + d0 + (H > 1 ? " to " + d1 : "") + ")" : "") + "." +
+        (pi ? " The bands say how far such forecasts were off on the last " + H + " observations of the series; they are a guide, not a guarantee." : "");
+      return;
+    }
     const e = result.errors[row + 1], head = result.errors[0];
     $("fcNote").textContent = "Showing the last " + shown + " of " + train.length + " training values. This series: " +
       head.slice(1, 5).map((nm, j) => nm + " " + fmt(num(e[j + 1]))).join(", ") + ".";
@@ -538,7 +774,7 @@
 
   // ---- distribution of a measure over the series
   function drawHistogram() {
-    if (!result) return;
+    if (!result || result.future) return;
     const col = parseInt($("metricSel").value, 10), name = result.errors[0][col];
     const raw = result.errors.slice(1).map((r) => num(r[col]));
     const vals = raw.filter(Number.isFinite).sort((a, b) => a - b);
@@ -658,7 +894,7 @@
   }
   $("downloadAll").addEventListener("click", () => {
     if (!result) return;
-    const a = el("a", { download: result.manifest.run_id + ".zip" });
+    const a = el("a", { download: (result.zipName || result.manifest.run_id) + ".zip" });
     a.href = URL.createObjectURL(zip(feat ? Object.assign({ "characteristics.csv": featuresCsv() }, result.files) : result.files));
     document.body.appendChild(a);
     a.click();
@@ -677,7 +913,8 @@
   const AUTO_TSF = 3e5;      // ... and up to this many with the (slower) tsfeatures set as well
   let feat = null;           // the worker's answer for the loaded file
   let featToken = 0;
-  const pcaView = { ax: [0, 1], arrows: true, color: "class", focus: null, pts: [], colors: null };
+  const PCA_3D = { yaw: -0.6, pitch: 0.35, zoom: 1 };
+  const pcaView = Object.assign({ ax: [0, 1], arrows: true, color: "class", focus: null, pts: [], colors: null, dim: 2 }, PCA_3D);
   const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const themeMode = () => (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 
@@ -717,7 +954,7 @@
     const sel = $("pcaColor"), keep = pcaView.color;
     sel.textContent = "";
     sel.appendChild(el("option", { value: "class", text: "Demand pattern" }));
-    if (result) {
+    if (result && !result.future) {
       const og = el("optgroup", { label: "Error of the last run (" + result.manifest.config.method + ")" });
       result.errors[0].slice(1).forEach((m) => og.appendChild(el("option", { value: "run:" + m, text: m })));
       sel.appendChild(og);
@@ -733,7 +970,7 @@
   function pcaColorData() {
     const [kind, rest] = pcaView.color.split(/:(.*)/);
     if (kind === "feature") return { kind: "num", label: rest, values: column(rest) };
-    if (kind === "run" && result) {
+    if (kind === "run" && result && !result.future) {
       const j = result.errors[0].indexOf(rest), by = new Map();
       for (let i = 1; i < result.errors.length; i++) by.set(result.errors[i][0], num(result.errors[i][j]));
       return { kind: "num", label: rest + " of " + result.manifest.config.method, values: feat.names.map((n) => (by.has(n) ? by.get(n) : NaN)),
@@ -787,16 +1024,110 @@
     if (lg.missing) host.appendChild(el("span", {}, el("i", { class: "sw hollow" }), " no value " + lg.missing));
   }
 
-  function drawPca() {
+  // The three first components as a cloud that can be turned: PC1 to the right, PC2 up, PC3 into the screen, each
+  // scaled to its own range (as the flat map scales its two axes), drawn back to front with a mild perspective.
+  // quick: while the cloud is being turned, a large one is thinned so that it follows the finger.
+  function drawPca3d(g, W, H, d, quick) {
+    const k = d.k, n = feat.names.length;
+    const ink = cssVar("--ink"), muted = cssVar("--muted"), grid = cssVar("--line"), axis = cssVar("--axis"), surf = cssVar("--panel");
+    const rng = [0, 1, 2].map((c) => {
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < n; i++) { const v = d.scores[i * k + c]; if (v < lo) lo = v; if (v > hi) hi = v; }
+      return { mid: (lo + hi) / 2, half: ((hi - lo) / 2 || 1) * 1.05 };
+    });
+    const unit = (c, v) => (v - rng[c].mid) / rng[c].half;
+    const cosY = Math.cos(pcaView.yaw), sinY = Math.sin(pcaView.yaw), cosP = Math.cos(pcaView.pitch), sinP = Math.sin(pcaView.pitch);
+    const S = Math.min(W, H) * 0.3 * pcaView.zoom, cx = W / 2, cy = H / 2;
+    const proj = (x, y, z) => {
+      const x1 = x * cosY + z * sinY, z1 = -x * sinY + z * cosY, y2 = y * cosP - z1 * sinP, z2 = y * sinP + z1 * cosP, s = 4 / (4 - z2);
+      return [cx + x1 * S * s, cy - y2 * S * s, z2, s];
+    };
+    // the box of the data, then its three edges from the low corner as the axes
+    g.lineWidth = 1; g.strokeStyle = grid;
+    for (let c = 0; c < 8; c++) for (let b = 0; b < 3; b++) {
+      if (c & (1 << b)) continue;
+      const p = proj(c & 1 ? 1 : -1, c & 2 ? 1 : -1, c & 4 ? 1 : -1), e = c | (1 << b), q = proj(e & 1 ? 1 : -1, e & 2 ? 1 : -1, e & 4 ? 1 : -1);
+      g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke();
+    }
+    const o = proj(-1, -1, -1);
+    g.strokeStyle = axis; g.fillStyle = muted; g.textBaseline = "middle";
+    for (let c = 0; c < 3; c++) {
+      const q = proj(c === 0 ? 1 : -1, c === 1 ? 1 : -1, c === 2 ? 1 : -1);
+      g.lineWidth = 1.5; g.beginPath(); g.moveTo(o[0], o[1]); g.lineTo(q[0], q[1]); g.stroke();
+      const label = "PC" + (c + 1) + " (" + (100 * d.explained[c]).toFixed(1) + "%)", tw = g.measureText(label).width;
+      const dx = q[0] - o[0], dy = q[1] - o[1], len = Math.hypot(dx, dy) || 1;
+      const lx = Math.max(tw / 2 + 2, Math.min(W - tw / 2 - 2, q[0] + (dx / len) * (tw / 2 + 6))), ly = Math.max(8, Math.min(H - 8, q[1] + (dy / len) * 12));
+      g.textAlign = "center";
+      g.lineWidth = 3; g.strokeStyle = surf; g.lineJoin = "round"; g.strokeText(label, lx, ly);
+      g.fillText(label, lx, ly);
+      g.strokeStyle = axis;
+    }
+
+    const lg = pcaView.colors.legend, col = pcaView.colors.col, cd = pcaView.colorData;
+    const focusItem = pcaView.focus && lg.kind === "cat" ? lg.items.find((t) => t.key === pcaView.focus) : null;
+    const focused = (i) => !focusItem || (focusItem.members ? focusItem.members.includes(cd.values[i]) : cd.values[i] === pcaView.focus);
+    const step = quick && n > 2500 ? Math.ceil(n / 2500) : 1, pts = [];
+    for (let i = 0; i < n; i += step) {
+      const p = proj(unit(0, d.scores[i * k]), unit(1, d.scores[i * k + 1]), unit(2, d.scores[i * k + 2]));
+      pts.push({ i, x: p[0], y: p[1], z: p[2], s: p[3] });
+    }
+    pts.sort((u, v) => u.z - v.z);                         // far points first, near ones on top
+    const r = n > 1500 ? 2.5 : n > 400 ? 3.2 : 4;
+    for (const on of [false, true]) {
+      for (const p of pts) {
+        if (focused(p.i) !== on) continue;
+        g.globalAlpha = on ? 1 : 0.15;
+        g.beginPath(); g.arc(p.x, p.y, Math.max(1.5, r * p.s * Math.sqrt(pcaView.zoom)), 0, 2 * Math.PI);
+        if (col[p.i]) { g.fillStyle = col[p.i]; g.fill(); g.lineWidth = 1; g.strokeStyle = surf; g.stroke(); }
+        else { g.lineWidth = 1.2; g.strokeStyle = muted; g.stroke(); }
+      }
+    }
+    g.globalAlpha = 1;
+    if (pcaView.arrows) {
+      const z = [0, 1, 2].map((c) => unit(c, 0));           // where the origin of the components sits in the box
+      // the strongest characteristics, leaving out those that point the same way as one already drawn (level, spread,
+      // minimum and maximum of a series pull together and would cover each other)
+      const all = d.features.map((f, j) => [f, d.loadings[j * k], d.loadings[j * k + 1], d.loadings[j * k + 2]])
+        .sort((u, v) => Math.hypot(v[1], v[2], v[3]) - Math.hypot(u[1], u[2], u[3]));
+      const ld = [];
+      for (const t of all) {
+        if (ld.length >= (W < 480 ? 4 : 6)) break;
+        const nt = Math.hypot(t[1], t[2], t[3]);
+        if (nt > 0 && ld.every((u) => (t[1] * u[1] + t[2] * u[2] + t[3] * u[3]) / (nt * Math.hypot(u[1], u[2], u[3])) < 0.9)) ld.push(t);
+      }
+      const m = Math.max(...ld.map((t) => Math.hypot(t[1], t[2], t[3])), 1e-9);
+      const fit = 0.8;              // the longest arrow, in half box widths; arrows may leave the box, the labels stay on the canvas
+      const c0 = proj(z[0], z[1], z[2]);
+      g.strokeStyle = ink; g.fillStyle = ink; g.textBaseline = "middle";
+      for (const [f, u, v, w] of ld) {
+        const e = proj(z[0] + (u / m) * fit, z[1] + (v / m) * fit, z[2] + (w / m) * fit);
+        g.lineWidth = 1.5; g.strokeStyle = ink;
+        g.beginPath(); g.moveTo(c0[0], c0[1]); g.lineTo(e[0], e[1]); g.stroke();
+        const label = W < 480 && f.length > 18 ? f.slice(0, 17) + "…" : f, tw = g.measureText(label).width;
+        const right = e[0] >= c0[0] ? e[0] + 4 + tw <= W - 2 : e[0] - 4 - tw < 2;
+        g.textAlign = right ? "left" : "right";
+        g.lineWidth = 3; g.strokeStyle = surf; g.lineJoin = "round";
+        const ty = Math.max(8, Math.min(H - 8, e[1]));
+        g.strokeText(label, e[0] + (right ? 4 : -4), ty);
+        g.fillText(label, e[0] + (right ? 4 : -4), ty);
+      }
+    }
+    pcaView.pts = pts;
+  }
+
+  function drawPca(quick) {
     if (!feat || !feat.pca || !pcaView.colors) return;
     const cv = $("pcaCanvas"), d = feat.pca, k = d.k;
-    const W = Math.max(260, cv.parentElement.clientWidth), H = Math.round(Math.min(480, Math.max(280, W * 0.7))), dpr = window.devicePixelRatio || 1;
+    const three = pcaView.dim === 3 && k >= 3;
+    const W = Math.max(260, cv.parentElement.clientWidth), dpr = window.devicePixelRatio || 1;
+    const H = Math.round(three ? Math.min(520, Math.max(300, W * 0.85)) : Math.min(480, Math.max(280, W * 0.7)));
     cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + "px";
     const g = cv.getContext("2d");
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     const ink = cssVar("--ink"), muted = cssVar("--muted"), grid = cssVar("--line"), axis = cssVar("--axis"), surf = cssVar("--panel");
     g.font = "11px system-ui, -apple-system, 'Segoe UI', sans-serif";
+    if (three) { drawPca3d(g, W, H, d, quick === true); return; }
     const [a, b] = pcaView.ax, L = 46, R = 14, T = 12, B = 40, n = feat.names.length;
     const xs = new Array(n), ys = new Array(n);
     for (let i = 0; i < n; i++) { xs[i] = d.scores[i * k + a]; ys[i] = d.scores[i * k + b]; }
@@ -898,6 +1229,8 @@
       pcaView.ax[which] = Math.min(pcaView.ax[which], d.k - 1);
       sel.value = String(pcaView.ax[which]);
     }
+    $("pcaDimRow").hidden = d.k < 3;                       // a third component needs at least three usable characteristics
+    setPcaDim(d.k < 3 ? 2 : pcaView.dim, true);
     const lt = $("loadTable");
     lt.textContent = "";
     const head = el("tr", {});
@@ -925,17 +1258,88 @@
     pcaView.colorData = pcaColorData();
     pcaView.colors = pcaColors(pcaView.colorData);
     pcaView.focus = null;
-    $("pcaCanvas").setAttribute("aria-label", "Scatter of " + feat.names.length + " series on two principal components, coloured by " + pcaView.colorData.label + ".");
-    $("pcaNote").textContent = (pcaView.colorData.partial ? "Series outside the last run have no value and are drawn hollow. " : "") +
-      (result ? "Tap a point to see that series in the forecast chart below." : "After a run you can also colour the map by the error of each series.");
+    const three = pcaView.dim === 3 && feat.pca.k >= 3;
+    $("pcaCanvas").setAttribute("aria-label", "Scatter of " + feat.names.length + " series on " + (three ? "three" : "two") +
+      " principal components, coloured by " + pcaView.colorData.label + ".");
+    $("pcaNote").textContent = (three ? "Drag to turn the map, pinch (or Ctrl and the mouse wheel) to zoom. " : "") +
+      (pcaView.colorData.partial ? "Series outside the last run have no value and are drawn hollow. " : "") +
+      (result ? "Tap a point to see that series in the forecast chart below." : "After a test run you can also colour the map by the error of each series.");
     renderPcaLegend();
     drawPca();
   }
+
+  function setPcaDim(dim, quiet) {
+    pcaView.dim = dim;
+    const three = dim === 3;
+    $("pca2d").setAttribute("aria-pressed", String(!three));
+    $("pca3d").setAttribute("aria-pressed", String(three));
+    $("pcaReset").hidden = !three;
+    $("pcaXBox").hidden = three;
+    $("pcaYBox").hidden = three;
+    $("pcaCanvas").style.touchAction = three ? "none" : "pan-y";     // in 3D a finger on the map turns it
+    $("pcaCanvas").style.cursor = three ? "grab" : "crosshair";
+    $("pcaTip").hidden = true;
+    if (!quiet) updatePcaColor();
+  }
+  $("pca2d").addEventListener("click", () => setPcaDim(2));
+  $("pca3d").addEventListener("click", () => setPcaDim(3));
+  $("pcaReset").addEventListener("click", () => { Object.assign(pcaView, PCA_3D); drawPca(); });
+
+  // turning and zooming the 3D map
+  const pcaDrag = { at: new Map(), moved: 0, pinch: 0, frame: 0 };
+  // one redraw per animation frame; the timer covers a frame the browser drops (a page in the background), which
+  // would otherwise leave the map waiting for it for good
+  const pcaSoon = () => {
+    if (pcaDrag.frame) return;
+    const run = () => {
+      if (!pcaDrag.frame) return;
+      cancelAnimationFrame(pcaDrag.frame); clearTimeout(pcaDrag.timer);
+      pcaDrag.frame = 0;
+      drawPca(pcaDrag.at.size > 0);
+    };
+    pcaDrag.frame = requestAnimationFrame(run);
+    pcaDrag.timer = setTimeout(run, 150);
+  };
+  const pcaSpan = () => { const p = [...pcaDrag.at.values()]; return Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); };
+  $("pcaCanvas").addEventListener("pointerdown", (ev) => {
+    if (pcaView.dim !== 3) return;
+    try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch (e) { /* the pointer is already gone */ }
+    pcaDrag.at.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (pcaDrag.at.size === 1) pcaDrag.moved = 0;
+    if (pcaDrag.at.size === 2) pcaDrag.pinch = pcaSpan();
+  });
+  function pcaTurn(ev) {            // -> true when the pointer is turning or zooming the map
+    const was = pcaDrag.at.get(ev.pointerId);
+    if (pcaView.dim !== 3 || !was) return false;
+    const dx = ev.clientX - was.x, dy = ev.clientY - was.y;
+    pcaDrag.at.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    pcaDrag.moved += Math.abs(dx) + Math.abs(dy);
+    if (pcaDrag.at.size >= 2) {
+      const span = pcaSpan();
+      if (pcaDrag.pinch > 0 && span > 0) pcaView.zoom = Math.max(0.5, Math.min(4, (pcaView.zoom * span) / pcaDrag.pinch));
+      pcaDrag.pinch = span;
+      pcaDrag.moved += 10;
+    } else {
+      pcaView.yaw += dx * 0.01;
+      pcaView.pitch = Math.max(-1.5, Math.min(1.5, pcaView.pitch + dy * 0.01));
+    }
+    if (pcaDrag.moved > 4) { $("pcaTip").hidden = true; pcaSoon(); }
+    return pcaDrag.moved > 4;
+  }
+  for (const type of ["pointerup", "pointercancel"]) $("pcaCanvas").addEventListener(type, (ev) => {
+    if (pcaDrag.at.delete(ev.pointerId) && !pcaDrag.at.size && pcaDrag.moved > 4) pcaSoon();     // the full cloud again
+  });
+  $("pcaCanvas").addEventListener("wheel", (ev) => {
+    if (pcaView.dim !== 3 || !ev.ctrlKey) return;
+    ev.preventDefault();
+    pcaView.zoom = Math.max(0.5, Math.min(4, pcaView.zoom * Math.exp(-ev.deltaY * 0.002)));
+    pcaSoon();
+  }, { passive: false });
   $("pcaColor").addEventListener("change", (e) => { pcaView.color = e.target.value; updatePcaColor(); });
   $("pcaX").addEventListener("change", (e) => { pcaView.ax[0] = parseInt(e.target.value, 10); drawPca(); });
   $("pcaY").addEventListener("change", (e) => { pcaView.ax[1] = parseInt(e.target.value, 10); drawPca(); });
   $("pcaArrows").addEventListener("change", (e) => { pcaView.arrows = e.target.checked; drawPca(); });
-  window.addEventListener("resize", () => { clearTimeout(drawPca.timer); drawPca.timer = setTimeout(drawPca, 150); });
+  window.addEventListener("resize", () => { clearTimeout(drawPca.timer); drawPca.timer = setTimeout(() => drawPca(), 150); });
   if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", updatePcaColor);
 
   function nearestPoint(ev) {
@@ -950,16 +1354,18 @@
     const i = hit.best.i, d = feat.pca, c = pcaView.colorData, v = c.values[i];
     tip.textContent = "";
     tip.appendChild(el("b", { text: feat.names[i] }));
-    tip.appendChild(el("div", { text: [0, 1].map((w) => "PC" + (pcaView.ax[w] + 1) + " " + d.scores[i * d.k + pcaView.ax[w]].toFixed(2)).join("   ") }));
+    const axes = pcaView.dim === 3 && d.k >= 3 ? [0, 1, 2] : pcaView.ax;
+    tip.appendChild(el("div", { text: axes.map((c) => "PC" + (c + 1) + " " + d.scores[i * d.k + c].toFixed(2)).join("   ") }));
     tip.appendChild(el("div", { text: c.label + ": " + (v == null || (typeof v === "number" && !Number.isFinite(v)) ? "no value" : typeof v === "number" ? fmt(v) : v) }));
     tip.hidden = false;
     tip.style.left = Math.max(0, Math.min(hit.width - tip.offsetWidth, hit.x + (hit.x > hit.width / 2 ? -tip.offsetWidth - 12 : 12))) + "px";
     tip.style.top = Math.max(0, hit.y - 10) + "px";
     return i;
   }
-  $("pcaCanvas").addEventListener("pointermove", pcaHover);
+  $("pcaCanvas").addEventListener("pointermove", (ev) => { if (!pcaTurn(ev)) pcaHover(ev); });
   $("pcaCanvas").addEventListener("pointerleave", () => { $("pcaTip").hidden = true; });
   $("pcaCanvas").addEventListener("click", (ev) => {
+    if (pcaView.dim === 3 && pcaDrag.moved > 4) return;       // the end of a turn, not a tap on a point
     const i = pcaHover(ev);
     if (i === null || !result) return;
     for (let r = 1; r < result.errors.length; r++) {
