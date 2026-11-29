@@ -26,8 +26,6 @@ def main() -> int:
             p = base / sub
             p.mkdir(parents=True, exist_ok=True)
             os.environ[var] = str(p)
-    # numba (statsforecast) caches compiled functions; inside the package it must be a writable folder.
-    os.environ.setdefault("NUMBA_CACHE_DIR", str(base / "cache" / "numba"))
     os.environ.setdefault("PYTHONUTF8", "1")
 
     from tsfstudio.cli import main as cli_main

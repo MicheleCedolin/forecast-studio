@@ -239,8 +239,14 @@ INTERMITTENT = tuple(k for k, v in SPECS.items() if v["group"] == "intermittent"
 def missing_requirements(method: str) -> list[str]:
     """Yöntemin gerektirdiği ama kurulu olmayan Python paketleri (pip adlarıyla)."""
     import importlib.util
+
+    def found(mod: str) -> bool:
+        try:
+            return importlib.util.find_spec(mod) is not None
+        except (ImportError, ValueError):        # a broken or half-installed package counts as missing
+            return False
     spec = SPECS.get(method, {})
-    return [spec.get("pip", mod) for mod in spec.get("requires", ()) if importlib.util.find_spec(mod) is None]
+    return [spec.get("pip", mod) for mod in spec.get("requires", ()) if not found(mod)]
 
 
 def usable_season(n: int, m: int, max_season: int | None = None, name: str = "") -> int:

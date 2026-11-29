@@ -2,9 +2,12 @@
 
     python packaging/make_dist.py --dist dist/ForecastStudio --version v0.1.1 --out dist
 
-Adds README.txt (from packaging/README_dist.txt), examples/nn5_weekly.tsf (built from tests/golden/nn5_weekly) and an empty
-data/tsf folder, removes folders left by test runs (runs, uploads, cache), then writes ForecastStudio-<version>-win64.zip
-(top folder ForecastStudio/) and prints its size and SHA-256. Used by .github/workflows/windows-package.yml and by hand.
+Adds README.txt (from packaging/README_dist.txt) and the nine small Monash datasets of web/data (*.tsf, about 3 MB: NN5
+weekly/daily, M1 monthly/quarterly/yearly, tourism quarterly, hospital, car parts, COVID deaths) to data/tsf, so they work
+out of the box (each file's byte size is checked against the catalogue); the other catalogue datasets are listed in the
+app's Data step with a link to their Zenodo record. Removes folders left by test runs (runs, uploads, cache, examples),
+then writes ForecastStudio-<version>-win64.zip (top folder ForecastStudio/) and prints its size and SHA-256. Used by
+.github/workflows/windows-package.yml and by hand.
 """
 from __future__ import annotations
 
@@ -16,6 +19,30 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+WEB_DATA = ROOT / "web" / "data"
+
+
+def copy_datasets(dst: Path) -> list[str]:
+    """Copies web/data/*.tsf into dst; every file must be a catalogue entry with exactly the catalogue's byte size."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from tsfstudio.catalog import load_catalog
+
+    by_file = {e.file: e for e in load_catalog().entries}
+    dst.mkdir(parents=True, exist_ok=True)
+    done = []
+    for f in sorted(WEB_DATA.glob("*.tsf")):
+        e = by_file.get(f.name)
+        if e is None or f.stat().st_size != e.bytes:
+            raise ValueError(f"{f.name}: not in the catalogue or its size ({f.stat().st_size:,} bytes) differs from the "
+                             f"catalogue's ({e.bytes if e else '?'} bytes)")
+        shutil.copy2(f, dst / f.name)
+        done.append(e.id)
+    if not done:
+        raise ValueError(f"no .tsf files in {WEB_DATA}")
+    print(f"data/tsf: {len(done)} datasets ({', '.join(done)})")
+    return done
 
 
 def main() -> int:
@@ -30,22 +57,15 @@ def main() -> int:
         return 2
     version = a.version.lstrip("vV")
 
-    for leftover in ("runs", "uploads", "cache"):
+    for leftover in ("runs", "uploads", "cache", "examples"):
         shutil.rmtree(dist / leftover, ignore_errors=True)
-    (dist / "data" / "tsf").mkdir(parents=True, exist_ok=True)
     (dist / "README.txt").write_text((ROOT / "packaging" / "README_dist.txt").read_text(encoding="utf-8").format(version=version),
                                      encoding="utf-8")
-
-    sys.path.insert(0, str(ROOT / "src"))
-    import numpy as np
-    from tsfstudio.tsf.writer import write_tsf
-
-    g = ROOT / "tests" / "golden" / "nn5_weekly"
-    full = np.hstack([np.loadtxt(g / "train.csv", delimiter=","), np.loadtxt(g / "actuals.csv", delimiter=",")])
-    (dist / "examples").mkdir(exist_ok=True)
-    write_tsf(dist / "examples" / "nn5_weekly.tsf", relation="nn5_weekly", attributes=[("series_name", "string")],
-              attr_rows=[(f"T{i + 1}",) for i in range(len(full))], values=list(full), frequency="weekly", horizon=8,
-              missing=False, equal_length=True)
+    try:
+        copy_datasets(dist / "data" / "tsf")
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 3
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)

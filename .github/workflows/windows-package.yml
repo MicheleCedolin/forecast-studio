@@ -68,13 +68,49 @@ jobs:
         working-directory: packaging
         run: pyinstaller forecast_studio.spec --noconfirm --distpath ../dist --workpath ../build
 
-      - name: Smoke test the executable
+      # Owner's decision (29 Nov 2026): the package ships the C++ engine only. The Python engine's libraries are installed
+      # above for the quick tests, but must not end up in the bundle (forecast_studio.spec excludes them).
+      - name: Check the bundle has no Python-engine libraries; list the largest files and folders
+        run: |
+          $root = (Resolve-Path dist/ForecastStudio).Path
+          $forbidden = @("statsforecast", "numba", "llvmlite", "sklearn", "scikit_learn", "catboost", "lightgbm", "coreforecast",
+                         "utilsforecast", "statsmodels", "pyarrow", "polars", "fugue", "torch", "neuralforecast", "gluonts")
+          $found = @()
+          foreach ($d in Get-ChildItem $root -Recurse -Directory) {
+            $n = $d.Name.ToLower()
+            # tsfstudio\native\catboost and tsfstudio\native\lightgbm hold the C++ engine's own files (allowed)
+            if ($d.Parent.Name -eq "native") { continue }
+            foreach ($f in $forbidden) { if ($n -eq $f -or $n -like "$f-*.dist-info") { $found += $d.FullName } }
+          }
+          function SizeOf($item) { if ($item.PSIsContainer) { (Get-ChildItem $item.FullName -Recurse -File | Measure-Object Length -Sum).Sum } else { $item.Length } }
+          $total = (Get-ChildItem $root -Recurse -File | Measure-Object Length -Sum).Sum
+          "Bundle size: {0:N1} MB" -f ($total / 1MB)
+          "15 largest files:"
+          Get-ChildItem $root -Recurse -File | Sort-Object Length -Descending | Select-Object -First 15 |
+            ForEach-Object { "{0,10:N1} MB  {1}" -f ($_.Length / 1MB), $_.FullName.Substring($root.Length + 1) }
+          "15 largest folders (under _internal):"
+          $internal = Join-Path $root "_internal"
+          Get-ChildItem $internal -Directory | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Size = (SizeOf $_) } } |
+            Sort-Object Size -Descending | Select-Object -First 15 |
+            ForEach-Object { "{0,10:N1} MB  _internal\{1}" -f ($_.Size / 1MB), $_.Name }
+          if (-not (Test-Path (Join-Path $internal "tsfstudio/native/lightgbm/lib_lightgbm.dll"))) { throw "lib_lightgbm.dll is missing from tsfstudio/native/lightgbm" }
+          if (-not (Test-Path (Join-Path $internal "tsfstudio/native/catboost/catboost.exe"))) { throw "the CatBoost CLI is missing from tsfstudio/native/catboost" }
+          if ($found.Count -gt 0) { $found | ForEach-Object { "FORBIDDEN: $_" }; throw "Python-engine libraries found in the bundle" }
+
+      - name: Smoke test the executable (C++ engine)
         run: |
           python packaging/make_dist.py --dist dist/ForecastStudio --version "${{ github.event.release.tag_name || 'dev' }}" --out dist
-          dist/ForecastStudio/ForecastStudio.exe run --file dist/ForecastStudio/examples/nn5_weekly.tsf --method theta --out "$env:RUNNER_TEMP/smoke"
-          if ($LASTEXITCODE -ne 0) { throw "smoke run failed" }
+          dist/ForecastStudio/ForecastStudio.exe engines
+          if ($LASTEXITCODE -ne 0) { throw "engines failed" }
+          dist/ForecastStudio/ForecastStudio.exe data-check
+          foreach ($m in @("theta", "ets")) {
+            dist/ForecastStudio/ForecastStudio.exe run --engine cpp --dataset nn5_weekly --method $m --out "$env:RUNNER_TEMP/smoke"
+            if ($LASTEXITCODE -ne 0) { throw "smoke run ($m) failed" }
+          }
+          dist/ForecastStudio/ForecastStudio.exe run --engine cpp --dataset nn5_weekly --task global --method lightgbm --out "$env:RUNNER_TEMP/smoke"
+          if ($LASTEXITCODE -ne 0) { throw "smoke run (C++ lightgbm) failed" }
 
-      - name: Package (README, example data, zip)
+      - name: Package (README, the nine small datasets, zip)
         run: python packaging/make_dist.py --dist dist/ForecastStudio --version "${{ github.event.release.tag_name || 'dev' }}" --out dist
 
       - name: Attach the zip to the release
