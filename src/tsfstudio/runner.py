@@ -66,6 +66,8 @@ class RunConfig:
     origins: int = 1                         # rolling origin: number of forecast origins (1 = last H only)
     origin_step: int | None = None           # observations between origins (None -> horizon: windows do not overlap)
     intervals: tuple[int, ...] = ()          # prediction-interval levels in percent (e.g. (80, 95)); () = none
+    mode: str = "test"                       # "test": hold out the last H observations and score the forecast;
+                                             # "future": fit on every observation and forecast H steps beyond the data
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -185,6 +187,59 @@ def prepare(dataset: TSFDataset, cfg: RunConfig, entry: DatasetEntry | None = No
                      "imputed_values": imputed, "test_missing_values": test_missing}, warnings)
 
 
+def prepare_future(dataset: TSFDataset, cfg: RunConfig, entry: DatasetEntry | None = None) -> Prepared:
+    """Forecast the future: every observation is training data and the H steps after the end are forecast (`test` is all
+    NaN). With prediction intervals a series needs H + 2 observations, because the conformal calibration fits the model
+    once more without its last H observations (the usual test split, see `prepare`); without, 2 observations."""
+    if cfg.missing_policy not in MISSING_POLICIES:
+        raise RunError(f"Invalid missing-value policy: {cfg.missing_policy!r} (valid: {', '.join(MISSING_POLICIES)})")
+    if (cfg.origins or 1) > 1:
+        raise RunError("A forecast of the future has one origin, the end of the data; set the number of forecast origins to 1.")
+    H = cfg.horizon or (entry.effective_horizon(dataset.header) if entry else None) or dataset.horizon
+    if not H or H < 1:
+        raise RunError("The forecast horizon could not be determined; the data header has no @horizon. Enter the horizon manually.")
+    H = int(H)
+    seas = tuple(cfg.seasonality) if cfg.seasonality else seasonality_for(dataset.frequency)
+    integer = cfg.integer_conversion if cfg.integer_conversion is not None else bool(entry.integer_conversion if entry else False)
+    min_len = H + 2 if cfg.intervals else 2
+    names, values = dataset.series_names, dataset.values
+    if cfg.max_series:
+        names, values = names[: cfg.max_series], values[: cfg.max_series]
+    train, kept, excluded, warnings = [], [], [], []
+    imputed = series_with_missing = 0
+    for i, (nm, y) in enumerate(zip(names, values)):
+        y = np.asarray(y, dtype=np.float64)
+        if len(y) < min_len:
+            why = f"horizon+2 = {min_len}, needed for the interval calibration" if cfg.intervals else str(min_len)
+            excluded.append({"index": i, "name": nm, "reason": f"series too short (length {len(y)} < {why})"})
+            continue
+        miss = int(np.isnan(y).sum())
+        if miss:
+            series_with_missing += 1
+            if cfg.missing_policy == "error":
+                raise RunError(
+                    f"Series '{nm}' has {miss} missing values. Choose a missing-value policy: 'zero', 'locf' (carry the last value "
+                    f"forward) or 'interpolate' (linear interpolation). We do not change these values silently; the choice affects the forecast.")
+            if np.isnan(y).all():
+                excluded.append({"index": i, "name": nm, "reason": "series entirely missing"})
+                continue
+            y = _apply_missing_policy(y, cfg.missing_policy)
+            imputed += miss
+        train.append(y)
+        kept.append(nm)
+    if not train:
+        raise RunError("No series left to forecast (all were excluded).")
+    from .engines.py_sf import INTERMITTENT
+    if integer and cfg.method in INTERMITTENT:
+        warnings.append("Rounding to integers is ON: intermittent-demand methods forecast a flat demand RATE (often < 0.5), which becomes 0 "
+                        "when rounded. To see the rate forecast, turn rounding off.")
+    if excluded:
+        warnings.append(f"{len(excluded)} series excluded (details in manifest.json -> split.excluded).")
+    return Prepared(kept, train, np.full((len(train), H), np.nan), H, seas, integer, excluded,
+                    {"policy": cfg.missing_policy, "series_with_missing": series_with_missing, "imputed_values": imputed,
+                     "test_missing_values": 0}, warnings)
+
+
 def prepare_origins(dataset: TSFDataset, cfg: RunConfig, entry: DatasetEntry | None = None) -> tuple[Prepared, int, int]:
     """The split of the latest origin with the exclusions of a rolling-origin run: (prepared, origins, step)."""
     n_orig = 1 if cfg.origins is None else int(cfg.origins)
@@ -231,7 +286,8 @@ def _sha256(path: Path, chunk: int = 1 << 22) -> str:
 
 def _run_id(dataset_label: str, cfg: RunConfig) -> str:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in f"{dataset_label}__{cfg.engine}-{cfg.method}")
+    tag = "-future" if cfg.mode == "future" else ""
+    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in f"{dataset_label}__{cfg.engine}-{cfg.method}{tag}")
     return f"{safe}__{stamp}"
 
 
@@ -326,11 +382,191 @@ def _wrmsse_for(dataset: TSFDataset, prep: Prepared, forecasts: np.ndarray) -> d
     return out
 
 
+def _new_run_dir(cfg: RunConfig, label: str) -> tuple[str, Path]:
+    run_id = _run_id(label, cfg)
+    base = Path(cfg.output_dir) if cfg.output_dir else Path(os.environ.get("TSFSTUDIO_RUNS_DIR", "runs"))
+    run_dir = base / run_id
+    k = 1
+    while True:                                   # aynı saniyedeki iki koşu birbirinin çıktısını ezmesin
+        try:
+            run_dir.mkdir(parents=True, exist_ok=False)
+            return run_id, run_dir
+        except FileExistsError:
+            k += 1
+            run_id = f"{_run_id(label, cfg)}-{k}"
+            run_dir = base / run_id
+
+
+def _future_dates(dataset: TSFDataset, names: list[str], H: int) -> list[list[str]] | None:
+    """The dates of the H steps after the end of every series, from start_timestamp and the frequency; None without them."""
+    from .seasonality import LOW_FREQUENCIES, timestamps
+    attrs = dataset.attrs
+    if attrs is None or "start_timestamp" not in attrs.columns or not dataset.frequency:
+        return None
+    pos = {str(n): i for i, n in enumerate(dataset.series_names)}
+    fmt = "%Y-%m-%d %H:%M:%S" if dataset.frequency in LOW_FREQUENCIES else "%Y-%m-%d"
+    out = []
+    try:
+        for nm in names:
+            i = pos[str(nm)]
+            n = len(dataset.values[i])
+            ts = timestamps(pd.Timestamp(attrs["start_timestamp"].iloc[i]), n + H, dataset.frequency)[n:]
+            out.append([t.strftime(fmt) for t in ts])
+    except (KeyError, ValueError, TypeError, OverflowError):
+        return None
+    return out
+
+
+def _run_future(dataset: TSFDataset, cfg: RunConfig, entry: DatasetEntry | None, label: str, eng: Engine,
+                progress: ProgressFn | None, cancel: threading.Event | None, t_start: float) -> RunResult:
+    """Forecast the future: fit on all observations, forecast H steps beyond the data; with interval levels, split-conformal
+    bounds calibrated on the last H observations (the same model fitted without them; tsfstudio.intervals). Bounds that the
+    calibration puts on the wrong side of the forecast are moved to the forecast, so an interval always holds its forecast.
+    Outputs: forecasts.csv/xlsx, intervals.csv, forecast_table.csv (one row per series and step, with dates), fallbacks.csv
+    and manifest.json (mode "future"); there are no actuals and no error measures."""
+    from . import intervals as IV
+    prep = prepare_future(dataset, cfg, entry)
+    levels = tuple(sorted(set(int(lv) for lv in (cfg.intervals or ()))))
+    if any(not 50 <= lv <= 99 for lv in levels):
+        raise RunError("Prediction-interval levels must be whole percentages between 50 and 99.")
+    job = build_job(prep, cfg, entry)
+    pre = preflight(job, n_total_series=len(prep.train), engine=eng)
+    if pre.blocked and not cfg.force:
+        raise RunError("Memory looks insufficient; the run was not started. " + (pre.memory.message if pre.memory else ""))
+    t_engine = time.time()
+    res = eng.run(job, progress=progress, cancel=cancel)
+    if res.forecasts.shape != prep.test.shape:
+        raise RunError(f"Engine output has an unexpected shape: {res.forecasts.shape} != {prep.test.shape}")
+    elapsed = res.elapsed_sec
+    bnds = probs = None
+    moved = 0
+    if levels:
+        p_c = prepare(dataset, cfg, entry)                 # calibration: the usual test split (last H observations held out)
+        if list(p_c.names) != list(prep.names):
+            keep = {n: i for i, n in enumerate(p_c.names)}
+            if not all(n in keep for n in prep.names):
+                raise RunError("The interval calibration could not use every forecast series; turn the intervals off or choose a missing-value policy.")
+        cprog = (lambda st, d, tot: progress(f"calibration: {st}", d, tot)) if progress else None
+        r_c = eng.run(build_job(p_c, cfg, entry), progress=cprog, cancel=cancel)
+        elapsed += r_c.elapsed_sec
+        idx = [list(p_c.names).index(n) for n in prep.names]
+        probs = IV.probs_for(levels)
+        q = IV.conformal_quantiles(r_c.forecasts[idx], p_c.test[idx], IV.series_scales([p_c.train[i] for i in idx], p_c.seasonality), probs)
+        scales = IV.series_scales(prep.train, prep.seasonality)
+        bnds = IV.bounds(res.forecasts, scales, q, probs)
+        f = res.forecasts
+        for pr in probs:
+            b = bnds[pr]
+            wrong = (b > f) if pr < 0.5 else (b < f)
+            wrong &= np.isfinite(b) & np.isfinite(f)
+            moved += int(wrong.sum())
+            bnds[pr] = np.where(wrong, f, b)
+    engine_sec = time.time() - t_engine
+
+    warnings = list(prep.warnings) + list(pre.warnings) + list(res.notes)
+    n = len(prep.train)
+    frac_fb = len(res.fallbacks) / n if n else 0.0
+    if frac_fb > 0.5:
+        warnings.append(f"{100 * frac_fb:.0f}% of the series received a fallback (SNaive) forecast instead of the model; the forecast may not represent this model.")
+    if res.na_replaced:
+        warnings.append(f"{res.na_replaced} forecast values were NA and were replaced with 0 (as in the original R behaviour).")
+    if moved:
+        warnings.append(f"On the calibration window the method erred mostly to one side, so {moved} interval bounds fell on the wrong side of the "
+                        "forecast; those were moved to the forecast (the bands there are one-sided).")
+
+    if progress:
+        progress("writing", 0, 1)
+    run_id, run_dir = _new_run_dir(cfg, label)
+    H = prep.horizon
+    cols = [f"h{k}" for k in range(1, H + 1)]
+    outputs: dict[str, str] = {}
+    fc = pd.DataFrame(res.forecasts, columns=cols)
+    fc.insert(0, "series_name", prep.names)
+    fc.to_csv(run_dir / "forecasts.csv", index=False)
+    outputs["forecasts_csv"] = "forecasts.csv"
+    if cfg.write_xlsx and fc.shape[0] * fc.shape[1] <= _XLSX_MAX_CELLS:
+        fc.to_excel(run_dir / "forecasts.xlsx", index=False, engine="xlsxwriter")
+        outputs["forecasts_xlsx"] = "forecasts.xlsx"
+    dates = _future_dates(dataset, prep.names, H)
+    rows = []
+    for i, nm in enumerate(prep.names):
+        for h in range(H):
+            row = {"series_name": nm, "step": h + 1}
+            if dates is not None:
+                row["date"] = dates[i][h]
+            row["forecast"] = res.forecasts[i, h]
+            if bnds is not None:
+                for lv in sorted(levels, reverse=True):
+                    row[f"lower_{lv}"] = bnds[round((1 - lv / 100) / 2, 6)][i, h]
+                for lv in sorted(levels):
+                    row[f"upper_{lv}"] = bnds[round(1 - (1 - lv / 100) / 2, 6)][i, h]
+            rows.append(row)
+    pd.DataFrame(rows).to_csv(run_dir / "forecast_table.csv", index=False)
+    outputs["forecast_table_csv"] = "forecast_table.csv"
+    if bnds is not None:
+        frames = []
+        for pr in probs:
+            fr = pd.DataFrame(bnds[pr], columns=cols)
+            fr.insert(0, "quantile", pr)
+            fr.insert(0, "series_name", prep.names)
+            frames.append(fr)
+        pd.concat(frames, ignore_index=True).to_csv(run_dir / "intervals.csv", index=False)
+        outputs["intervals_csv"] = "intervals.csv"
+    names = prep.names
+    fb = pd.DataFrame([{"series_index": f["index"], "series_name": names[f["index"]] if 0 <= f["index"] < len(names) else "",
+                        "message": f["message"]} for f in res.fallbacks], columns=["series_index", "series_name", "message"])
+    fb.to_csv(run_dir / "fallbacks.csv", index=False)
+    outputs["fallbacks_csv"] = "fallbacks.csv"
+
+    src = Path(dataset.source) if dataset.source else None
+    manifest = {
+        "schema": 1, "run_id": run_id, "mode": "future",
+        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "config": {**cfg.to_dict(), "lag": job.lag, "effective_horizon": H, "effective_seasonality": list(prep.seasonality),
+                   "effective_integer_conversion": prep.integer_conversion},
+        "dataset": {"id": label, "source": str(src) if src else None, "sha256": _sha256(src) if src and src.is_file() else None,
+                    "frequency": dataset.frequency, "n_series_total": dataset.n_series, "n_series_run": n, "header_horizon": dataset.horizon},
+        "split": {"horizon": H, "n_excluded": len(prep.excluded), "excluded": prep.excluded, "origins": 1, "origin_step": None,
+                  "interval_levels": list(levels),
+                  "interval_method": f"split conformal, calibrated on the last {H} observations of every series" if levels else None,
+                  "origin_cuts": [0]},
+        "future": {"first_step_dates": None if dates is None else [d[0] for d in dates[:3]], "bounds_moved_to_forecast": moved if levels else None},
+        "missing": prep.missing_info,
+        "engine": {"name": eng.name, "versions": res.versions, "elapsed_sec": elapsed},
+        "fallbacks": {"count": len(res.fallbacks), "fraction": frac_fb, "na_replaced": res.na_replaced},
+        "estimates": {"memory": None if pre.memory is None else asdict(pre.memory),
+                      "runtime": None if pre.runtime is None else asdict(pre.runtime)},
+        "timing": {"engine_wall_sec": engine_sec, "total_sec": time.time() - t_start},
+        "software": {"tsfstudio": __version__, "python": platform.python_version(), "numpy": np.__version__,
+                     "pandas": pd.__version__, "platform": platform.platform()},
+        "warnings": warnings,
+        "outputs": outputs,
+    }
+    (run_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+    manifest["outputs"]["manifest"] = "manifest.json"
+    if progress:
+        progress("done", 1, 1)
+    empty = pd.DataFrame(index=pd.Index(prep.names, name="series_name"))
+    return RunResult(run_dir, manifest, prep.names, prep.train, prep.test, res.forecasts, empty, pd.DataFrame(), res.fallbacks, pre)
+
+
 def run(dataset: TSFDataset, cfg: RunConfig, *, entry: DatasetEntry | None = None, dataset_id: str | None = None,
         engine: Engine | None = None, progress: ProgressFn | None = None,
         cancel: threading.Event | None = None) -> RunResult:
     t_start = time.time()
     label = dataset_id or (entry.id if entry else None) or (Path(dataset.source).stem if dataset.source else "dataset")
+    if cfg.mode not in ("test", "future"):
+        raise RunError(f"Unknown run mode: {cfg.mode!r} (valid: test, future)")
+    if cfg.mode == "future":
+        eng = engine or get_engine(cfg.engine)
+        ok, msg = eng.available()
+        if not ok:
+            raise RunError(f"Engine '{eng.name}' is not available: {msg}")
+        if not eng.supports(cfg.task, cfg.method):
+            raise RunError(f"Engine '{eng.name}' does not support the method '{cfg.task}/{cfg.method}'. Supported: {eng.methods()}")
+        if progress:
+            progress("prepare", 0, 1)
+        return _run_future(dataset, cfg, entry, label, eng, progress, cancel, t_start)
     if progress:
         progress("prepare", 0, 1)
     prep, n_orig, step = prepare_origins(dataset, cfg, entry)
@@ -416,23 +652,13 @@ def run(dataset: TSFDataset, cfg: RunConfig, *, entry: DatasetEntry | None = Non
     if res.na_replaced:
         warnings.append(f"{res.na_replaced} forecast values were NA and were replaced with 0 (as in the original R behaviour).")
 
-    run_id = _run_id(label, cfg)
-    base = Path(cfg.output_dir) if cfg.output_dir else Path(os.environ.get("TSFSTUDIO_RUNS_DIR", "runs"))
-    run_dir = base / run_id
-    k = 1
-    while True:                                   # aynı saniyedeki iki koşu birbirinin çıktısını ezmesin
-        try:
-            run_dir.mkdir(parents=True, exist_ok=False)
-            break
-        except FileExistsError:
-            k += 1
-            run_id = f"{_run_id(label, cfg)}-{k}"
-            run_dir = base / run_id
+    run_id, run_dir = _new_run_dir(cfg, label)
 
     src = Path(dataset.source) if dataset.source else None
     manifest = {
         "schema": 1,
         "run_id": run_id,
+        "mode": "test",
         "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "config": {**cfg.to_dict(), "lag": lag, "effective_horizon": prep.horizon, "effective_seasonality": list(prep.seasonality),
                    "effective_integer_conversion": prep.integer_conversion},

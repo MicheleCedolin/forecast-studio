@@ -3,11 +3,15 @@
 //   { type: "series", index, token }     the values of one series of the loaded file (for the chart)
 //   { type: "features", token, tsfeatures }   characteristics of every series of the loaded file and their PCA;
 //                                        tsfeatures adds that set (slower; "featuresProgress" messages report it)
-//   { type: "run", config, pilot, future }   tsf_run with the "key=value" lines in config; pilot > 0 first times that
-//                                        many series and reports it, so the page can show an estimate before the full
-//                                        run; future > 0 forecasts that many steps beyond the data (writeFutureCopy)
+//   { type: "run", config, pilot, future, auto }   tsf_run with the "key=value" lines in config; pilot > 0 first times
+//                                        that many series and reports it, so the page can show an estimate before the
+//                                        full run; future > 0 forecasts that many steps beyond the data (writeFutureCopy);
+//                                        auto = { all, fallback, maxSeconds }: no series limit was chosen, so all series
+//                                        run when the pilot estimates them at maxSeconds or less, otherwise the first
+//                                        `fallback` series
+// The page cancels a run by terminating this worker and starting a new one (it then sends "load" again, restore: true).
 const V = self.location.search;   // "?v=<commit id>" from the page: the engine files are fetched with the same version
-importScripts("tsfcore.js" + V, "features.js" + V);
+importScripts("tsfcore.js" + V, "features.js" + V, "shared/format.js" + V);   // shared/format.js: TsfFormat, as in the page
 
 let core = null;
 let handle = 0;        // tsf_io handle of the loaded file
@@ -126,7 +130,7 @@ onmessage = async (event) => {
   const m = event.data;
   try {
     if (m.type === "load") {
-      postMessage(Object.assign({ type: "loaded", name: m.name }, load(m.bytes, m.name)));
+      postMessage(Object.assign({ type: "loaded", name: m.name, restore: !!m.restore }, load(m.bytes, m.name)));
     } else if (m.type === "series") {
       const values = series(m.index);
       postMessage({ type: "series", token: m.token, index: m.index, values }, [values.buffer]);
@@ -149,15 +153,22 @@ onmessage = async (event) => {
       const path = m.future > 0 ? FUTURE_PATH : null;
       if (path) writeFutureCopy(m.future);
       try {
+        let config = m.config, limit = null;
+        const unlimited = () => config.filter((l) => !l.startsWith("max_series="));
         if (m.pilot > 0) {
           const t0 = performance.now();
-          runOnce(m.config.filter((l) => !l.startsWith("max_series=")).concat("max_series=" + m.pilot), path);
-          postMessage({ type: "estimate", seconds: (performance.now() - t0) / 1000, series: m.pilot });
+          runOnce(unlimited().concat("max_series=" + m.pilot), path);
+          const secs = (performance.now() - t0) / 1000;
+          if (m.auto) {
+            const all = (secs / m.pilot) * m.auto.all <= m.auto.maxSeconds;
+            limit = all ? m.auto.all : Math.min(m.auto.fallback, m.auto.all);
+            config = all ? unlimited() : unlimited().concat("max_series=" + limit);
+          }
+          postMessage({ type: "estimate", seconds: secs, series: m.pilot, limit });
         }
         const started = performance.now();
-        const files = runOnce(m.config, path);
-        postMessage({ type: "done", files, seconds: (performance.now() - started) / 1000, future: m.future || 0,
-                      info: path ? seriesInfo() : null });
+        const files = runOnce(config, path);
+        postMessage({ type: "done", files, seconds: (performance.now() - started) / 1000, future: m.future || 0, info: seriesInfo() });
       } finally {
         if (path) { try { core.FS.unlink(path); } catch (e) { /* gone */ } }
       }
