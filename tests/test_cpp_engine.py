@@ -371,7 +371,13 @@ def test_bagged_bootstrap_python_equals_cpp_and_r_rng():
             out = np.zeros(num * len(y))
             msg = ctypes.create_string_buffer(256)
             assert lib.tsf_bld_mbb(y.ctypes.data_as(dp), len(y), fr, num, 7, out.ctypes.data_as(dp), msg, 256) == 0
-            assert_same_as_python(f"bld_mbb/{ds}/{i}", out.reshape(num, -1))
+            key = f"bld_mbb/{ds}/{i}"
+            if sys.platform.startswith("linux"):
+                assert_same_as_python(key, out.reshape(num, -1))
+            else:
+                # The stored outputs were made on Linux; R's pow under Windows' x87 precision differs in the last bit
+                # for some elements (cpp/README.md, row 7d), so off Linux the check is to rounding.
+                np.testing.assert_allclose(out.reshape(num, -1), pyref(key), rtol=1e-12, atol=0)
 
 
 def _rows(path):
