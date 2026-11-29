@@ -16,6 +16,8 @@ import re
 import threading
 import time
 import traceback
+import zipfile
+from io import BytesIO
 from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -29,8 +31,8 @@ from ..engines.base import EngineCancelled, EngineError
 from ..engines.registry import get_engine
 from ..estimate import available_memory_bytes, preflight
 from ..metrics import ALL_METRICS, DEFAULT_METRICS
-from ..runner import MISSING_POLICIES, RunConfig, RunError, build_job, prepare, prepare_origins, run
-from ..seasonality import primary_period, seasonality_for
+from ..runner import MISSING_POLICIES, RunConfig, RunError, build_job, prepare, prepare_future, prepare_origins, run
+from ..seasonality import FREQUENCIES, primary_period, seasonality_for, timestamps
 from ..tsf.reader import TSFDataset, read_tsf, read_tsf_header
 from . import models_info as MI
 
@@ -40,6 +42,31 @@ CACHE_MAX_BYTES = 40_000_000    # bundan büyük dosyalar bellekte önbelleğe a
 STATS_MAX_BYTES = 60_000_000    # dizin yoksa tam özet yalnızca bundan küçük dosyalarda hesaplanır
 MAX_UPLOAD = 400_000_000
 UPLOAD_PREFIX = "upload:"
+QUICK_COUNT_BYTES = 30_000_000   # the data list counts the series of files up to this size (UI review L9)
+MAX_LIVE_TSF = 60_000_000        # a .tsf made from an online source (POST /api/upload_live)
+# App settings, kept in <runs folder>/_settings.json so they follow the runs folder (owner's decision 29 Nov 2026: one model,
+# one run by default; the multi-model comparison is an add-on the user turns on).
+SETTINGS_FILE = "_settings.json"
+DEFAULT_SETTINGS = {"comparison_addon": False}
+SOURCE_SUFFIX = ".source.json"   # sidecar of an upload fetched from an online source: where it came from and when
+# One line per output file, shown next to the download links and written to the zip's README (UI review M8 / 22 Nov L11).
+FILE_NOTES = {
+    "forecasts_csv": "Point forecasts: one row per series, columns h1 … hH.",
+    "forecasts_xlsx": "The same point forecasts as an Excel sheet.",
+    "test_actuals_csv": "The held-out actual values (the last H observations of every series) the forecasts are scored against.",
+    "metrics_xlsx": "Excel workbook with the summary, the errors per series and the run information.",
+    "fallbacks_csv": "Series that received the seasonal-naive fallback forecast instead of the method, and why.",
+    "summary_csv": "Mean, median, valid and excluded series for every measure (the Summary table).",
+    "errors_per_series_csv": "Every measure for every series (the Errors by series table).",
+    "intervals_csv": "Prediction-interval bounds: one block of series rows per quantile.",
+    "forecast_table_csv": "Long table of the forecast: one row per series and step, with the date and the interval bounds.",
+    "wrmsse_csv": "WRMSSE per level of the M5 hierarchy.",
+    "forecasts_by_origin_csv": "Rolling origin: the forecasts of every origin (origin 1 = oldest).",
+    "test_actuals_by_origin_csv": "Rolling origin: the actual values of every origin.",
+    "errors_by_origin_csv": "Rolling origin: every measure per series and origin.",
+    "summary_by_origin_csv": "Rolling origin: the summary table of every origin.",
+    "manifest": "Everything needed to reproduce the run: settings, data file SHA-256, seed, engine and package versions, warnings.",
+}
 
 
 class AppError(Exception):
@@ -89,9 +116,15 @@ class Job:
 
     def view(self) -> dict:
         end = self.t1 if self.t1 else time.time()
-        return {"id": self.id, "status": self.status, "stage": self.stage, "done": self.done, "total": self.total,
-                "elapsed": end - self.t0, "error": self.error, "run_id": self.run_id, "cancelling": self.cancelling,
-                "method": self.payload.get("method"), "engine": self.payload.get("engine"), "dataset": self.payload.get("dataset")}
+        out = {"id": self.id, "status": self.status, "stage": self.stage, "done": self.done, "total": self.total,
+               "elapsed": end - self.t0, "error": self.error, "run_id": self.run_id, "cancelling": self.cancelling,
+               "method": self.payload.get("method"), "engine": self.payload.get("engine"), "dataset": self.payload.get("dataset"),
+               "kind": self.payload.get("kind", "run"), "mode": self.payload.get("mode") or "test"}
+        if self.payload.get("kind") == "study":          # UI review H1: "model i of n" and each model's outcome
+            items = [dict(it) for it in self.payload["items"]]
+            out["study"] = {"i": self.payload.get("i", 0), "n": len(items), "items": items,
+                            "run_ids": [it["run_id"] for it in items if it.get("run_id")]}
+        return out
 
 
 class AppService:
@@ -108,6 +141,7 @@ class AppService:
         self._run_cache: OrderedDict[str, dict] = OrderedDict()
         self._runs_index: dict[str, tuple[float, dict]] = {}
         self._stats_cache: dict[str, dict] = {}
+        self._quick_cache: dict[str, tuple] = {}
         self._seq = 0
 
     # ============================================================================================ sistem / motorlar
@@ -137,6 +171,7 @@ class AppService:
                 "uploads_dir": str(self.uploads_dir.resolve()),
                 "engines": {k: {"available": v["available"], "message": v["message"]} for k, v in eng.items()},
                 "busy": cur is not None,
+                "settings": self.settings(),
                 # The running job itself, so a reloaded page can show its progress and Cancel again (UI review H2).
                 "job": cur.view() if cur is not None else None}
 
@@ -154,6 +189,39 @@ class AppService:
                     {"value": "locf", "label": "Carry last value forward (LOCF)", "help": "A missing value is filled with the previous observation."},
                     {"value": "interpolate", "label": "Linear interpolation", "help": "Missing values are filled linearly between neighbouring observations."},
                     {"value": "zero", "label": "Fill with zero", "help": "Missing values are treated as 0 (only meaningful when missing means no demand)."}]}
+
+    # ============================================================================================ settings
+    def _settings_path(self) -> Path:
+        return self.runs_dir / SETTINGS_FILE
+
+    def settings(self) -> dict:
+        """The app settings; anything missing or unreadable falls back to the defaults (the add-on is off)."""
+        out = dict(DEFAULT_SETTINGS)
+        try:
+            saved = json.loads(self._settings_path().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return out
+        if isinstance(saved, dict):
+            for k, v in saved.items():
+                if k in DEFAULT_SETTINGS and isinstance(v, type(DEFAULT_SETTINGS[k])):
+                    out[k] = v
+        return out
+
+    def save_settings(self, payload: dict) -> dict:
+        if not isinstance(payload, dict):
+            raise AppError("Settings must be an object.")
+        cur = self.settings()
+        for k, v in payload.items():
+            if k not in DEFAULT_SETTINGS:
+                raise AppError(f"Unknown setting: {k}")
+            if not isinstance(v, type(DEFAULT_SETTINGS[k])):
+                raise AppError(f"Setting {k} must be {type(DEFAULT_SETTINGS[k]).__name__}.")
+            cur[k] = v
+        self.runs_dir.mkdir(parents=True, exist_ok=True)
+        tmp = self._settings_path().with_suffix(".tmp")
+        tmp.write_text(json.dumps(cur, indent=2), encoding="utf-8")
+        os.replace(tmp, self._settings_path())
+        return cur
 
     # ============================================================================================ veri kümeleri
     def _upload_path(self, ds_id: str) -> Path:
@@ -201,12 +269,43 @@ class AppService:
         except Exception:  # noqa: BLE001
             return {}
 
+    def _quick_stats(self, e: C.DatasetEntry, st: str) -> dict:
+        """Frequency and number of series without the full index (UI review L9): the header for frequency, a line count
+        after @data for the series of files up to QUICK_COUNT_BYTES; cached by file size and time. Missing files get the
+        frequency written in their catalogue file name, if any."""
+        if st == "missing":
+            stem = Path(e.file).stem
+            freq = next((f for f in sorted(FREQUENCIES, key=len, reverse=True) if f in stem), None)
+            return {"frequency": freq, "n_series": None}
+        p = self.data_dir / e.file
+        try:
+            stt = p.stat()
+        except OSError:
+            return {}
+        key = (str(p), stt.st_size, stt.st_mtime)
+        hit = self._quick_cache.get(e.id)
+        if hit and hit[0] == key:
+            return hit[1]
+        out: dict = {}
+        try:
+            out["frequency"] = read_tsf_header(p).frequency
+            if stt.st_size <= QUICK_COUNT_BYTES:
+                with open(p, "rb") as fh:
+                    body = fh.read()
+                at = body.lower().find(b"@data")
+                if at >= 0:
+                    out["n_series"] = sum(1 for ln in body[at:].splitlines()[1:] if ln.strip() and not ln.startswith(b"#"))
+        except Exception:  # noqa: BLE001 - a broken file shows its status, not an error page
+            out = {}
+        self._quick_cache[e.id] = (key, out)
+        return out
+
     def datasets(self) -> dict:
         idx = self._index()
         items = []
         for e in self.catalog.entries:
             st = C.availability(e, self.data_dir)
-            s = idx.get(e.id) or {}
+            s = idx.get(e.id) or self._quick_stats(e, st)
             items.append({
                 "id": e.id, "kind": "catalog", "title": e.domain, "bundle": e.bundle, "file": e.file, "bytes": e.bytes, "status": st,
                 "frequency": s.get("frequency"), "n_series": s.get("n_series"), "len_median": s.get("len_median"),
@@ -221,7 +320,8 @@ class AppService:
             items.append({"id": f"{UPLOAD_PREFIX}{p.stem}", "kind": "upload", "title": h.relation or p.stem, "bundle": "user", "file": p.name,
                           "bytes": p.stat().st_size, "status": "user", "frequency": h.frequency, "n_series": None, "len_median": None,
                           "horizon": h.horizon, "lag": None, "lag_origin": None, "integer_conversion": False,
-                          "local_methods": [], "global_methods": []})
+                          "local_methods": [], "global_methods": [],
+                          "online": (self.uploads_dir / f"{p.stem}{SOURCE_SUFFIX}").is_file()})
         return {"items": items, "missing": sum(1 for i in items if i["status"] == "missing")}
 
     @staticmethod
@@ -277,7 +377,8 @@ class AppService:
         horizon = (entry.effective_horizon(header) if entry else header.horizon)
         names = ds.series_names
         return clean({
-            "id": ds_id, "title": (entry.domain if entry else header.relation), "file": path.name, "bytes": path.stat().st_size,
+            "id": ds_id, "kind": "catalog" if entry else "upload",       # UI review M5: the Settings lead depends on it
+            "title": (entry.domain if entry else header.relation), "file": path.name, "bytes": path.stat().st_size,
             "frequency": freq, "header_horizon": header.horizon, "horizon": horizon,
             "seasonality": list(seas), "primary_period": primary_period(seas),
             "lag": entry.lag if entry else None, "lag_origin": entry.lag_origin if entry else None,
@@ -291,7 +392,8 @@ class AppService:
                         "zero_share": zero_share, "profile": self.demand_profile(ds.values),
                         "series": [{"name": names[i], "n": int(len(ds.values[i])), "y": self._downsample(ds.values[i])}
                                    for i in range(min(SPARK_SERIES, ds.n_series))]},
-            "consistency": ds.consistency_warnings()})
+            "consistency": ds.consistency_warnings(),
+            "data_source": None if entry else self.data_source(ds_id)})
 
     # ============================================================================================ yapılandırma
     def parse_config(self, payload: dict) -> tuple[RunConfig, C.DatasetEntry | None, str]:
@@ -339,10 +441,21 @@ class AppService:
                         params=self._params(info, engine, payload.get("params") or {}), seed=opt_int("seed", 0) if payload.get("seed") not in (None, "") else 1,
                         workers=workers, max_series=opt_int("max_series"), metrics=tuple(metrics), output_dir=self.runs_dir,
                         origins=opt_int("origins") or 1, origin_step=opt_int("origin_step"),
-                        intervals=self._levels(payload.get("intervals")))
+                        intervals=self._levels(payload.get("intervals")), mode=self._mode(payload.get("mode")))
+        if cfg.mode == "future" and cfg.origins > 1:
+            raise AppError("A forecast of the future has one origin, the end of the data; set Forecast origins to 1.")
         if cfg.origins > 50:
             raise AppError("At most 50 forecast origins.")
         return cfg, entry, ds_id
+
+    @staticmethod
+    def _mode(v) -> str:
+        """UI review M8: "test" (hold out the last H observations and score) or "future" (forecast beyond the data)."""
+        if v in (None, "", "test"):
+            return "test"
+        if v == "future":
+            return "future"
+        raise AppError("mode must be 'test' or 'future'.")
 
     @staticmethod
     def _levels(v) -> tuple[int, ...]:
@@ -422,7 +535,10 @@ class AppService:
         cfg, entry, ds_id = self.parse_config(payload)
         try:
             ds, _ = self._load(ds_id, cfg.max_series)
-            prep, _, step = prepare_origins(ds, cfg, entry)
+            if cfg.mode == "future":
+                prep, step = prepare_future(ds, cfg, entry), None
+            else:
+                prep, _, step = prepare_origins(ds, cfg, entry)
             job = build_job(prep, cfg, entry)
         except RunError as exc:
             return {"ok": False, "error": str(exc)}
@@ -436,7 +552,7 @@ class AppService:
             probe = False
         rep = preflight(job, engine=eng, probe=probe)
         self._scale_for_origins(rep, cfg.origins, bool(cfg.intervals))
-        return clean({"ok": True, "n_series_run": len(prep.train), "horizon": prep.horizon, "seasonality": list(prep.seasonality),
+        return clean({"ok": True, "mode": cfg.mode, "n_series_run": len(prep.train), "horizon": prep.horizon, "seasonality": list(prep.seasonality),
                       "origins": cfg.origins, "origin_step": step if cfg.origins > 1 else None, "intervals": list(cfg.intervals),
                       "integer_conversion": prep.integer_conversion, "lag": job.lag, "missing": prep.missing_info,
                       "excluded": len(prep.excluded), "warnings": list(prep.warnings) + list(rep.warnings),
@@ -466,37 +582,139 @@ class AppService:
         threading.Thread(target=self._run_job, args=(job, cfg, entry, ds_id, confirm_long), daemon=True, name=f"tsfs-{job.id}").start()
         return job.view()
 
-    def _run_job(self, job: Job, cfg: RunConfig, entry, ds_id: str, confirm_long: bool) -> None:
+    def _run_one(self, job: Job, cfg: RunConfig, entry, ds_id: str, confirm_long: bool) -> str:
+        """One run inside a job (single run or one model of a study); returns the run id. Raises on failure."""
         def progress(stage, done, total):
             job.stage, job.done, job.total = stage, int(done), int(total)
 
+        progress("loading", 0, 1)
+        ds, _ = self._load(ds_id, cfg.max_series)
+        if not confirm_long:
+            prep, _, _ = prepare_origins(ds, cfg, entry) if cfg.mode != "future" else (prepare_future(ds, cfg, entry), 1, None)
+            pre = preflight(build_job(prep, cfg, entry), engine=get_engine(cfg.engine))
+            self._scale_for_origins(pre, cfg.origins, bool(cfg.intervals))
+            if pre.long_running:
+                raise RunError("Long run: the estimated time exceeds 15 minutes. Read the time estimate, tick the confirmation box and start again.")
+        res = run(ds, cfg, entry=entry, dataset_id=ds_id, engine=get_engine(cfg.engine), progress=progress, cancel=job.cancel)
+        self._record_data_source(res.run_dir, ds_id)
+        return res.run_dir.name
+
+    def _record_data_source(self, run_dir: Path, ds_id: str) -> None:
+        """A run on data fetched from an online source: manifest.json gets "data_source" (source, request URLs, UTC fetch
+        time), so the run says where its data came from (reproducibility)."""
+        src = self.data_source(ds_id)
+        if not src:
+            return
+        mf = run_dir / "manifest.json"
+        m = json.loads(mf.read_text(encoding="utf-8"))
+        m["data_source"] = src
+        m.get("outputs", {}).pop("manifest", None)
+        mf.write_text(json.dumps(m, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+
+    def _log_error(self, job: Job) -> None:
         try:
-            progress("loading", 0, 1)
-            ds, _ = self._load(ds_id, cfg.max_series)
-            if not confirm_long:
-                prep, _, _ = prepare_origins(ds, cfg, entry)
-                pre = preflight(build_job(prep, cfg, entry), engine=get_engine(cfg.engine))
-                self._scale_for_origins(pre, cfg.origins, bool(cfg.intervals))
-                if pre.long_running:
-                    raise RunError("Long run: the estimated time exceeds 15 minutes. Read the time estimate, tick the confirmation box and start again.")
-            res = run(ds, cfg, entry=entry, dataset_id=ds_id, engine=get_engine(cfg.engine), progress=progress, cancel=job.cancel)
-            job.run_id = res.run_dir.name
+            self.runs_dir.mkdir(parents=True, exist_ok=True)
+            with open(self.runs_dir / "_app_errors.log", "a", encoding="utf-8") as fh:
+                fh.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} {job.id} {json.dumps(job.payload, ensure_ascii=False, default=str)}\n")
+                fh.write(traceback.format_exc())
+        except OSError:
+            pass
+
+    @staticmethod
+    def _error_text(exc: BaseException) -> str:
+        if isinstance(exc, (RunError, EngineError)):
+            return str(exc)
+        if isinstance(exc, MemoryError):
+            return "Out of memory. Reduce the number of series (Settings > Number of series) and close other applications."
+        return f"{type(exc).__name__}: {exc}"
+
+    def _run_job(self, job: Job, cfg: RunConfig, entry, ds_id: str, confirm_long: bool) -> None:
+        try:
+            job.run_id = self._run_one(job, cfg, entry, ds_id, confirm_long)
             job.status = "done"
         except EngineCancelled:
             job.status = "cancelled"
-        except (RunError, EngineError) as exc:
-            job.status, job.error = "error", str(exc)
-        except MemoryError:
-            job.status, job.error = "error", "Out of memory. Reduce the number of series (Settings > Number of series) and close other applications."
         except Exception as exc:  # noqa: BLE001
-            job.status, job.error = "error", f"{type(exc).__name__}: {exc}"
-            try:
-                self.runs_dir.mkdir(parents=True, exist_ok=True)
-                with open(self.runs_dir / "_app_errors.log", "a", encoding="utf-8") as fh:
-                    fh.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} {job.id} {json.dumps(job.payload, ensure_ascii=False, default=str)}\n")
-                    fh.write(traceback.format_exc())
-            except OSError:
-                pass
+            job.status, job.error = "error", self._error_text(exc)
+            if not isinstance(exc, (RunError, EngineError, MemoryError)):
+                self._log_error(job)
+        finally:
+            job.t1 = time.time()
+
+    # ============================================================================================ studies (UI review H1)
+    MAX_STUDY = 30
+
+    def start_study(self, configs: list, confirm_long: bool = False) -> dict:
+        """Several (method, engine) pairs on one dataset with the same settings, run one after another as one job (the
+        same progress, cancel and one-run-at-a-time rules as a single run). Every pair is validated before anything starts."""
+        if not isinstance(configs, list) or not configs:
+            raise AppError("A study needs at least one model.")
+        if len(configs) > self.MAX_STUDY:
+            raise AppError(f"A study can hold at most {self.MAX_STUDY} models.")
+        with self._lock:
+            if self.current_job() is not None:
+                raise AppError("Another run is in progress; wait for it to finish or cancel it (this machine is set up for one run at a time).", 409)
+            parsed = [self.parse_config(c) for c in configs]
+            if len({p[2] for p in parsed}) != 1:
+                raise AppError("All models of a study must use the same dataset.")
+            keys = [(p[0].method, p[0].engine) for p in parsed]
+            if len(set(keys)) != len(keys):
+                raise AppError("The same method and engine appear twice in the study.")
+            if len({p[0].mode for p in parsed}) != 1:
+                raise AppError("All models of a study must use the same mode (test or future).")
+            ds_id = parsed[0][2]
+            self._seq += 1
+            items = [{"method": c.method, "engine": c.engine, "status": "waiting", "run_id": None, "error": None} for c, _, _ in parsed]
+            job = Job(id=f"s{int(time.time())}-{self._seq}",
+                      payload={"kind": "study", "dataset": ds_id, "items": items, "i": 0, "mode": parsed[0][0].mode,
+                               "method": items[0]["method"], "engine": items[0]["engine"]})
+            self._jobs[job.id] = job
+            while len(self._jobs) > 30:
+                self._jobs.popitem(last=False)
+        threading.Thread(target=self._study_job, args=(job, parsed, confirm_long), daemon=True, name=f"tsfs-{job.id}").start()
+        return job.view()
+
+    def _study_job(self, job: Job, parsed: list, confirm_long: bool) -> None:
+        items = job.payload["items"]
+        cancelled = False
+        try:
+            for i, (cfg, entry, ds_id) in enumerate(parsed):
+                if job.cancel.is_set():
+                    cancelled = True
+                    break
+                it = items[i]
+                job.payload.update(i=i + 1, method=cfg.method, engine=cfg.engine)
+                it["status"] = "running"
+                job.stage, job.done, job.total = "starting", 0, 0
+                try:
+                    it["run_id"] = self._run_one(job, cfg, entry, ds_id, confirm_long)
+                    it["status"] = "done"
+                    job.run_id = it["run_id"]
+                except EngineCancelled:
+                    it["status"] = "cancelled"
+                    cancelled = True
+                    break
+                except Exception as exc:  # noqa: BLE001 - one failing model does not stop the others
+                    it["status"], it["error"] = "error", self._error_text(exc)
+                    if not isinstance(exc, (RunError, EngineError, MemoryError)):
+                        self._log_error(job)
+            for it in items:
+                if it["status"] == "waiting":
+                    it["status"] = "skipped"
+            n_done = sum(it["status"] == "done" for it in items)
+            if cancelled:
+                job.status = "cancelled"
+            elif n_done:
+                job.status = "done"
+                bad = [it for it in items if it["status"] == "error"]
+                if bad:
+                    job.error = f"{len(bad)} of {len(items)} models failed: " + "; ".join(f"{it['method']} ({it['engine']}): {it['error']}" for it in bad)
+            else:
+                job.status = "error"
+                job.error = "No model of the study finished. " + "; ".join(f"{it['method']} ({it['engine']}): {it['error']}" for it in items if it["error"])
+        except Exception as exc:  # noqa: BLE001
+            job.status, job.error = "error", self._error_text(exc)
+            self._log_error(job)
         finally:
             job.t1 = time.time()
 
@@ -756,13 +974,16 @@ class AppService:
                         "horizon": cfg.get("effective_horizon"), "n_series": m.get("dataset", {}).get("n_series_run"),
                         "fallbacks": m.get("fallbacks", {}).get("count"), "elapsed": m.get("engine", {}).get("elapsed_sec"),
                         "integer_conversion": cfg.get("effective_integer_conversion"), "max_series": cfg.get("max_series"),
-                        "n_warnings": len(m.get("warnings") or []), "summary": summ})
+                        "n_warnings": len(m.get("warnings") or []), "summary": summ, "mode": m.get("mode") or "test",
+                        "origins": (m.get("split") or {}).get("origins") or 1})
                 except Exception:  # noqa: BLE001
                     continue
                 self._runs_index[d.name] = (mt, row)
                 out.append(row)
         out.sort(key=lambda r: r.get("created") or "", reverse=True)
-        return {"runs": out[:300], "runs_dir": str(self.runs_dir.resolve())}
+        rd = self.runs_dir.resolve()
+        # UI review L3: the page shows the folder name; the full path only as a tooltip.
+        return {"runs": out[:300], "runs_dir": str(rd), "runs_dir_name": rd.name}
 
     def _run_frames(self, run_id: str) -> dict:
         with self._lock:
@@ -771,12 +992,17 @@ class AppService:
                 return self._run_cache[run_id]
         d = self._run_dir(run_id)
         fc = pd.read_csv(d / "forecasts.csv")
-        ac = pd.read_csv(d / "test_actuals.csv")
         p = d / "errors_per_series.csv"
-        if p.is_file():
-            er = pd.read_csv(p)
+        if not (d / "test_actuals.csv").is_file():          # a forecast of the future: no actuals, no measures
+            ac = fc.copy()
+            ac.iloc[:, 1:] = np.nan
+            er = fc[["series_name"]].copy()
         else:
-            er = pd.read_excel(d / "metrics.xlsx", sheet_name="Errors_Per_Series")
+            ac = pd.read_csv(d / "test_actuals.csv")
+            if p.is_file():
+                er = pd.read_csv(p)
+            else:
+                er = pd.read_excel(d / "metrics.xlsx", sheet_name="Errors_Per_Series")
         fr = {"fc": fc, "ac": ac, "er": er, "dir": d}
         with self._lock:
             self._run_cache[run_id] = fr
@@ -809,12 +1035,136 @@ class AppService:
         s = self._read_summary(d)
         fb_path = d / "fallbacks.csv"
         fb = pd.read_csv(fb_path) if fb_path.is_file() else pd.DataFrame()
+        future = m.get("mode") == "future"
+        files = [{"key": k, "name": v, "about": FILE_NOTES.get(k, "")} for k, v in (m.get("outputs") or {}).items()
+                 if k != "manifest" and (d / v).is_file()]
+        files.append({"key": "manifest", "name": "manifest.json", "about": FILE_NOTES["manifest"]})
         return clean({
-            "run_id": run_id, "manifest": m, "metrics_columns": [c for c in fr["er"].columns if c != "series_name"],
-            "summary": [] if s is None else s.to_dict("records"), "diagnostics": self.diagnostics(f, a),
+            "run_id": run_id, "manifest": m, "future": future, "metrics_columns": [c for c in fr["er"].columns if c != "series_name"],
+            "summary": [] if s is None else s.to_dict("records"), "diagnostics": {} if future else self.diagnostics(f, a),
             "n_series": int(f.shape[0]), "horizon": int(f.shape[1]),
-            "fallbacks": fb.head(30).to_dict("records") if len(fb) else [],
-            "files": [{"key": k, "name": v} for k, v in (m.get("outputs") or {}).items() if (d / v).is_file()] + [{"key": "manifest", "name": "manifest.json"}]})
+            "fallbacks": fb.head(30).to_dict("records") if len(fb) else [], "files": files})
+
+    # ============================================================================================ ranking (UI review H2)
+    RANK_ALPHA = 0.05
+
+    def rank(self, run_ids: list[str], metric: str = "MASE", benchmark: str | None = None) -> dict:
+        """Mean ranks (per measure), Friedman p and Nemenyi critical difference (3 or more runs) or a Wilcoxon signed-rank test
+        (2 runs), and relative measures against a benchmark run (geometric mean of the per-series ratios, as AvgRelMAE;
+        Davydenko & Fildes 2013), wrapping tsfstudio.ranking. Only for comparable runs: the same dataset, horizon, number of
+        forecast origins and series; otherwise {"comparable": False, "reason": ...}. Lower is better for every measure except
+        ME and Percent bias (closest to 0) and Coverage (closest to its nominal level)."""
+        from scipy import stats
+        from .. import ranking as RK
+        ids = list(dict.fromkeys(r for r in run_ids if r))
+        if len(ids) < 2:
+            raise AppError("Ranking needs at least two runs.")
+        if len(ids) > 40:
+            raise AppError("At most 40 runs can be ranked together.")
+        info = {r["run_id"]: r for r in self.runs()["runs"]}
+        rows = []
+        for rid in ids:
+            self._run_dir(rid)
+            if rid not in info:
+                raise AppError(f"Run not found: {rid}", 404)
+            rows.append(info[rid])
+        out = {"runs": [{"run_id": r["run_id"], "method": r["method"], "engine": r["engine"], "dataset": r["dataset"]} for r in rows],
+               "alpha": self.RANK_ALPHA}
+
+        def refuse(reason):
+            return {**out, "comparable": False, "reason": reason}
+        if any(r.get("mode") == "future" for r in rows):
+            return refuse("A forecast of the future has no actual values, so it has no errors to rank.")
+        if len({r["dataset"] for r in rows}) > 1:
+            return refuse("The runs use different datasets; ranks are only meaningful on the same series.")
+        if len({r["horizon"] for r in rows}) > 1:
+            return refuse("The runs have different forecast horizons.")
+        if len({r.get("origins") or 1 for r in rows}) > 1:
+            return refuse("The runs have different numbers of forecast origins.")
+        frames = {rid: self._run_errors_frame(rid) for rid in ids}
+        names = [set(f.index) for f in frames.values()]
+        if any(n != names[0] for n in names[1:]):
+            return refuse("The runs cover different series (a series limit or excluded series differ); run them on the same series.")
+        common = [c for c in frames[ids[0]].columns if all(c in f.columns for f in frames.values())]
+        if not common:
+            return refuse("The runs share no error measure.")
+        index = sorted(names[0])
+
+        def loss(c):                                       # series x runs, oriented so that smaller is better
+            df = pd.DataFrame({rid: frames[rid][c].reindex(index).astype(float) for rid in ids})
+            if c in ("ME", "PBias"):
+                return df.abs()
+            mm = re.fullmatch(r"Coverage(\d+)", c)
+            if mm:
+                return (df - int(mm.group(1)) / 100).abs()
+            return df
+
+        measures, relative = {}, {}
+        k = len(ids)
+        for c in common:
+            e = loss(c)
+            try:
+                mr = RK.mean_ranks(e)
+            except ValueError as exc:
+                measures[c] = {"error": str(exc)}
+                continue
+            comp = e[np.isfinite(e.to_numpy()).all(axis=1)]
+            n_blocks = int(len(comp))
+            rec = {"mean_rank": {rid: float(mr[rid]) for rid in ids}, "n_blocks": n_blocks, "n_dropped": int(len(e) - n_blocks),
+                   "order": list(mr.index), "p_value": None, "test": None, "cd": None, "significant": False}
+            if k >= 3:
+                try:
+                    fr = RK.friedman(e)
+                    rec.update(p_value=fr.p_value, test="friedman", cd=float(RK.nemenyi_cd(k, n_blocks, self.RANK_ALPHA)))
+                except ValueError:
+                    pass
+                if rec["p_value"] is not None and rec["p_value"] < self.RANK_ALPHA:
+                    r_sorted = sorted(rec["mean_rank"].values())
+                    rec["significant"] = bool(r_sorted[1] - r_sorted[0] > rec["cd"])
+            else:
+                a, b = comp.iloc[:, 0].to_numpy(), comp.iloc[:, 1].to_numpy()
+                if n_blocks >= 6 and np.any(a != b):
+                    try:
+                        rec.update(p_value=float(stats.wilcoxon(a, b).pvalue), test="wilcoxon")
+                    except ValueError:
+                        pass
+                rec["significant"] = bool(rec["p_value"] is not None and rec["p_value"] < self.RANK_ALPHA)
+            rec["leader"] = rec["order"][0]
+            measures[c] = rec
+        bench = benchmark if benchmark in ids else next((r["run_id"] for r in rows if r["method"] == "snaive"), None)
+        if bench:
+            for c in common:
+                if c in ("ME", "PBias") or c.startswith("Coverage"):
+                    continue
+                df = pd.DataFrame({rid: frames[rid][c].reindex(index).astype(float) for rid in ids})
+                try:
+                    rel = RK.avg_rel_mae(df, bench)
+                    relative[c] = {rid: float(rel[rid]) for rid in ids}
+                except ValueError:
+                    continue
+        if metric not in measures:
+            metric = "MASE" if "MASE" in measures else next(iter(measures))
+        return clean({**out, "comparable": True, "n_series": len(index), "metric": metric, "measures": measures,
+                      "benchmark": bench, "relative": relative})
+
+    def run_zip(self, run_id: str) -> tuple[bytes, str]:
+        """Every output file of a run (those listed in its manifest) in one zip, plus a README with one line per file
+        (UI review M8)."""
+        d = self._run_dir(run_id)
+        m = self._manifest(d)
+        outs = dict(m.get("outputs") or {})
+        outs["manifest"] = "manifest.json"
+        buf = BytesIO()
+        lines = [f"Forecast Studio run {run_id}", ""]
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for key, name in outs.items():
+                fp = d / name
+                if not fp.is_file() or Path(name).name != name:
+                    continue
+                z.write(fp, f"{run_id}/{name}")
+                lines.append(f"{name}: {FILE_NOTES.get(key, '')}".rstrip(": "))
+            z.writestr(f"{run_id}/README.txt", "\n".join(lines) + "\n")
+        return buf.getvalue(), f"{run_id}.zip"
 
     def run_errors(self, run_id: str, sort: str | None, desc: bool, q: str, offset: int, limit: int) -> dict:
         er = self._run_frames(run_id)["er"]
@@ -852,19 +1202,23 @@ class AppService:
         H = int(m["config"]["effective_horizon"])
         f = fr["fc"].drop(columns=["series_name"]).iloc[i].to_numpy(float)
         a = fr["ac"].drop(columns=["series_name"]).iloc[i].to_numpy(float)
+        future = m.get("mode") == "future"
         hist: list = []
         hist_note = None
+        dates = None
         try:
             ds_id = m["dataset"]["id"]
             ds, _ = self._load(ds_id, m["config"].get("max_series"))
             snames = ds.series_names
             if name in snames:
-                y = np.asarray(ds.values[snames.index(name)], float)
-                tr = y[:-H] if len(y) > H else y
+                j = snames.index(name)
+                y = np.asarray(ds.values[j], float)
+                tr = y if future else (y[:-H] if len(y) > H else y)
                 k = int(min(len(tr), max(5 * H, 48), 700))
                 hist = [None if not math.isfinite(x) else round(float(x), 4) for x in tr[-k:]]
+                dates = self._series_dates(ds, j, len(tr) - k, k + H)
         except Exception as exc:  # noqa: BLE001
-            hist_note = f"Past data could not be read ({type(exc).__name__}); showing only the test and forecast."
+            hist_note = f"Past data could not be read ({type(exc).__name__}); showing only the {'forecast' if future else 'test and forecast'}."
         errs = fr["er"][fr["er"]["series_name"].astype(str) == name]
         band = None
         ivp = fr["dir"] / "intervals.csv"
@@ -880,9 +1234,27 @@ class AppService:
                             "upper": iv[iv["quantile"] == hi_q][cols].iloc[0].to_numpy(float).tolist()}
             except (OSError, ValueError, KeyError):
                 band = None
-        return clean({"name": name, "index": i, "horizon": H, "history": hist, "test": a.tolist(), "forecast": f.tolist(), "band": band,
+        return clean({"name": name, "index": i, "horizon": H, "history": hist, "test": [] if future else a.tolist(), "forecast": f.tolist(),
+                      "band": band, "future": future, "dates": dates,
                       "errors": {} if errs.empty else {k: v for k, v in errs.iloc[0].to_dict().items() if k != "series_name"}, "note": hist_note,
                       "names_count": len(names)})
+
+    @staticmethod
+    def _series_dates(ds: TSFDataset, j: int, first: int, n: int) -> list[str] | None:
+        """ISO dates of positions first .. first+n-1 of series j (0 = its first observation), from its start_timestamp and
+        the frequency (UI review M1); None when the data has no timestamps."""
+        attrs = ds.attrs
+        if attrs is None or "start_timestamp" not in attrs.columns or not ds.frequency:
+            return None
+        start = attrs["start_timestamp"].iloc[j]
+        if start is None or (isinstance(start, float) and math.isnan(start)):
+            return None
+        try:
+            ts = timestamps(pd.Timestamp(start), first + n, ds.frequency)[first:]
+        except (KeyError, ValueError, TypeError, OverflowError):
+            return None
+        fmt = "%Y-%m-%d %H:%M" if ds.frequency in ("4_seconds", "minutely", "10_minutes", "15_minutes", "half_hourly", "hourly") else "%Y-%m-%d"
+        return [t.strftime(fmt) for t in ts]
 
     def run_series_names(self, run_id: str, limit: int = 5000) -> list[str]:
         return self._run_frames(run_id)["fc"]["series_name"].astype(str).tolist()[:limit]
@@ -931,6 +1303,71 @@ class AppService:
             return {"ok": True, "id": f"{UPLOAD_PREFIX}{target.stem}", "report": rep.text(), "errors": [], "warnings": rep.warnings,
                     "info": clean(rep.info)}
         return {"ok": False, "errors": ["Only .tsf and .xlsx files can be uploaded."], "warnings": []}
+
+    # ---- live data from open sources (owner's decision 29 Nov 2026)
+    LIVE_KEYS = ("id", "title", "urls", "fetched_utc", "params", "licence", "notes")
+
+    def data_source(self, ds_id: str) -> dict | None:
+        """The sidecar of an upload made from an online source, or None."""
+        if not isinstance(ds_id, str) or not ds_id.startswith(UPLOAD_PREFIX):
+            return None
+        name = ds_id[len(UPLOAD_PREFIX):]
+        if not re.fullmatch(r"[A-Za-z0-9_.\-]+", name or ""):
+            return None
+        p = self.uploads_dir / f"{name}{SOURCE_SUFFIX}"
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def upload_live(self, payload: dict) -> dict:
+        """A .tsf made in the page from an online source (shared/livedata.js) goes through the normal upload path; its
+        source (id, request URLs, UTC fetch time, parameters, notes) is kept next to it and later copied into every
+        run's manifest.json as "data_source"."""
+        import hashlib
+        import tempfile
+        if not isinstance(payload, dict):
+            raise AppError("Invalid request.")
+        text, src, name = payload.get("text"), payload.get("source"), payload.get("name") or "live_data.tsf"
+        if not isinstance(text, str) or not text.strip():
+            raise AppError("The data is empty.")
+        raw = text.encode("utf-8")
+        if len(raw) > MAX_LIVE_TSF:
+            raise AppError(f"The data is too large (at most {MAX_LIVE_TSF // 1_000_000} MB).", 413)
+        if not isinstance(src, dict):
+            raise AppError("The data source is missing.")
+        source = {k: src.get(k) for k in self.LIVE_KEYS}
+        if not isinstance(source["id"], str) or not isinstance(source["urls"], list) or not source["urls"] \
+                or not all(isinstance(u, str) and re.match(r"https?://", u) for u in source["urls"]):
+            raise AppError("The data source must name the source and its request URL(s).")
+        if len(json.dumps(source, default=str)) > 200_000:
+            raise AppError("The data source description is too large.")
+        source["sha256"] = hashlib.sha256(raw).hexdigest()
+        stem = Path(str(name)).stem or "live_data"
+        fd, tmp = tempfile.mkstemp(suffix=".tsf", prefix="tsfs_live_")
+        tmp_path = Path(tmp)
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(raw)
+            res = self.upload(f"{stem}.tsf", tmp_path)
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        if res.get("ok"):
+            up = res["id"][len(UPLOAD_PREFIX):]
+            source["file"] = f"{up}.tsf"
+            (self.uploads_dir / f"{up}{SOURCE_SUFFIX}").write_text(json.dumps(source, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+            res["data_source"] = source
+        return res
+
+    @staticmethod
+    def fetch_csv(url: str) -> dict:
+        """Server-side fetch of a public CSV address (fallback when the browser may not read it: CORS); see netfetch.py."""
+        from .netfetch import FetchError, fetch_text
+        try:
+            return fetch_text(url)
+        except FetchError as exc:
+            raise AppError(str(exc), exc.status) from None
 
     @staticmethod
     def template_xlsx() -> bytes:

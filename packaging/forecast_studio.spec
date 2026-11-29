@@ -11,7 +11,7 @@ sys.path.insert(0, str(SRC))                                  # so collect_submo
 datas, binaries, hiddenimports = [], [], []
 # Package data (same set as pyproject package-data): catalogue, web UI, R worker.
 PKG = SRC / "tsfstudio"
-for pattern in ("data/*.yaml", "r/*.R", "r/lib/*.R", "app/static/*.*", "app/static/fonts/*"):
+for pattern in ("data/*.yaml", "r/*.R", "r/lib/*.R", "app/static/*.*", "app/static/fonts/*", "app/static/shared/*"):
     for f in PKG.glob(pattern):
         if f.is_file():
             datas.append((str(f), str(Path("tsfstudio") / f.parent.relative_to(PKG))))
