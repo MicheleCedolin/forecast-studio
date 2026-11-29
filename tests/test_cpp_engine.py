@@ -5,6 +5,7 @@ Skipped when the native library has not been built (cpp/build.ps1).
   * Holt / damped Holt / Comb S-H-D: same model and closed-form initial state; the optimiser differs (Nelder-Mead instead of
     scipy L-BFGS-B), so the check is fit quality (C++ SSE <= Python SSE + tiny) and decision-level agreement with R.
 """
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -405,13 +406,54 @@ def test_temporal_aggregation_reproduces_r(method, data, m, h):
     """C++ thief / mapa = R thief::thief(usemodel = "ets") / MAPA::mapa(comb = "w.mean", hybrid = TRUE, type = "ets")
     on msts(y, m) (tools/r_reference/temporal_reference.R; thief 0.3, MAPA 2.1.0) for 38 monthly and 29 quarterly
     synthetic series: <= 1e-12 (the ETS port, incl. its small-sample branch and class-3 mean forecasts, equals R; the
-    thief reconciliation is a dense Cholesky where R uses a sparse LU)."""
+    thief reconciliation is a dense Cholesky where R uses a sparse LU).
+
+    The references were made by R on Windows. Off Windows one quarterly series (row 3, n = 18) differs by ~1.4e-6
+    (thief) / ~1.2e-6 (mapa), a libm effect and not a defect; see TEMPORAL_LIBM_SENSITIVE."""
     d = G / "r_temporal"
     train = [r[~np.isnan(r)] for r in _rows(d / f"{data}_train.csv.gz")]
     R = np.vstack(_rows(d / f"{data}_{method}.csv.gz"))
     f, flags, _ = C.forecast_batch(method, train, h, (float(m),))
     assert not flags.any()
-    assert (np.abs(f - R) / np.abs(R)).max() < 1e-12
+    rel = (np.abs(f - R) / np.abs(R)).max(axis=1)
+    loose = set() if sys.platform == "win32" else TEMPORAL_LIBM_SENSITIVE.get(data, set())
+    strict = [i for i in range(len(R)) if i not in loose]
+    assert rel[strict].max() < 1e-12
+    for i in loose:
+        assert rel[i] < 1e-5, (data, i, rel[i])
+
+
+# Series of tests/golden/r_temporal whose Windows-R reference cannot be met to 1e-12 with another C library.
+# Quarterly row 3 (n = 18): both thief and mapa use ets() on the quarterly series itself, and that fit is ETS(M,N,A)
+# with alpha = 2.2e-4 and gamma = 1.2e-4, close to their 1e-4 lower bounds. With phi = 1 the characteristic
+# polynomial checked by admissible() has an exact root at z = 1. R_cpolyroot (cpoly.cpp) computes its modulus as
+# 1 + O(1e-10), against the cut-off 1 + 1e-10, so for some Nelder-Mead trial points the accept/reject decision
+# depends on the last bit of hypot() inside cpolyroot. Measured on Linux (glibc 2.39, GCC 13):
+#   * trial point 396 of the ETS(M,N,A) fit (alpha = 0.000221208238335614, gamma = 0.000118434776585177) has
+#     |z| - 1 = 1.002e-10 (rejected) with glibc's hypot and 0.998e-10 (accepted) with sqrt(x*x + y*y). From there
+#     the simplex takes a different path to another point of the flat likelihood valley (lik 105.4567,
+#     reltol 1.5e-8), and the quarterly forecasts move by 1.4e-6.
+#   * with cpolyroot's hypot replaced by sqrt(x*x + y*y) (the experiment only, not shipped), all 29 quarterly series
+#     equal the Windows-R reference to <= 1.3e-15. The monthly series do not change.
+#   * the levels aggregated over 2 and 4 quarters cannot explain the difference: it is not in the span of their
+#     reconciliation columns, which leave 98-99% of it unexplained. 1-ulp changes of their inputs move their
+#     forecasts by <= 6e-13. The same 1-ulp changes on the quarterly series move its forecasts by up to 6e-6.
+# The library keeps the system's hypot() on purpose: R on Linux (the R engine on a cluster) uses glibc's as well.
+# On Windows the 1e-12 bound applies to every series. Elsewhere the listed series must be within 1e-5: that is above
+# the 6e-6 one-ulp sensitivity, and a wrong model or a wrong reconciliation would be off by far more.
+TEMPORAL_LIBM_SENSITIVE = {"quarterly": {3}}
+
+
+def test_native_method_table_covers_engine_methods():
+    """tsf_methods() / tsf_version() are generated from capi.cpp's METHODS table: every local method the engine offers
+    is in it, without duplicates, and tsf_version() keeps the "tsfcore X.Y.Z (" prefix that web/worker.js splits on."""
+    lib = C.load_lib()
+    names = lib.tsf_methods().decode().split(",")
+    assert len(names) == len(set(names))
+    assert set(C.CppEngine.LOCAL_METHODS) <= set(names)
+    version = lib.tsf_version().decode()
+    assert version.startswith("tsfcore ") and version.endswith(")")
+    assert version.split(" (", 1)[1][:-1].split(", ") == names
 
 
 def test_thief_fails_like_r_for_prime_periods():

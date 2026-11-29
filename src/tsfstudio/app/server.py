@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from .service import MAX_UPLOAD, AppError, AppService, clean
+from .service import MAX_LIVE_TSF, MAX_UPLOAD, AppError, AppService, clean
 
 STATIC = Path(__file__).resolve().parent / "static"
 mimetypes.add_type("font/woff", ".woff")
@@ -66,9 +66,9 @@ class Handler(BaseHTTPRequestHandler):
         tok = self.headers.get("X-TSF-Token") or (qs.get("t") or [""])[0]
         return secrets.compare_digest(tok, self.token)
 
-    def _body_json(self) -> dict:
+    def _body_json(self, limit: int = 2_000_000) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 2_000_000:
+        if n > limit:
             raise AppError("Request body too large.", 413)
         raw = self.rfile.read(n) if n else b"{}"
         try:
@@ -153,6 +153,8 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET":
             if parts == ["system"]:
                 return self._json(s.system(refresh=q("refresh") == "1"))
+            if parts == ["settings"]:                              # app settings (comparison add-on, off by default)
+                return self._json(s.settings())
             if parts == ["models"]:
                 return self._json(s.models())
             if parts == ["datasets"]:
@@ -174,6 +176,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(s.run_series(rid, q("name", "")))
                 if sub == "names":
                     return self._json({"names": s.run_series_names(rid)})
+                if sub == "zip" and len(parts) == 3:              # every output file of the run (UI review M8)
+                    body, name = s.run_zip(rid)
+                    return self._send(200, body, "application/zip", {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
                 if sub == "file" and len(parts) == 4:
                     p, dl = s.run_file(rid, parts[3])
                     ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
@@ -182,6 +187,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, p.read_bytes(), ctype, {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(dl)}"})
             if head == "jobs" and len(parts) == 2:
                 return self._json(s.job(parts[1]))
+            if parts == ["rank"]:                                  # UI review H2: /api/rank?runs=a,b,c&metric=MASE&benchmark=a
+                runs = [r for r in (q("runs", "") or "").split(",") if r]
+                return self._json(s.rank(runs, q("metric", "MASE") or "MASE", q("benchmark") or None))
             if parts == ["features"]:
                 return self._json(s.features(self._feat_query(qs)))
             if parts == ["features", "pca"]:
@@ -200,12 +208,21 @@ class Handler(BaseHTTPRequestHandler):
             if parts == ["run"]:
                 body = self._body_json()
                 return self._json(s.start_run(body.get("config") or {}, confirm_long=bool(body.get("confirm_long"))))
+            if parts == ["study"]:                                 # UI review H1: several models as one job
+                body = self._body_json()
+                return self._json(s.start_study(body.get("configs") or [], confirm_long=bool(body.get("confirm_long"))))
             if parts == ["features"]:
                 return self._json(s.start_features(self._body_json()))
             if head == "jobs" and len(parts) == 3 and parts[2] == "cancel":
                 return self._json(s.cancel_job(parts[1]))
             if parts == ["upload"]:
                 return self._upload(qs)
+            if parts == ["settings"]:
+                return self._json(s.save_settings(self._body_json()))
+            if parts == ["upload_live"]:                           # a .tsf fetched from an online source, with its source
+                return self._json(s.upload_live(self._body_json(limit=MAX_LIVE_TSF + 1_000_000)))
+            if parts == ["fetch"]:                                 # server-side CSV fetch (public http/https only; netfetch.py)
+                return self._json(s.fetch_csv(self._body_json().get("url")))
             if parts == ["shutdown"]:
                 self._json({"ok": True})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()

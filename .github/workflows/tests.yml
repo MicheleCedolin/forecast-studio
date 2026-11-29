@@ -1,0 +1,39 @@
+# Runs the test suite on Linux for every push and pull request: the Python core and engine, the C++ engine (tsfcore
+# built from cpp/), the golden and engine-agreement tests. R and the deep-learning extras are not installed here, so the
+# tests that need them are skipped (they run on the developer's machine and in the Docker image).
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Pinned: the bit-for-bit checks of tsfcore against R and statsforecast hold with Ubuntu 24.04's GCC 13 / glibc 2.39
+    # (where they were validated). On ubuntu-latest (GCC 15, newer glibc libm) 19 of them differ at 1e-12 to 1e-9.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[pyengine,dev]"
+      - name: Build tsfcore
+        run: bash cpp/build.sh
+      - name: Engines
+        run: python -m tsfstudio engines
+      - name: Tests
+        run: python -m pytest -p no:cacheprovider -rfEs

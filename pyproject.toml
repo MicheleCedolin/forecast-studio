@@ -29,7 +29,7 @@ dev = ["pytest>=8.0"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-tsfstudio = ["data/*.yaml", "r/*.R", "r/lib/*.R", "app/static/*", "app/static/fonts/*"]
+tsfstudio = ["data/*.yaml", "r/*.R", "r/lib/*.R", "app/static/*", "app/static/fonts/*", "app/static/shared/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
