@@ -2,7 +2,7 @@
 # Builds tsfcore.so with CMake and copies it to src/tsfstudio/native/ (where the Python "cpp" engine loads it).
 # The Linux counterpart of cpp/build.ps1. Usage (from anywhere):  bash cpp/build.sh
 # Needs a C++17 compiler (GCC >= 8) and CMake >= 3.16 on PATH (on a cluster: module load gcc cmake, or a conda
-# environment with gxx_linux-64 and cmake; scripts/hpc/setup_conda.sh does that for systems with an old compiler).
+# environment with gxx_linux-64 and cmake).
 #   TSF_STATIC_RUNTIME=ON bash cpp/build.sh    libstdc++ inside tsfcore.so (compiler newer than the system's)
 #
 # Use GCC (or Clang) with the flags of CMakeLists.txt as they are. The agreement with R and Python documented in

@@ -1,15 +1,16 @@
-"""C++ engine (`--engine cpp`): the same methods as the Python engine, computed by the native library tsfcore.
+"""C++ engine (`--engine cpp`): every method of the application, computed by the native library tsfcore.
 
-tsfcore (cpp/) is a C++17 library with a plain C interface, built as a DLL (cpp/build.ps1). All series of a job go to the
-library in ONE call and are spread over CPU threads inside C++, so there is no per-series Python or process overhead.
-Each method follows its Python counterpart (py_models.py) step by step; tests/test_cpp_engine.py checks the agreement.
+tsfcore (cpp/) is a C++17 library with a plain C interface, built as a DLL (cpp/build.ps1) or shared object
+(cpp/build.sh). All series of a job go to the library in ONE call and are spread over CPU threads inside C++, so there
+is no per-series Python or process overhead. The methods are ports of R's forecast package (and its companions) and of
+statsforecast; tests/test_cpp_engine.py checks them against stored R output and stored outputs of the Python engine
+(tests/golden; the Python and R engines themselves are kept in the `python-edition` branch).
 
 Library lookup: $TSFSTUDIO_CPP_LIB, else src/tsfstudio/native/tsfcore.dll (.so on Linux). If it is missing the engine
-reports itself unavailable; the Python engine keeps working.
+reports itself unavailable.
 
 Threads: `workers` > 1 gives that many threads, otherwise all CPU cores of the machine. $TSFSTUDIO_CPP_THREADS, when set,
-fixes the number exactly (1 included) for the local methods, LightGBM and CatBoost. A batch job needs it: the library
-counts the cores of the node, not those the scheduler granted, and a timing is only comparable at a known thread count.
+fixes the number exactly (1 included) for the local methods, LightGBM and CatBoost.
 """
 from __future__ import annotations
 
@@ -79,6 +80,27 @@ def load_lib():
         return _LIB
 
 
+# LightGBM: LightGBM's own defaults, plus a fixed seed and deterministic training so a run is reproducible. The same
+# parameter string as the lightgbm Python package writes goes to lib_lightgbm through its C API.
+LIGHTGBM_DEFAULTS = {"objective": "regression", "num_iterations": 100, "learning_rate": 0.1, "num_leaves": 31,
+                     "min_data_in_leaf": 20, "seed": 0}
+LIGHTGBM_FIXED = {"deterministic": True, "force_col_wise": True, "verbosity": -1}
+LIGHTGBM_KEYS = ("num_iterations", "learning_rate", "num_leaves", "min_data_in_leaf", "seed")
+
+
+def lightgbm_params(params: dict | None = None, workers: int = 1) -> dict:
+    """Effective parameters: defaults, the user's values (only the keys in LIGHTGBM_KEYS) and the fixed settings."""
+    p = dict(LIGHTGBM_DEFAULTS)
+    for k, v in (params or {}).items():
+        if k not in LIGHTGBM_KEYS:
+            raise ValueError(f"Unknown LightGBM parameter '{k}' (allowed: {', '.join(LIGHTGBM_KEYS)}).")
+        if v is not None:
+            p[k] = float(v) if k == "learning_rate" else int(v)
+    p.update(LIGHTGBM_FIXED)
+    p["num_threads"] = int(workers) if workers and int(workers) > 1 else 0
+    return p
+
+
 def fixed_threads() -> int | None:
     """The thread count set by $TSFSTUDIO_CPP_THREADS, or None."""
     env = os.environ.get("TSFSTUDIO_CPP_THREADS", "").strip()
@@ -124,7 +146,7 @@ def _choice(*allowed, upper=False):
     return check
 
 
-# Settings each C++ method accepts (same keys, meanings and defaults as the Python engine's; cpp/src/capi.cpp PMETHODS).
+# Settings each C++ method accepts (keys, meanings and defaults as in app/models_info.py; cpp/src/capi.cpp PMETHODS).
 CPP_METHOD_PARAMS = {
     "holt_winters": {"error_type": _choice("A", "M", upper=True), "max_season": _int_in(2, 100000)},
     "holt_ets": {"error_type": _choice("A", "M", upper=True)},
@@ -190,7 +212,7 @@ def forecast_batch(method: str, train: list[np.ndarray], h: int, seasonality, ho
 
 
 def pooled_regression(train: list[np.ndarray], lag: int, h: int, max_obs: int | None = None):
-    """(forecasts n x h, aliased 1-based lag numbers). Global pooled regression as R glm / py_global."""
+    """(forecasts n x h, aliased 1-based lag numbers). Global pooled regression as R glm."""
     lib = load_lib()
     if lib is None:
         raise EngineError(_LIB_ERR or "native library not available")
@@ -296,9 +318,8 @@ def _prepare_lightgbm(path: Path) -> None:
 
 def lightgbm(train: list[np.ndarray], lag: int, h: int, max_obs: int | None = None, params: dict | None = None,
              workers: int = 1) -> np.ndarray:
-    """Global LightGBM trained and predicted through LightGBM's C library from C++ (py_global.lightgbm_forecast's
-    parameters and data pipeline)."""
-    from .py_global import lightgbm_params
+    """Global LightGBM on the mean-normalised lag rows of all series (the pooled regression's data pipeline), trained
+    and predicted through LightGBM's C library from C++."""
     lib = load_lib()
     if lib is None:
         raise EngineError(_LIB_ERR or "native library not available")
@@ -329,9 +350,8 @@ def lightgbm(train: list[np.ndarray], lag: int, h: int, max_obs: int | None = No
 
 def lightgbm_feat(train: list[np.ndarray], lag: int, h: int, m: int, max_obs: int | None = None, params: dict | None = None,
                   workers: int = 1, direct: bool = False) -> np.ndarray:
-    """Global LightGBM with M5-style features through LightGBM's C library: recursive (py_global.lightgbm_feat_forecast)
-    or, with direct=True, one model per forecast step (py_global.lightgbm_direct_forecast)."""
-    from .py_global import lightgbm_params
+    """Global LightGBM with M5-style features (lags, seasonal lags, rolling mean / sd, season position) through
+    LightGBM's C library: recursive or, with direct=True, one model per forecast step."""
     lib = load_lib()
     if lib is None:
         raise EngineError(_LIB_ERR or "native library not available")
@@ -405,7 +425,7 @@ class CppEngine(Engine):
             if job.method == "catboost":
                 if (job.params or {}).get("catboost"):
                     raise EngineError("The C++ catboost uses CatBoost's defaults (RMSE, random seed 0); custom CatBoost "
-                                      "parameters need the Python engine.")
+                                      "parameters are not supported.")
                 threads = int(job.workers) if job.workers and int(job.workers) > 1 else -1
                 threads = fixed_threads() or threads
                 f = catboost(list(job.train), int(job.lag), job.horizon, max_obs, threads)
@@ -430,7 +450,7 @@ class CppEngine(Engine):
         if job.task != "local" or job.method not in self.LOCAL_METHODS:
             raise EngineError(f"The C++ engine does not support '{job.task}/{job.method}'. Available: {self.LOCAL_METHODS}")
         if job.method == "dhr_arima" and (job.params or {}).get("fourier_k_per_period"):
-            raise EngineError("fourier_k_per_period (K for each of several periods) needs the R engine.")
+            raise EngineError("fourier_k_per_period (K for each of several periods) is not supported; the C++ dhr_arima applies one K to every period.")
         spec = method_with_params(job.method, job.params)
         t0 = time.time()
         n = len(job.train)

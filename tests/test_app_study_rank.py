@@ -25,7 +25,7 @@ def _fake_run(runs_dir, run_id, method, errors: dict[str, list[float]], dataset=
     pd.DataFrame([{"Metric": k, "Mean": float(np.mean(v)), "Median": float(np.median(v)), "N_valid": n, "N_excluded": 0}
                   for k, v in errors.items()]).to_csv(d / "summary.csv", index=False)
     m = {"run_id": run_id, "created_utc": created, "mode": mode, "dataset": {"id": dataset, "n_series_run": n},
-         "config": {"engine": "python", "method": method, "task": "local", "effective_horizon": horizon},
+         "config": {"engine": "cpp", "method": method, "task": "local", "effective_horizon": horizon},
          "split": {"origins": 1}, "engine": {"elapsed_sec": 0.1}, "fallbacks": {"count": 0}, "warnings": [],
          "outputs": {"errors_per_series_csv": "errors_per_series.csv", "summary_csv": "summary.csv"}}
     (d / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
