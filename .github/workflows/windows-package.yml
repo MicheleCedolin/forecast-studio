@@ -44,8 +44,20 @@ jobs:
             if ($h -ne $files[$k][1]) { throw "SHA-256 mismatch for $k" }
           }
 
-      - name: Build the C++ library (tsfcore.dll, MSVC)
-        run: powershell -ExecutionPolicy Bypass -File cpp/build.ps1 -Generator ""
+      # MinGW-w64 GCC, as on the development machine (WinLibs): the R agreements in cpp/README.md were measured with it
+      # (x87 64-bit precision guard), and MSVC cannot compile catch22's C99 complex arithmetic (double _Complex).
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-make
+
+      - name: Build the C++ library (tsfcore.dll, MinGW-w64 GCC, runtime linked statically)
+        run: |
+          $env:PATH = "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin;$env:PATH"
+          gcc --version
+          powershell -ExecutionPolicy Bypass -File cpp/build.ps1
 
       - name: Quick tests (engine, new methods, R reference fixtures, C++ engine against Python)
         env:
