@@ -27,6 +27,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4659727
 - id: bitcoin
   file: bitcoin_dataset_without_missing_values.tsf
   bytes: 583250
@@ -52,6 +53,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/5122101
 - id: cif_2016
   file: cif_2016_dataset.tsf
   bytes: 108787
@@ -72,6 +74,7 @@ datasets:
   - catboost
   - pooled_regression
   deep_methods: []
+  source_url: https://zenodo.org/records/4656042
 - id: dominick
   file: dominick_dataset.tsf
   bytes: 75954427
@@ -97,6 +100,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4654802
 - id: electricity_hourly
   file: electricity_hourly_dataset.tsf
   bytes: 35932338
@@ -122,6 +126,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656140
 - id: electricity_weekly
   file: electricity_weekly_dataset.tsf
   bytes: 334919
@@ -147,6 +152,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656141
 - id: kaggle_web_traffic_weekly
   file: kaggle_web_traffic_weekly_dataset.tsf
   bytes: 74880015
@@ -172,6 +178,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656664
 - id: london_smart_meters
   file: london_smart_meters_dataset_without_missing_values.tsf
   bytes: 977782457
@@ -185,6 +192,7 @@ datasets:
   local_methods: []
   global_methods: []
   deep_methods: []
+  source_url: https://zenodo.org/records/4656091
 - id: m4_monthly
   file: m4_monthly_dataset.tsf
   bytes: 77554719
@@ -210,6 +218,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656480
 - id: m4_quarterly
   file: m4_quarterly_dataset.tsf
   bytes: 17623972
@@ -235,6 +244,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656410
 - id: m4_yearly
   file: m4_yearly_dataset.tsf
   bytes: 6876712
@@ -255,6 +265,7 @@ datasets:
   - catboost
   - pooled_regression
   deep_methods: []
+  source_url: https://zenodo.org/records/4656379
 - id: melbourne_pedestrian_counts
   file: pedestrian_counts_dataset.tsf
   bytes: 11901419
@@ -280,6 +291,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656626
 - id: rideshare
   file: rideshare_dataset_without_missing_values.tsf
   bytes: 7072724
@@ -305,6 +317,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/5122232
 - id: solar_10_minutes
   file: solar_10_minutes_dataset.tsf
   bytes: 24110029
@@ -329,6 +342,7 @@ datasets:
   - deepar
   - nbeats
   - transformer
+  source_url: https://zenodo.org/records/4656144
 - id: solar_weekly
   file: solar_weekly_dataset.tsf
   bytes: 57779
@@ -354,6 +368,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656151
 - id: temperature_rain
   file: temperature_rain_dataset_without_missing_values.tsf
   bytes: 114753808
@@ -379,6 +394,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/5129091
 - id: weather
   file: weather_dataset.tsf
   bytes: 212401586
@@ -404,6 +420,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4654822
 - id: m5_item_state
   file: m5_item_state_daily_dataset.tsf
   bytes: 31992314
@@ -418,6 +435,9 @@ datasets:
   global_methods: []
   deep_methods: []
   wrmsse: false
+  source_url: null
+  source_note: Built in this project from the raw M5 competition CSV files (Kaggle, M5 Forecasting - Accuracy) with tools/m5/build_m5_tsf.py;
+    not in the Monash archive.
 - id: m5_item_store
   file: m5_daily_dataset.tsf
   bytes: 99129403
@@ -432,6 +452,9 @@ datasets:
   global_methods: []
   deep_methods: []
   wrmsse: true
+  source_url: null
+  source_note: Built in this project from the raw M5 competition CSV files (Kaggle, M5 Forecasting - Accuracy) with tools/m5/build_m5_tsf.py;
+    not in the Monash archive.
 - id: car_parts
   file: car_parts_dataset_without_missing_values.tsf
   bytes: 344870
@@ -457,6 +480,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656021
 - id: covid_deaths
   file: covid_deaths_dataset.tsf
   bytes: 158234
@@ -482,6 +506,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656009
 - id: fred_md
   file: fred_md_dataset.tsf
   bytes: 487237
@@ -507,6 +532,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4654833
 - id: hospital
   file: hospital_dataset.tsf
   bytes: 233355
@@ -532,6 +558,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656014
 - id: kdd_cup
   file: kdd_cup_2018_dataset_without_missing_values.tsf
   bytes: 9925024
@@ -557,6 +584,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656756
 - id: m1_monthly
   file: m1_monthly_dataset.tsf
   bytes: 313600
@@ -582,6 +610,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656159
 - id: m1_quarterly
   file: m1_quarterly_dataset.tsf
   bytes: 53754
@@ -607,6 +636,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656154
 - id: m1_yearly
   file: m1_yearly_dataset.tsf
   bytes: 30557
@@ -632,6 +662,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656193
 - id: m3_monthly
   file: m3_monthly_dataset.tsf
   bytes: 960208
@@ -657,6 +688,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656298
 - id: m3_other
   file: m3_other_dataset.tsf
   bytes: 80003
@@ -682,6 +714,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656335
 - id: m3_quarterly
   file: m3_quarterly_dataset.tsf
   bytes: 253744
@@ -707,6 +740,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656262
 - id: m3_yearly
   file: m3_yearly_dataset.tsf
   bytes: 125743
@@ -732,6 +766,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656222
 - id: m4_daily
   file: m4_daily_dataset.tsf
   bytes: 76262290
@@ -757,6 +792,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656548
 - id: m4_hourly
   file: m4_hourly_dataset.tsf
   bytes: 1688095
@@ -782,6 +818,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656589
 - id: m4_weekly
   file: m4_weekly_dataset.tsf
   bytes: 2736081
@@ -807,6 +844,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656522
 - id: nn5_daily
   file: nn5_daily_dataset_without_missing_values.tsf
   bytes: 1479606
@@ -832,6 +870,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656117
 - id: nn5_weekly
   file: nn5_weekly_dataset.tsf
   bytes: 215630
@@ -857,6 +896,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656125
 - id: sample
   file: sample.tsf
   bytes: 351888
@@ -870,6 +910,8 @@ datasets:
   local_methods: []
   global_methods: []
   deep_methods: []
+  source_url: https://github.com/rakshitha123/TSForecasting/blob/master/tsf_data/sample.tsf
+  source_note: 'Not a Monash archive dataset: the sample file of the archive''s code repository (same byte size).'
 - id: tourism_monthly
   file: tourism_monthly_dataset.tsf
   bytes: 516457
@@ -895,6 +937,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656096
 - id: tourism_quarterly
   file: tourism_quarterly_dataset.tsf
   bytes: 226526
@@ -920,6 +963,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656093
 - id: tourism_yearly
   file: tourism_yearly_dataset.tsf
   bytes: 88771
@@ -945,6 +989,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656103
 - id: traffic_hourly
   file: traffic_hourly_dataset.tsf
   bytes: 103476945
@@ -970,6 +1015,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656132
 - id: traffic_weekly
   file: traffic_weekly_dataset.tsf
   bytes: 676465
@@ -995,6 +1041,7 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/4656135
 - id: vehicle_trips
   file: vehicle_trips_dataset_without_missing_values.tsf
   bytes: 147792
@@ -1020,12 +1067,17 @@ datasets:
   - nbeats
   - wavenet
   - transformer
+  source_url: https://zenodo.org/records/5122537
 referenced_but_not_bundled:
 - id: kaggle_web_traffic_daily
   file: kaggle_web_traffic_dataset_without_missing_values.tsf
+  source_url: https://zenodo.org/records/4656075
 - id: saugeen_river_flow
   file: saugeenday_dataset.tsf
+  source_url: https://zenodo.org/records/4656058
 - id: sunspot
   file: sunspot_dataset_without_missing_values.tsf
+  source_url: https://zenodo.org/records/4654722
 - id: us_births
   file: us_births_dataset.tsf
+  source_url: https://zenodo.org/records/4656049

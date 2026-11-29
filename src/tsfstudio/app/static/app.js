@@ -54,7 +54,17 @@ const FREQ = { "4_seconds": "4-second", minutely: "minutely", "10_minutes": "10-
   hourly: "hourly", daily: "daily", weekly: "weekly", monthly: "monthly", quarterly: "quarterly", yearly: "yearly" };
 const frq = f => FREQ[f] || f || "—";
 const ENGINE_NAME = { python: "Python", r: "R", cpp: "C++" };
-const ENGINES = ["python", "r", "cpp"];
+const ALL_ENGINES = ["python", "r", "cpp"];
+// The engines the Model step offers. Owner's decision (29 Nov 2026): the Windows package ships the C++ engine only, so
+// there (system.cpp_only) only the engines that are available are shown, and the C++ engine is the default.
+let ENGINES = ALL_ENGINES.slice();
+function applyEngineSet() {
+  if (S.sys && S.sys.cpp_only) {
+    const av = ALL_ENGINES.filter(k => S.sys.engines[k] && S.sys.engines[k].available);
+    ENGINES = av.length ? av : ["cpp"];
+  } else ENGINES = ALL_ENGINES.slice();
+}
+const enginePreference = () => (S.sys && S.sys.cpp_only ? ["cpp", "r", "python"] : ["python", "cpp", "r"]);
 const ENGINE_SHORT = { python: "Py", r: "R", cpp: "C++" };
 const STAGE = { loading: "Reading data", prepare: "Preparing data", forecasting: "Generating forecasts", fitting: "Fitting models",
   metrics: "Computing error measures", writing: "Writing files", done: "Done", finished: "Forecasts ready", starting: "Starting" };
@@ -111,7 +121,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 // ================================================================================================ durum
 const S = {
   sys: null, models: null, datasets: null,
-  tab: "all", filter: "",
+  filter: "",
   detail: null, detailErr: null,
   sel: { dataset: null, method: null, engine: "python" },
   settings: { mode: "test", horizon: "", lag: "", integer: "auto", missing: "error", max_series: "", seed: "1", workers: "1", metrics: null, origins: "1", origin_step: "", intervals: new Set() },
@@ -244,7 +254,7 @@ function modelNote(m, engine) {
     runIn("When to use.", m.use),
     runIn("Caution.", m.caution, "caution"),
     el("div", { class: "kv" },
-      ENGINES.map(k => m.engines[k] && m.engines[k].supported ? el("div", {}, el("b", { text: ENGINE_NAME[k] + " engine: " }),
+      ALL_ENGINES.map(k => m.engines[k] && m.engines[k].supported ? el("div", {}, el("b", { text: ENGINE_NAME[k] + " engine: " }),
         (m.engines[k].available ? "" : "not available on this machine. ") + (m.engines[k].note || "")) : null),
       el("div", {}, el("b", { text: "Run time: " }), m.cost)),
     refList(m.refs));
@@ -293,6 +303,8 @@ async function init() {
   try {
     const [sys, models, ds] = await Promise.all([api("system"), api("models"), api("datasets")]);
     S.sys = sys; S.models = models; S.datasets = ds;
+    applyEngineSet();
+    if (S.sys.cpp_only) S.sel.engine = "cpp";
   } catch (e) {
     $("#sheet").replaceChildren(el("p", { class: "note err", text: "Could not reach the server: " + e.message + ". Reload the page; if that does not help, restart the application." }));
     return;
@@ -309,7 +321,7 @@ async function init() {
   const saved = store.get("sel");
   if (saved) {
     if (saved.method && model(saved.method)) {
-      S.sel.engine = saved.engine || "python";
+      S.sel.engine = saved.engine && ENGINES.includes(saved.engine) ? saved.engine : enginePreference()[0];
       if (saved.engineFor && typeof saved.engineFor === "object") S.engineFor = { ...saved.engineFor };
       selectModel(saved.method, true);
       const more = S.addon && Array.isArray(saved.ticked) ? saved.ticked.filter(id => id !== saved.method && model(id) && isAvail(model(id))) : [];
@@ -336,7 +348,7 @@ function renderStatus() {
   $("#status").replaceChildren(compact, ...ENGINES.filter(k => sys.engines[k]).map(eng),
     el("span", { class: "st" }, el("i", { class: "dot" + (mem != null && mem < 1.5 ? " warn" : "") }), mem == null ? "Free memory unknown" : `Free memory ${nf1.format(mem)} GB`),
     el("button", { type: "button", class: "linkish", onclick: async () => {
-      try { S.sys = await api("system?refresh=1"); S.models = await api("models"); renderStatus(); renderModel(); renderKosuDebounced(); toast("Status refreshed."); } catch (e) { toast(e.message, true); } } }, "Refresh"));
+      try { S.sys = await api("system?refresh=1"); S.models = await api("models"); applyEngineSet(); renderStatus(); renderModel(); renderKosuDebounced(); toast("Status refreshed."); } catch (e) { toast(e.message, true); } } }, "Refresh"));
 }
 function bindRail() {
   $("#view-history").addEventListener("click", () => setView("history"));
@@ -399,29 +411,37 @@ function secHead(id, n, title, lead) {
 }
 
 // ================================================================================================ 1 DATA
+// Owner's decision (29 Nov 2026): no bundle filter chips. The datasets in the data folder form the list; the catalogue
+// entries that are not there are folded away under "More datasets from the Monash archive", each with its Zenodo record.
+S.moreOpen = false;
+const present = d => d.status !== "missing";
+function dsMatch(d) {
+  const q = S.filter.trim().toLowerCase();
+  return !q || (d.id + " " + (d.title || "")).toLowerCase().includes(q);
+}
+async function refreshDatasets(quiet) {
+  try { S.datasets = await api("datasets"); renderVeri(); if (!quiet) toast("Dataset list refreshed."); } catch (e) { toast(e.message, true); }
+}
 function renderVeri() {
   const sec = $("#veri");
-  const tabs = [["all", "All"], ["main", "Main set"], ["extra", "Extra"], ["m5", "M5"], ["user", "My uploads"]];
-  const miss = S.datasets.missing;
+  const n = S.datasets.items.filter(present).length;
   sec.replaceChildren(
     ...secHead("veri", 1, "Data", "Choose the dataset to work on, or upload your own."),
     el("div", { class: "toolbar" },
       el("input", { type: "search", class: "search", placeholder: "Search: name or domain", "aria-label": "Search datasets", value: S.filter,
         oninput: ev => { S.filter = ev.target.value; renderDatasetList(); } }),
-      el("div", { class: "tabs", role: "group", "aria-label": "Filter datasets" }, tabs.map(([k, l]) => el("button", { type: "button", "aria-pressed": String(S.tab === k),
-        onclick: () => { S.tab = k; renderVeri(); } }, l))),
-      miss ? el("span", { class: "hint", text: `${miss} files are not in the data folder.` }) : null),
+      el("span", { class: "hint", text: `${n} dataset${n === 1 ? "" : "s"} in the data folder.` }),
+      el("button", { type: "button", class: "linkish", onclick: () => refreshDatasets() }, "Refresh")),
     el("div", { id: "dlist" }),
     el("div", { id: "ddetail" }),
+    el("div", { id: "dmore" }),
     uploadBlock(),
     liveBlock());
   renderDatasetList(); renderDetail();
 }
 function renderDatasetList() {
-  const q = S.filter.trim().toLowerCase();
   const rank = d => (d.status === "user" ? 0 : d.status === "ok" ? 1 : 2);
-  const items = S.datasets.items.filter(d => (S.tab === "all" || d.bundle === S.tab) && (!q || (d.id + " " + d.title).toLowerCase().includes(q)))
-    .sort((a, b) => rank(a) - rank(b));
+  const items = S.datasets.items.filter(d => present(d) && dsMatch(d)).sort((a, b) => rank(a) - rank(b));
   const list = el("div", { class: "list", role: "radiogroup", "aria-label": "Datasets" },
     el("div", { class: "drow head" }, el("span", { text: "Name" }), el("span", { class: "d", text: "Domain" }), el("span", { class: "m", text: "Frequency" }), el("span", { class: "m", text: "Series" }), el("span", { class: "m", text: "Status" })),
     items.length ? items.map(d => {
@@ -433,17 +453,49 @@ function renderDatasetList() {
         el("span", { class: "d", text: d.title || "" }),
         el("span", { class: "m", text: d.frequency ? frq(d.frequency) : "—" }),
         el("span", { class: "m", text: d.n_series != null ? fint(d.n_series) : "—" }),
-        el("span", { class: "m" + (ok ? "" : " pen"), text: d.status === "ok" ? "ready" : d.status === "user" ? "uploaded" : d.status === "missing" ? "file missing" : "size mismatch" }));
+        el("span", { class: "m" + (ok ? "" : " pen"), text: d.status === "ok" ? "ready" : d.status === "user" ? "uploaded" : "size mismatch" }));
       return bindNote(row, () => datasetNote(d));
-    }) : el("p", { class: "empty", text: "No matching dataset." }));
+    }) : el("p", { class: "empty", text: S.filter.trim() ? "No matching dataset in the data folder." : "No dataset in the data folder yet: download one from the list below, or upload your own." }));
   const focusId = keptFocus("#dlist .drow");
   $("#dlist").replaceChildren(roving(list, ".drow[role=radio]"));
   restoreFocus("#dlist .drow", focusId);
+  renderMoreDatasets();
+}
+const fsize = b => (b >= 1e6 ? nf1.format(b / 1e6) + " MB" : fint(Math.max(1, Math.round(b / 1e3))) + " kB");
+function renderMoreDatasets() {
+  const host = $("#dmore"); if (!host) return;
+  const all = S.datasets.items.filter(d => !present(d));
+  if (!all.length) { host.replaceChildren(); return; }
+  const items = all.filter(dsMatch);
+  const dir = S.datasets.data_dir || (S.sys && S.sys.data_dir) || "the data folder";
+  const openBtn = el("button", { type: "button", class: "btn small ghost", onclick: async () => {
+    try { const r = await api("open_data_folder", {}); toast(r.opened ? `Opened ${r.path}` : `Data folder: ${r.path}`); } catch (e) { toast(e.message, true); } } }, "Open data folder");
+  const det = el("details", { class: "more-ds", open: S.moreOpen || null, ontoggle: ev => { S.moreOpen = ev.target.open; } },
+    el("summary", { text: `More datasets from the Monash archive (download) — ${all.length}` }),
+    el("p", { class: "dl-how" }, "Download the .zip, unzip the .tsf into ", el("code", { class: "path", text: dir }), " and press Refresh — or use Upload.",
+      el("span", { class: "dl-btns" }, openBtn, el("button", { type: "button", class: "btn small ghost", onclick: () => refreshDatasets() }, "Refresh"))),
+    el("div", { class: "dllist", role: "list", "aria-label": "Datasets to download" },
+      el("div", { class: "dlrow head", "aria-hidden": "true" }, el("span", { text: "Name" }), el("span", { class: "d", text: "Domain" }), el("span", { class: "m f", text: "Frequency" }),
+        el("span", { class: "m n", text: "Series" }), el("span", { class: "m", text: "File size" }), el("span", { class: "m", text: "Download" })),
+      items.length ? items.map(d => {
+        const zen = d.source_url && d.source_url.startsWith("https://zenodo.org/records/");
+        const link = d.source_url ? el("a", { href: d.source_url, target: "_blank", rel: "noopener", title: d.source_note || `${d.file} on Zenodo` }, zen ? "Zenodo" : "Source")
+          : el("span", { class: "pen", title: d.source_note || "", text: "no link" });
+        const row = el("div", { class: "dlrow", role: "listitem", "data-id": d.id },
+          el("span", { class: "t", text: d.id }), el("span", { class: "d", text: d.title || "" }),
+          el("span", { class: "m f", text: d.frequency ? frq(d.frequency) : "—" }), el("span", { class: "m n", text: d.n_series != null ? fint(d.n_series) : "—" }),
+          el("span", { class: "m", text: fsize(d.bytes) }), el("span", { class: "m", }, link));
+        return bindNote(row, () => el("div", {}, el("h3", { text: d.id }), el("p", { class: "lead", text: d.title || "" }),
+          el("div", { class: "kv" }, el("div", {}, el("b", { text: "File: " }), d.file), el("div", {}, el("b", { text: "Size: " }), fsize(d.bytes) + " (unzipped)")),
+          d.source_url ? el("p", {}, el("a", { href: d.source_url, target: "_blank", rel: "noopener" }, d.source_url)) : null,
+          d.source_note ? runIn("Source.", d.source_note) : runIn("How.", `Download ${d.file.replace(/\.tsf$/, ".zip")} from the record, unzip ${d.file} into the data folder and press Refresh.`)));
+      }) : el("p", { class: "empty", text: "No matching dataset." })));
+  host.replaceChildren(det);
 }
 function datasetNote(d) {
   const nodes = [el("h3", { text: d.id.replace(/^upload:/, "") }), el("p", { class: "lead", text: d.title || "" })];
   nodes.push(el("div", { class: "kv" }, el("div", {}, el("b", { text: "File: " }), d.file), el("div", {}, el("b", { text: "Size: " }), nf1.format(d.bytes / 1e6) + " MB")));
-  if (d.status === "missing") nodes.push(runIn("File missing.", "This dataset was not found in the data folder; place it there under its catalogue name and reload the page.", "caution"));
+  if (d.status === "size_mismatch") nodes.push(runIn("Size mismatch.", "The file in the data folder does not have the size given in the catalogue (possibly a different version or a broken download); download it again from its source.", "caution"));
   if (d.kind === "catalog") {
     nodes.push(el("p", {}, d.lag != null ? `Lag: ${d.lag} (${d.lag_origin === "study" ? "from the reference study" : "suggested, not in the reference study"}). ` : "No lag suggestion in the catalogue. ",
       d.integer_conversion ? "Rounding to integers is ON in the reference study." : "Rounding to integers is off."));
@@ -558,7 +610,7 @@ async function doUpload(file, fill, info) {
     if (!j.ok) { info.replaceChildren(el("p", { class: "note err", text: "The file was not uploaded." }), el("div", { class: "report bad", text: lines.join("\n") || "Unknown error." })); return; }
     info.replaceChildren(el("p", { class: "note soft", text: `Uploaded: ${j.id.replace(/^upload:/, "")}.` + (j.info && j.info.n_series ? ` ${j.info.n_series} series, ${frq(j.info.frequency)} frequency, horizon ${j.info.horizon}.` : "") }),
       lines.length ? el("div", { class: "report", text: lines.join("\n") }) : null);
-    S.datasets = await api("datasets"); S.tab = "user";
+    S.datasets = await api("datasets");
     renderVeri(); $("#upinfo").replaceWith(info.cloneNode(true));
     selectDataset(j.id);
   } catch (e) { info.replaceChildren(el("p", { class: "note err", text: e.message })); }
@@ -614,7 +666,7 @@ async function liveUpload(r, info) {
   const lines = [...(j.errors || []).map(e => "ERROR: " + e), ...(j.warnings || []).map(w => "WARNING: " + w)];
   if (!j.ok) { info.replaceChildren(el("p", { class: "note err", text: "The data was not saved." }), el("div", { class: "report bad", text: lines.join("\n") || "Unknown error." })); return; }
   info.replaceChildren(el("p", { class: "note soft", text: `Saved as ${dsName(j.id)} in your uploads and selected.` }), lines.length ? el("div", { class: "report", text: lines.join("\n") }) : null);
-  S.datasets = await api("datasets"); S.tab = "user";
+  S.datasets = await api("datasets");
   renderVeri();
   selectDataset(j.id);
 }
@@ -637,9 +689,9 @@ const engOk = (m, k) => !!(m.engines[k] && m.engines[k].supported && m.engines[k
 const isAvail = m => ENGINES.some(k => engOk(m, k));
 function defaultEngine(m) {
   if (engOk(m, S.sel.engine)) return S.sel.engine;
-  return ["python", "cpp", "r"].find(k => engOk(m, k)) || ENGINES.find(k => m.engines[k] && m.engines[k].supported) || "python";
+  return enginePreference().find(k => ENGINES.includes(k) && engOk(m, k)) || ENGINES.find(k => m.engines[k] && m.engines[k].supported) || ENGINES[0];
 }
-function rowEngine(m) { const e = S.engineFor[m.id]; return e && m.engines[e] && m.engines[e].supported ? e : defaultEngine(m); }
+function rowEngine(m) { const e = S.engineFor[m.id]; return e && ENGINES.includes(e) && m.engines[e] && m.engines[e].supported ? e : defaultEngine(m); }
 // Suggested for the selected data: the catalogue's recommended local and global methods, plus the Croston family when
 // most profiled series are intermittent or lumpy. Returns id -> reason.
 function suggested() {
@@ -693,14 +745,14 @@ function renderModel() {
   sec.replaceChildren(
     ...secHead("model", 2, "Model", S.addon ? `Tick one method, or several to compare them in one study (comparison add-on). Its explanation appears ${noteWhere()}; each row has its own engine choice.`
       : `Choose one method. Its explanation appears ${noteWhere()}; each row has its own engine choice.`),
-    el("p", { class: "eng-legend" }, el("span", { class: "eng", "aria-pressed": "true" }, "Py"), "engine that will run it", el("span", { class: "eng" }, "R"), "other engine on offer",
+    ENGINES.length < 2 ? null : el("p", { class: "eng-legend" }, el("span", { class: "eng", "aria-pressed": "true" }, "Py"), "engine that will run it", el("span", { class: "eng" }, "R"), "other engine on offer",
       el("span", { class: "eng no" }, "C++"), "not offered", el("span", { class: "eng miss" }, "R"), "not installed"),
     el("div", { class: "toolbar mtools" },
       el("input", { type: "search", class: "search", placeholder: "Search: name or idea", "aria-label": "Search models", value: S.mf.q,
         oninput: ev => { S.mf.q = ev.target.value; renderModelList(); } }),
       el("div", { class: "chips-row", role: "group", "aria-label": "Filter models" },
         chip("Available only", S.mf.avail, () => { S.mf.avail = !S.mf.avail; renderModel(); }, "Hide the models that need packages this computer does not have"),
-        ENGINES.map(k => chip(ENGINE_SHORT[k], S.mf.eng.has(k), () => { S.mf.eng.has(k) ? S.mf.eng.delete(k) : S.mf.eng.add(k); renderModel(); }, `Only models the ${ENGINE_NAME[k]} engine offers`)),
+        ENGINES.length < 2 ? null : ENGINES.map(k => chip(ENGINE_SHORT[k], S.mf.eng.has(k), () => { S.mf.eng.has(k) ? S.mf.eng.delete(k) : S.mf.eng.add(k); renderModel(); }, `Only models the ${ENGINE_NAME[k]} engine offers`)),
         ds ? chip("Suggested for this data", S.mf.suggested, () => { S.mf.suggested = !S.mf.suggested; renderModel(); }, `Only the models suggested for ${ds}`) : null)),
     el("div", { id: "mlist" }),
     el("div", { id: "studybar", class: "studybar", "aria-live": "polite" }));
@@ -725,7 +777,8 @@ function renderModelList() {
     if (ms.length) blocks.push(el("div", { class: "group" }, el("h3", { text: g.title }), el("p", { text: g.text }), ms.map(m => mrow(m))));
   }
   if (hidden.length) blocks.push(el("details", { class: "group unavail" }, el("summary", { text: `${hidden.length} model${hidden.length === 1 ? " needs" : "s need"} extra packages` }),
-    el("p", { text: "These are not installed on this computer; their notes say which package or engine they need." }), hidden.map(m => mrow(m, sug.get(m.id)))));
+    el("p", { text: S.sys.cpp_only ? "These need the Python engine (or R), which this package does not include; they work from a source installation (see the README). Their notes say which engine they need."
+      : "These are not installed on this computer; their notes say which package or engine they need." }), hidden.map(m => mrow(m, sug.get(m.id)))));
   host.replaceChildren(blocks.length ? roving(el("div", { class: "groups", role: S.addon ? "group" : "radiogroup", "aria-label": "Models" }, blocks), `.mrow[role=${rowRole()}]`)
     : el("p", { class: "empty", text: "No model matches the search and filters." }));
   restoreFocus("#model .mrow", focusId);

@@ -22,6 +22,8 @@ machine; `src/tsfstudio/app/models_info.py` holds every method's engines, parame
   You choose data and methods, see an estimate and a pre-run check, follow progress, and compare results, charts and
   history. Windows users can use the self-contained package from the
   [releases page](https://github.com/MicheleCedolin/forecast-studio/releases) and need no Python installation.
+  The package contains the **C++ engine only** (with CatBoost and LightGBM) and nine small datasets; the Python
+  and R engines need a source installation (below).
 - **Browser page (`web/`):** tsfcore compiled to WebAssembly. The page runs the C++ methods (without CatBoost and
   LightGBM) on the example datasets or on a `.tsf` file of the user's, and the data never leaves the device.
   Open it at <https://michelecedolin.com/forecast-studio>; `.github/workflows/pages.yml` builds it and publishes it
@@ -80,8 +82,10 @@ Windows: double-click `ForecastStudio.bat`, or use `scripts\windows\tsfs.ps1 <co
 
 Put the `.tsf` files in one folder, `data/tsf/`, or point `TSFSTUDIO_DATA_DIR` to another one. The catalogue
 `src/tsfstudio/data/catalog.yaml` gives each dataset's file name, byte size, lag, horizon and the methods used in the
-study; `make data-check` compares the folder with it. The files are those of the Monash archive (Godahewa et al.,
-2021) plus two M5 files. `web/data/` holds nine small examples for the browser page.
+study, and where to download it (`source_url`: the dataset's own Zenodo record in the Monash archive, verified by file
+name and byte size; `source_note` says why the M5 files and `sample.tsf` have none); `make data-check` compares the
+folder with it. The files are those of the Monash archive (Godahewa et al., 2021) plus two M5 files. `web/data/` holds
+nine small examples for the browser page; the Windows package ships the same nine in its `data\tsf`.
 
 Excel input: `python -m tsfstudio template template.xlsx` writes a template, and
 `python -m tsfstudio convert mydata.xlsx mydata.tsf --fill-gaps` converts a filled one. Long format

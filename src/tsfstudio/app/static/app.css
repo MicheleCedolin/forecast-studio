@@ -113,9 +113,6 @@ details.adv > summary { cursor: pointer; font-family: var(--sans); font-size: 14
 /* ----------------------------------------------------------------------------- 1 data */
 .toolbar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 10px; }
 .toolbar .search { width: 230px; }
-.tabs { display: inline-flex; gap: 4px; font-family: var(--sans); font-size: 14.5px; }
-.tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 4px 8px; cursor: pointer; color: var(--ink-2); }
-.tabs button[aria-pressed=true] { border-bottom-color: var(--ink); font-weight: 700; color: var(--ink); }
 .list { border-top: 2px solid var(--ink); max-height: 330px; overflow-y: auto; background: var(--white); border-bottom: 1px solid var(--rule); }
 .list.tall { max-height: none; }
 .drow { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.3fr) 80px 56px 84px; gap: 12px; align-items: baseline; width: 100%; text-align: left; background: transparent; border: 0; border-bottom: 1px solid var(--rule-soft); padding: 8px 12px; cursor: pointer; font-family: var(--sans); font-size: 14.5px; color: var(--ink); border-left: 4px solid transparent; }
@@ -131,6 +128,19 @@ details.adv > summary { cursor: pointer; font-family: var(--sans); font-size: 14
 .drow.head { cursor: default; font-size: 13.5px; color: var(--pencil); border-bottom: 1px solid var(--rule); position: sticky; top: 0; background: var(--paper); z-index: 1; }
 .drow.head:hover { background: var(--paper); }
 .pen { color: var(--pen); }
+/* datasets that are not in the data folder: folded away, each with a link to its download page (Zenodo record) */
+details.more-ds { margin: 14px 0 4px; font-family: var(--sans); font-size: 14.5px; }
+details.more-ds > summary { cursor: pointer; font-size: 15px; color: var(--ink-2); }
+details.more-ds .dl-how { margin: 8px 0 10px; color: var(--ink-2); line-height: 1.5; }
+details.more-ds .path { font-family: ui-monospace, Consolas, monospace; font-size: 13.5px; background: var(--white); border: 1px solid var(--rule-soft); padding: 0 4px; overflow-wrap: anywhere; }
+details.more-ds .dl-btns { display: inline-flex; flex-wrap: wrap; gap: 8px; margin-left: 10px; vertical-align: middle; }
+.dllist { border-top: 2px solid var(--ink); max-height: 360px; overflow-y: auto; background: var(--white); border-bottom: 1px solid var(--rule); }
+.dlrow { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.4fr) 80px 56px 72px 76px; gap: 12px; align-items: baseline; border-bottom: 1px solid var(--rule-soft); padding: 7px 12px; color: var(--ink-2); }
+.dlrow .t { color: var(--ink); overflow-wrap: anywhere; }
+.dlrow .d { overflow-wrap: anywhere; }
+.dlrow .m { color: var(--pencil); text-align: right; }
+.dlrow a { color: var(--blue); text-underline-offset: 3px; }
+.dlrow.head { font-size: 13.5px; color: var(--pencil); border-bottom: 1px solid var(--rule); position: sticky; top: 0; background: var(--paper); z-index: 1; }
 
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px 22px; margin: 20px 0 6px; font-family: var(--sans); }
 .facts div { border-left: 2px solid var(--rule); padding-left: 10px; min-width: 0; }
@@ -277,6 +287,9 @@ table.t td.name { font-family: var(--serif); font-size: 16.5px; }
   .grid2, .grid3 { grid-template-columns: 1fr; }
   .drow { grid-template-columns: minmax(0, 1fr) 70px; }
   .drow .d, .drow .m:nth-of-type(3), .drow .m:nth-of-type(4) { display: none; }
+  .dlrow { grid-template-columns: minmax(0, 1fr) 64px 64px; gap: 8px; padding: 7px 8px; }
+  .dlrow .d, .dlrow .f, .dlrow .n { display: none; }
+  details.more-ds .dl-btns { display: flex; margin: 8px 0 0; }
   .mrow { grid-template-columns: 1fr; }
   .mrow .e { justify-content: flex-start; }
   .sparks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
