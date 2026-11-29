@@ -298,6 +298,7 @@ async function init() {
     return;
   }
   S.settings.metrics = new Set(S.models.metric_defaults);
+  S.addon = !!(S.sys.settings && S.sys.settings.comparison_addon);
   // A run started before a reload (or in another tab) is still going on the server: pick it up again (UI review H2).
   if (S.sys.job && S.sys.job.status === "running") S.job = S.sys.job;
   renderStatus(); renderVeri(); renderModel(); renderAyarlar(); renderKosu(); renderSonuc();
@@ -311,7 +312,7 @@ async function init() {
       S.sel.engine = saved.engine || "python";
       if (saved.engineFor && typeof saved.engineFor === "object") S.engineFor = { ...saved.engineFor };
       selectModel(saved.method, true);
-      const more = Array.isArray(saved.ticked) ? saved.ticked.filter(id => id !== saved.method && model(id) && isAvail(model(id))) : [];
+      const more = S.addon && Array.isArray(saved.ticked) ? saved.ticked.filter(id => id !== saved.method && model(id) && isAvail(model(id))) : [];
       if (more.length) { S.ticked.push(...more); syncSelection(); }
     }
     if (saved.dataset && entry(saved.dataset) && ["ok", "user"].includes(entry(saved.dataset).status)) selectDataset(saved.dataset, true);
@@ -412,7 +413,8 @@ function renderVeri() {
       miss ? el("span", { class: "hint", text: `${miss} files are not in the data folder.` }) : null),
     el("div", { id: "dlist" }),
     el("div", { id: "ddetail" }),
-    uploadBlock());
+    uploadBlock(),
+    liveBlock());
   renderDatasetList(); renderDetail();
 }
 function renderDatasetList() {
@@ -484,6 +486,8 @@ function renderDetail() {
       fact("Series", st ? fint(st.n_series) : "?", st ? null : "(no summary)"), fact("Length", lens, st ? null : "(first " + pv.n_read + " series)"),
       fact("Missing values", st ? fpct(st.missing_share, 2) : "?"), fact("Share of zeros", fpct(st ? st.zero_share : pv.zero_share, 1))),
     d.stats_note ? el("p", { class: "hint", text: d.stats_note }) : null,
+    d.data_source ? el("p", { class: "hint dsrc" }, sourceLine(d.data_source) + ". Request: ", (d.data_source.urls || []).slice(0, 1).map(u => el("code", { text: u })),
+      (d.data_source.urls || []).length > 1 ? ` and ${d.data_source.urls.length - 1} more` : "") : null,
     d.consistency.map(w => el("p", { class: "note soft", text: w })),
     prof.n ? bindNote(el("div", { class: "profile", tabindex: 0 },
       el("div", { class: "hint", text: `Demand pattern (first ${prof.n} series)` }),
@@ -561,14 +565,74 @@ async function doUpload(file, fill, info) {
   finally { const b = $("#upbtn"); if (b) b.disabled = false; }
 }
 
+// ---- live data from open sources (shared/livedata.js; owner's decision 29 Nov 2026). Offered only while the computer is
+// online; the fetched .tsf goes through the upload path (POST /api/upload_live) with its source, so everything after it is
+// unchanged and every run's manifest.json records "data_source" (source, request URLs, UTC fetch time).
+S.live = null;
+function liveBlock() {
+  if (S.live) { syncLive(); return S.live; }        // the same node across re-renders: the picker keeps its choices
+  if (!window.LiveData) return el("div");
+  const info = el("div", { id: "liveinfo" });
+  const picker = window.LiveData.picker(document, { idPrefix: "dlive", fetchText: liveFetchText, onData: r => liveUpload(r, info) });
+  const box = el("div", { class: "upload livebox", id: "livebox" },
+    el("h3", { text: "Online source" }),
+    el("p", { text: "Fetch live data from an open source: ECB exchange rates, CoinGecko crypto prices, World Bank indicators, Eurostat, or a CSV file on the web. The data is saved as a .tsf file in your uploads, with the source, the request address and the fetch time." }),
+    el("p", { class: "note soft", id: "liveoff", hidden: true, text: "You are offline. Online sources need an internet connection; the datasets above and your own files work as usual." }),
+    picker, info);
+  bindNote(box, () => el("div", {}, el("h3", { text: "Online source" }),
+    el("p", { text: "A small, fixed choice per source. Only the request recorded in the .tsf header is sent to the source; nothing about your other data leaves this computer." }),
+    runIn("Reproducibility.", "The .tsf header and the run's manifest.json record the source, the full request address(es) and the UTC fetch time. Sources revise their data, so keep the .tsf with your results."),
+    runIn("Gaps.", "Exchange rates are calendar-daily: a day without an ECB rate keeps the last published rate. In the other sources an absent period is a missing value (see Missing values in Settings).")));
+  S.live = box;
+  const sync = () => syncLive();
+  window.addEventListener("online", sync); window.addEventListener("offline", sync);
+  syncLive();
+  return box;
+}
+function syncLive() {
+  if (!S.live) return;
+  const on = navigator.onLine !== false;
+  const p = S.live.querySelector(".live"); if (p) p.hidden = !on;
+  const off = S.live.querySelector("#liveoff"); if (off) off.hidden = on;
+}
+// A CSV address: first the browser itself (works when the file's server allows CORS), else this application fetches it
+// (POST /api/fetch: public http/https addresses only, 20 MB, no local or private network addresses).
+async function liveFetchText(url) {
+  try {
+    const r = await fetch(url);
+    if (r.ok) return await r.text();
+    if (r.status !== 0) throw Object.assign(new Error(`The server answered HTTP ${r.status}.`), { kind: "http" });
+  } catch (e) { if (e && e.kind) throw e; }
+  const j = await api("fetch", { url });
+  return j.text;
+}
+async function liveUpload(r, info) {
+  info.replaceChildren(el("p", { class: "hint", text: "Saving the data to your uploads…" }));
+  let j;
+  try { j = await api("upload_live", { name: r.tsf.name, text: r.tsf.text, source: r.source }); }
+  catch (e) { info.replaceChildren(el("p", { class: "note err", text: "The data could not be saved: " + e.message })); return; }
+  const lines = [...(j.errors || []).map(e => "ERROR: " + e), ...(j.warnings || []).map(w => "WARNING: " + w)];
+  if (!j.ok) { info.replaceChildren(el("p", { class: "note err", text: "The data was not saved." }), el("div", { class: "report bad", text: lines.join("\n") || "Unknown error." })); return; }
+  info.replaceChildren(el("p", { class: "note soft", text: `Saved as ${dsName(j.id)} in your uploads and selected.` }), lines.length ? el("div", { class: "report", text: lines.join("\n") }) : null);
+  S.datasets = await api("datasets"); S.tab = "user";
+  renderVeri();
+  selectDataset(j.id);
+}
+const sourceLine = src => `Data fetched from ${src.title || src.id} at ${String(src.fetched_utc || "?").replace("T", " ").replace("Z", " UTC")}`;
+
 // ================================================================================================ 2 MODEL
-// UI review H1/H3: a compact checkbox list with search, filter chips, a "Suggested for <dataset>" group on top and the
-// models that need extra packages folded away. Each row has its own engine choice. One ticked model is the usual single
-// run; several ticked models make a study: one server job runs them in turn with the same settings.
+// UI review H1/H3: a compact list with search, filter chips, a "Suggested for <dataset>" group on top and the models that
+// need extra packages folded away. Each row has its own engine choice.
+// Owner's decision (29 Nov 2026): the app is simple by default: one model, one run, so the list is a single-choice list
+// (radio semantics, one Tab stop, Up/Down between rows). With the comparison add-on on (Past runs; saved in the runs
+// folder's _settings.json) it becomes a checkbox list: several ticked models make a study, one server job running them in
+// turn with the same settings, and Past runs adds the ranking block.
 S.ticked = [];                 // method ids in tick order; the first is the "primary" model (its note and model settings)
 S.engineFor = {};              // method id -> engine chosen in its row
 S.mf = { q: "", avail: true, eng: new Set(), suggested: false };
-const isStudy = () => S.ticked.length > 1;
+S.addon = false;               // comparison add-on (server setting comparison_addon); off: one model, one run
+const isStudy = () => S.addon && S.ticked.length > 1;
+const rowRole = () => (S.addon ? "checkbox" : "radio");
 const engOk = (m, k) => !!(m.engines[k] && m.engines[k].supported && m.engines[k].available);
 const isAvail = m => ENGINES.some(k => engOk(m, k));
 function defaultEngine(m) {
@@ -603,7 +667,7 @@ function engineButtons(m) {
 }
 function mrow(m, reason) {
   const on = S.ticked.includes(m.id), avail = isAvail(m);
-  const row = el("div", { class: "mrow" + (avail ? "" : " dim"), role: "checkbox", "aria-checked": String(on), tabindex: -1, "data-id": m.id,
+  const row = el("div", { class: "mrow" + (avail ? "" : " dim"), role: rowRole(), "aria-checked": String(on), tabindex: -1, "data-id": m.id,
     "aria-label": `${m.name}${reason ? ", " + reason.text : ""}${avail ? `, ${ENGINE_NAME[rowEngine(m)]} engine` : ", needs extra packages"}`,
     "aria-keyshortcuts": "Space ArrowLeft ArrowRight",
     onclick: ev => { if (!ev.target.closest(".engseg")) toggleModel(m.id); },
@@ -627,7 +691,8 @@ function renderModel() {
     onclick: () => { click(); requestAnimationFrame(() => { const b = $$("#model .chip").find(x => x.textContent === label); if (b) b.focus(); }); } }, label);
   const ds = S.sel.dataset ? dsName(S.sel.dataset) : null;
   sec.replaceChildren(
-    ...secHead("model", 2, "Model", `Tick one method, or several to compare them in one study. Its explanation appears ${noteWhere()}; each row has its own engine choice.`),
+    ...secHead("model", 2, "Model", S.addon ? `Tick one method, or several to compare them in one study (comparison add-on). Its explanation appears ${noteWhere()}; each row has its own engine choice.`
+      : `Choose one method. Its explanation appears ${noteWhere()}; each row has its own engine choice.`),
     el("p", { class: "eng-legend" }, el("span", { class: "eng", "aria-pressed": "true" }, "Py"), "engine that will run it", el("span", { class: "eng" }, "R"), "other engine on offer",
       el("span", { class: "eng no" }, "C++"), "not offered", el("span", { class: "eng miss" }, "R"), "not installed"),
     el("div", { class: "toolbar mtools" },
@@ -661,7 +726,7 @@ function renderModelList() {
   }
   if (hidden.length) blocks.push(el("details", { class: "group unavail" }, el("summary", { text: `${hidden.length} model${hidden.length === 1 ? " needs" : "s need"} extra packages` }),
     el("p", { text: "These are not installed on this computer; their notes say which package or engine they need." }), hidden.map(m => mrow(m, sug.get(m.id)))));
-  host.replaceChildren(blocks.length ? roving(el("div", { class: "groups", role: "group", "aria-label": "Models" }, blocks), ".mrow[role=checkbox]")
+  host.replaceChildren(blocks.length ? roving(el("div", { class: "groups", role: S.addon ? "group" : "radiogroup", "aria-label": "Models" }, blocks), `.mrow[role=${rowRole()}]`)
     : el("p", { class: "empty", text: "No model matches the search and filters." }));
   restoreFocus("#model .mrow", focusId);
   renderStudyBar();
@@ -669,7 +734,8 @@ function renderModelList() {
 function renderStudyBar() {
   const host = $("#studybar"); if (!host) return;
   const ms = S.ticked.map(model).filter(Boolean);
-  if (!ms.length) { host.replaceChildren(el("p", { class: "hint", text: "No model ticked yet." })); return; }
+  if (!ms.length) { host.replaceChildren(el("p", { class: "hint", text: S.addon ? "No model ticked yet." : "No model chosen yet." })); return; }
+  if (!S.addon) { host.replaceChildren(el("p", {}, el("b", { text: "Model: " }), `${ms[0].name} (${ENGINE_NAME[rowEngine(ms[0])]} engine).`)); return; }
   host.replaceChildren(el("p", {},
     el("b", { text: ms.length === 1 ? "1 model: " : `Study of ${ms.length} models: ` }),
     ms.map(m => `${m.name} (${ENGINE_SHORT[rowEngine(m)]})`).join(", "),
@@ -678,12 +744,14 @@ function renderStudyBar() {
 }
 function setRowEngine(id, k) {
   S.engineFor[id] = k;
-  if (!S.ticked.includes(id)) S.ticked.push(id);
+  if (!S.addon) S.ticked = [id];                    // single choice: choosing a row's engine chooses that row
+  else if (!S.ticked.includes(id)) S.ticked.push(id);
   syncSelection(true);
 }
 function toggleModel(id) {
   const m = model(id); if (!m) return;
   if (!isAvail(m)) { toast(`${m.name} needs packages that are not installed; its note says which.`, true); return; }
+  if (!S.addon) { if (S.ticked.length !== 1 || S.ticked[0] !== id) { S.ticked = [id]; syncSelection(true); } return; }
   const i = S.ticked.indexOf(id);
   if (i >= 0) S.ticked.splice(i, 1); else S.ticked.push(id);
   syncSelection(i < 0);
@@ -729,6 +797,24 @@ function resetParams() {
   const m = curModel(); S.params = {};
   if (!m) return;
   for (const p of m.params) if (p.engines.includes(S.sel.engine)) S.params[p.key] = p.default == null ? "" : String(p.default);
+}
+
+// Comparison add-on (owner's decision 29 Nov 2026): off by default, kept in the runs folder (_settings.json, GET/POST
+// /api/settings) so it is the same in every browser on this computer. On: several models per study, ranking in Past runs.
+async function setAddon(on) {
+  try { const st = await api("settings", { comparison_addon: !!on }); S.addon = !!st.comparison_addon; }
+  catch (e) { toast("The setting could not be saved: " + e.message, true); return; }
+  if (S.sys) S.sys.settings = { ...(S.sys.settings || {}), comparison_addon: S.addon };
+  if (!S.addon && S.ticked.length > 1) { S.ticked = S.ticked.slice(0, 1); syncSelection(); }
+  else { renderModel(); renderKosuDebounced(); }
+  if (S.view === "history") renderHistory();
+  toast(S.addon ? "Comparison add-on on: tick several models for a study; Past runs ranks the runs you tick." : "Comparison add-on off: one model, one run.");
+}
+function addonToggle() {
+  const id = "addon-cb";
+  return el("div", { class: "addon" },
+    el("label", { for: id }, el("input", { type: "checkbox", id, checked: S.addon, onchange: ev => setAddon(ev.target.checked) }), el("b", { text: " Comparison add-on" })),
+    el("span", { class: "hint", text: " Off by default. On: tick several models in the Model step to run them as one study, and rank the runs ticked here (mean ranks, Friedman/Nemenyi test, critical-difference chart). Most work needs neither: download the forecasts and compare them where you like." }));
 }
 
 // ================================================================================================ 3 AYARLAR
@@ -1123,6 +1209,7 @@ function renderSonuc() {
     el("div", { id: "stalenote", role: "status" }),
     el("p", { class: "rtitle" }, d.future ? "Forecast of the future: " : null, el("span", { class: "hl", text: runLabel(m) })),
     el("p", { class: "rsub", text: r.id }),
+    m.data_source ? el("p", { class: "hint dsrc", text: sourceLine(m.data_source) + " (recorded in manifest.json)." }) : null,
     el("div", { class: "row-actions" }, el("button", { type: "button", class: "btn ghost small", onclick: () => loadSettings(m) }, "Load these settings into the workspace")),
     el("dl", { class: "facts" }, fact("Series", fint(m.dataset.n_series_run)), fact(d.future ? "Steps beyond the data" : "Horizon", fint(m.config.effective_horizon)), fact("Run time", mmss(m.engine.elapsed_sec || 0)),
       fact("Fallback forecasts", fint(nfb), nfb > 0), fact("Rounding", m.config.effective_integer_conversion ? "on" : "off")),
@@ -1139,7 +1226,9 @@ function renderSonuc() {
         kv("Horizon", cfg.effective_horizon), kv("Seasonal periods", (cfg.effective_seasonality || []).map(p => +(+p).toFixed(4)).join(", ")),
         kv("Lag", cfg.lag), kv("Prediction intervals", cfg.intervals && cfg.intervals.length ? cfg.intervals.map(l => l + "%").join(", ") + " (split conformal)" : null), kv("Forecast origins", cfg.origins > 1 ? `${cfg.origins} (step ${m.split.origin_step})` : null), kv("Seed", cfg.seed), kv("Workers", cfg.workers), kv("Missing values", cfg.missing_policy),
         kv("Series limit", cfg.max_series || "all"), kv("Measures", (cfg.metrics || []).join(", ")),
-        kv("Data file SHA-256", m.dataset && m.dataset.sha256), kv("Engine versions", versions),
+        kv("Data file SHA-256", m.dataset && m.dataset.sha256),
+        kv("Data source", m.data_source && `${m.data_source.title || m.data_source.id}, fetched ${m.data_source.fetched_utc}: ${(m.data_source.urls || []).join(" ")}`),
+        kv("Engine versions", versions),
         kv("Forecast Studio", sw.tsfstudio && `${sw.tsfstudio} (Python ${sw.python}, ${sw.platform || ""})`), kv("Created (UTC)", (m.created_utc || "").replace("T", " ").slice(0, 19)))),
     warns.length ? el("div", { id: "runwarn", tabindex: "-1" }, warns.map(w => el("p", { class: "note", text: w }))) : null,
     flagZero ? el("p", { class: "note err", text: `${fpct(dg.series_all_zero_forecast_share, 0)} of the series received only 0 forecasts. MAE, MASE and WAPE can make this look good; SMAPE approaches exactly 2.0.` + (m.config.effective_integer_conversion ? " Turn off rounding to integers and run again." : " Rounding is already off, so the forecasts themselves are zero (typical for a naive method on sparse series); do not rely on these measures alone.") }) : null,
@@ -1415,7 +1504,8 @@ async function renderHistory() {
     el("h2", {}, "Past runs"),
     // UI review L3: the folder name only; the full path (with the user name) is in the tooltip
     el("p", { class: "lead" }, "Runs on this computer, in the folder ", el("b", { class: "folder", title: S.history.runs_dir, tabindex: 0, text: S.history.runs_dir_name || "runs" }),
-      ". Tick the boxes to compare and rank them."),
+      S.addon ? ". Tick the boxes to compare and rank them." : ". Tick the boxes to compare their measures."),
+    addonToggle(),
     runs.length ? el("div", { class: "list tall" }, head, rows) : el("p", { class: "empty", text: "No runs yet. Start your first run in the workspace." }),
     el("div", { id: "compare" })));
   renderCompare(runs, metricKeys);
@@ -1426,6 +1516,7 @@ function renderCompare(runs, metricKeys) {
   const host = $("#compare"); if (!host) return;
   const sel = runs.filter(r => S.compare.has(r.run_id));
   if (sel.length < 2) { host.replaceChildren(el("p", { class: "empty", text: sel.length ? "Tick at least two runs to compare." : "" })); return; }
+  if (!S.addon) { simpleCompare(host, sel, runs, metricKeys); return; }
   const metrics = (S.models.metric_all || S.models.metric_defaults).filter(k => metricKeys.includes(k) && sel.some(r => r.summary[k]));
   const stat = S.cmpStat;
   const cm = metrics.includes(S.cmpMetric) ? S.cmpMetric : (metrics.includes("MASE") ? "MASE" : metrics[0]);
@@ -1476,6 +1567,33 @@ function renderCompare(runs, metricKeys) {
     ok ? rankBlock(rk, sel, cm) : null,
     el("h3", { text: `${mName(cm)} by run` }),
     el("div", { class: "bars" }, sel.map((r, i) => el("div", { class: "b" + (ok && mr && mr.significant && mr.leader === r.run_id ? " best" : "") },
+      el("span", { text: label(r) }), el("div", {}, el("i", { style: `width:${vals[i] == null ? 0 : Math.max(0.5, Math.abs(vals[i]) / mx * 100)}%` })), el("span", { text: fmtM(cm, vals[i]) })))));
+}
+// The default comparison: the mean (or median) of every measure side by side and one bar chart; no ranks, no tests and no
+// "best" fill (a highlighted minimum of a few runs is mostly noise). The ranking is the comparison add-on.
+function simpleCompare(host, sel, runs, metricKeys) {
+  const metrics = (S.models.metric_all || S.models.metric_defaults).filter(k => metricKeys.includes(k) && sel.some(r => r.summary[k]));
+  const stat = S.cmpStat;
+  const oneDs = new Set(sel.map(r => r.dataset)).size === 1;
+  const label = r => (oneDs ? `${methodName(r.method)} (${ENGINE_NAME[r.engine] || r.engine})` : runText(r.dataset, r.method, r.engine));
+  const cm = metrics.includes(S.cmpMetric) ? S.cmpMetric : (metrics.includes("MASE") ? "MASE" : metrics[0]);
+  const vals = sel.map(r => r.summary[cm] ? r.summary[cm][stat] : null);
+  const mx = Math.max(...vals.filter(v => v != null).map(Math.abs), 1e-12);
+  host.replaceChildren(
+    el("h3", { text: oneDs ? `Comparison on ${dsName(sel[0].dataset)}` : "Comparison" }),
+    oneDs ? null : el("p", { class: "note", text: "The selected runs use different datasets; comparing the measures directly may not be meaningful." }),
+    new Set(sel.map(r => r.horizon)).size > 1 ? el("p", { class: "note", text: "The runs have different forecast horizons." }) : null,
+    el("div", { class: "chartbar" },
+      el("div", { class: "seg", role: "group", "aria-label": "Statistic" }, [["mean", "Mean"], ["median", "Median"]].map(([k, l]) => el("button", { type: "button", "aria-pressed": String(stat === k), onclick: () => { S.cmpStat = k; renderCompare(runs, metricKeys); } }, l))),
+      el("span", { class: "hint", text: "Measure for the chart:" }),
+      el("select", { "aria-label": "Measure for the chart", onchange: ev => { S.cmpMetric = ev.target.value; renderCompare(runs, metricKeys); } }, metrics.map(k => el("option", { value: k, selected: k === cm }, mName(k))))),
+    el("p", { class: "hint", text: `${stat === "mean" ? "Mean" : "Median"} over the series of each run. Lower is better; for ME and Percent bias closer to 0, for coverage closer to its level.` }),
+    el("div", { class: "tablewrap" }, el("table", { class: "t cmp" },
+      el("thead", {}, el("tr", {}, el("th", { text: "Run" }), metrics.map(k => el("th", { text: mName(k) })))),
+      el("tbody", {}, sel.map(r => el("tr", {}, el("td", { class: "name", text: label(r) }),
+        metrics.map(k => el("td", { text: fmtM(k, r.summary[k] && r.summary[k][stat]) }))))))),
+    el("h3", { text: `${mName(cm)} by run` }),
+    el("div", { class: "bars" }, sel.map((r, i) => el("div", { class: "b" },
       el("span", { text: label(r) }), el("div", {}, el("i", { style: `width:${vals[i] == null ? 0 : Math.max(0.5, Math.abs(vals[i]) / mx * 100)}%` })), el("span", { text: fmtM(cm, vals[i]) })))));
 }
 async function loadRank(ids, metric, runs, metricKeys, key) {

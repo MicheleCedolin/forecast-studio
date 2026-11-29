@@ -488,3 +488,25 @@ table.t.featsum td.lv { text-align: left; color: var(--ink-2); white-space: norm
   .foot-quit { display: block; }
   body.note-collapsed .app { padding-bottom: 72px; }
 }
+
+/* ---- single-choice model list (default) and the comparison add-on (owner's decision 29 Nov 2026) */
+#model .mrow[role=radio] .box { border-radius: 50%; }
+#model .mrow[role=radio][aria-checked=true] .box::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--on-ink); }
+.addon { margin: 6px 0 18px; padding: 10px 14px; border-left: 3px solid var(--rule); background: var(--veil); font-family: var(--sans); font-size: 15px; }
+.addon label { cursor: pointer; }
+.addon .hint { font-size: 14.5px; }
+
+/* ---- online source (shared/livedata.js picker) */
+.livebox { border-style: solid; border-width: 1px; border-color: var(--rule); }
+.live label, .live legend { display: block; font-family: var(--sans); font-size: 14.5px; color: var(--ink-2); margin-bottom: 3px; }
+.live-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 18px; margin-top: 10px; }
+.live-f.wide, .live-grid > .live-hint { grid-column: 1 / -1; }
+.live-f[hidden] { display: none; }
+.live input[type=text], .live input[type=url], .live input[type=number], .live input[type=date], .live select { font-family: var(--sans); font-size: 15.5px; padding: 6px 8px; background: var(--white); border: 1px solid var(--field-border); border-radius: 2px; width: 100%; color: var(--ink); }
+.live-checks { border: 0; margin: 0; padding: 0; min-width: 0; }
+.live-checks label { display: inline-flex; align-items: center; gap: 4px; margin: 0 14px 4px 0; color: var(--ink); font-size: 14.5px; cursor: pointer; }
+.live-hint { margin: 0; font-family: var(--sans); font-size: 14px; color: var(--pencil); }
+.live-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+.live-status { margin: 10px 0 0; font-family: var(--sans); font-size: 14.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.live-err { color: var(--pen); }
+.dsrc code { font-size: 13px; overflow-wrap: anywhere; }
