@@ -73,11 +73,6 @@
   th:first-child, td:first-child { text-align: left; }
   th.unit, td.unit { text-align: left; color: var(--pencil); font-size: 13.5px; }
   td.name { text-align: left; font-family: var(--serif); font-size: 16px; white-space: normal; }
-  td.lead { font-weight: 700; }
-  tr.cur td { background: var(--sel-bg); }
-  td .why { display: block; font: italic 13.5px var(--serif); color: var(--pen); }
-  #sessionTable th:nth-child(-n+4), #sessionTable td:nth-child(-n+4) { text-align: left; }
-  #compare td.name { min-width: 11em; }
   .files a { display: inline-block; margin: 6px 14px 0 0; font: 14.5px var(--sans); }
   .bar { height: 4px; background: var(--rule-soft); overflow: hidden; margin-top: 12px; }
   .bar > div { height: 100%; width: 0; background: var(--ink); transition: width 0.3s linear; }
@@ -269,7 +264,7 @@
     </section>
 
     <section id="results" hidden>
-      <h2 id="resultsTitle" tabindex="-1"><span class="num">4</span>Results <span id="runTag" class="tag"></span></h2>
+      <h2 id="resultsTitle" tabindex="-1"><span class="num">4</span>Results</h2>
       <p id="runInfo" class="note" style="margin-top:0"></p>
       <div id="warnings"></div>
 
@@ -303,14 +298,6 @@
       <div id="files" class="files"></div>
     </section>
 
-    <section id="session" hidden>
-      <h2><span class="num">5</span>Runs in this session</h2>
-      <p class="note" style="margin-top:0">Every run is kept while this page is open (reloading it clears the list). Tick test runs on the
-        same data, horizon and series to compare them; “Show” brings a run back into the results above.</p>
-      <div class="scroll"><table id="sessionTable" class="t"></table></div>
-      <h3>Comparison</h3>
-      <div id="compare"></div>
-    </section>
   </div>
 
   <div id="panel-learn" role="tabpanel" aria-labelledby="tab-learn" class="learn" hidden>
