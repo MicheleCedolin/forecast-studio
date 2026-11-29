@@ -276,6 +276,24 @@ def _lgb_param_str(p: dict) -> str:
     return " ".join(f"{k}={str(v).lower() if isinstance(v, bool) else v}" for k, v in p.items())
 
 
+_LGB_KEEP: dict = {}
+
+
+def _prepare_lightgbm(path: Path) -> None:
+    """Load LightGBM's C library through ctypes and register a log callback, as the lightgbm Python package does on
+    import, before tsfcore loads the same library. Without a registered callback LightGBM writes its log itself, and
+    on Windows a fresh load by tsfcore then crashed with an access violation (CI diagnosis, 29 Nov 2026: crash without
+    `import lightgbm`, no crash with it). The library stays loaded, so tsfcore's LoadLibrary gets the same module."""
+    key = str(path)
+    if key in _LGB_KEEP:
+        return
+    lib = ctypes.CDLL(key)
+    cb = ctypes.CFUNCTYPE(None, ctypes.c_char_p)(lambda msg: None)      # LightGBM's log is not shown
+    lib.LGBM_RegisterLogCallback.argtypes = [ctypes.c_void_p]
+    lib.LGBM_RegisterLogCallback(ctypes.cast(cb, ctypes.c_void_p))
+    _LGB_KEEP[key] = (lib, cb)                                           # keep both alive for the process
+
+
 def lightgbm(train: list[np.ndarray], lag: int, h: int, max_obs: int | None = None, params: dict | None = None,
              workers: int = 1) -> np.ndarray:
     """Global LightGBM trained and predicted through LightGBM's C library from C++ (py_global.lightgbm_forecast's
@@ -287,6 +305,7 @@ def lightgbm(train: list[np.ndarray], lag: int, h: int, max_obs: int | None = No
     path = lightgbm_lib_path()
     if path is None:
         raise EngineError("LightGBM's C library (lib_lightgbm) not found; install the lightgbm package or set TSFSTUDIO_LIGHTGBM_LIB")
+    _prepare_lightgbm(path)
     try:
         p = lightgbm_params(params, workers)
     except ValueError as exc:
@@ -319,6 +338,7 @@ def lightgbm_feat(train: list[np.ndarray], lag: int, h: int, m: int, max_obs: in
     path = lightgbm_lib_path()
     if path is None:
         raise EngineError("LightGBM's C library (lib_lightgbm) not found; install the lightgbm package or set TSFSTUDIO_LIGHTGBM_LIB")
+    _prepare_lightgbm(path)
     try:
         p = lightgbm_params(params, workers)
     except ValueError as exc:
