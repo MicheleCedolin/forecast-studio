@@ -419,3 +419,72 @@ table.t.studytab td:last-child { text-align: left; white-space: normal; font-siz
 #kosu .tablewrap + .row-actions, #kosu .pre + .row-actions { margin-top: 16px; }
 table.t.loadings td.name { text-align: left; }
 .engseg button.eng.miss { color: var(--pen); border-color: var(--pen); }
+/* UI review L4: pinned margin note. The bar names what is pinned; a hover/focus elsewhere shows a short preview below it. */
+.margin .pinbar { font-family: var(--sans); font-size: var(--fs-sm); color: var(--ink-2); margin: 0 0 8px; padding: 3px 8px; border-left: 3px solid var(--hl); background: var(--sel-bg); }
+.margin .pinbar b { color: var(--ink); overflow-wrap: anywhere; }
+.margin .pinbar .unpin { font-size: var(--fs-sm); }
+.margin .notepreview { margin-top: 14px; padding: 8px 10px; border: 1px dashed var(--rule); border-radius: var(--radius); background: var(--white); }
+.margin .notepreview p { margin: 0 0 4px; }
+.margin .notepreview .pv-head { font-family: var(--sans); font-size: var(--fs-xs); color: var(--pencil); }
+.margin .notepreview .pv-title { font-weight: 700; }
+.margin .notepreview .pv-lead { font-style: italic; color: var(--ink-2); font-size: 15px; }
+#margin:focus:not(:focus-visible) { outline: none; }
+.margin.collapsed .notepreview { display: none; }
+@media (max-width: 1180px) { .margin .pinbar { margin-right: 118px; } }   /* clear of the Collapse/Open note button */
+.margin.collapsed .pinbar { margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* UI review L7: a not-installed engine that is the row's current choice: red on pale red, not red on yellow (1.4:1 in dark). */
+.engseg button.eng.miss[aria-pressed=true] { background: var(--pen-soft); color: var(--pen); border-color: var(--pen); }
+
+/* UI review L10: the features Summary fits its column. Fixed numeric columns, long catch22 names break at "_" (full name
+   in the title); in a narrow column (a phone) each feature becomes a small card with labelled numbers. */
+.featsum-wrap { container-type: inline-size; }
+table.t.featsum { table-layout: fixed; font-size: 14px; }
+table.t.featsum col.c-n { width: auto; }
+table.t.featsum col.c-num { width: 5.6em; }
+table.t.featsum col.c-cnt { width: 4.9em; }
+table.t.featsum th { font-size: 13.5px; padding: 6px 6px; }
+table.t.featsum th:first-child { padding-left: 10px; }
+table.t.featsum td { padding: 5px 6px; }
+table.t.featsum td.name { font-family: var(--sans); font-size: 14px; overflow-wrap: anywhere; padding-left: 10px; }
+table.t.featsum td.lv { text-align: left; color: var(--ink-2); white-space: normal; }
+@container (max-width: 560px) {
+  table.t.featsum, table.t.featsum tbody { display: block; }
+  table.t.featsum colgroup, table.t.featsum thead { display: none; }
+  table.t.featsum tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 8px; padding: 7px 4px; border-bottom: 1px solid var(--rule-soft); }
+  table.t.featsum tr.grp { display: block; border-bottom: 2px solid var(--ink); }
+  table.t.featsum tr.grp th { display: block; padding: 10px 4px 4px; }
+  table.t.featsum td { border: 0; padding: 0; text-align: left; font-size: 13.5px; min-width: 0; }
+  table.t.featsum td.name { grid-column: 1 / -1; font-weight: 700; padding: 0 0 2px; }
+  table.t.featsum td.lv { grid-column: 2 / -1; }
+  table.t.featsum td[data-l]::before { content: attr(data-l); display: block; font-size: 11.5px; color: var(--pencil); }
+}
+
+/* UI review M7: tablets and narrow windows (761-1180 px). One column for the sheet: the rail becomes a sticky one-line step
+   bar with the view links on its right, the margin note is the collapsible panel at the bottom aligned with the text,
+   Quit moves to the foot of the page. */
+@media (min-width: 761px) and (max-width: 1180px) {
+  html { scroll-padding-top: 64px; }
+  .app { grid-template-columns: minmax(0, 1fr); padding: 0 28px 34vh; }
+  .masthead { padding: 18px 0 12px; }
+  .brand h1 { font-size: 28px; }
+  .brand p { font-size: 15.5px; }
+  .status { font-size: 13.5px; gap: 4px 14px; }
+  .rail { position: sticky; top: 0; z-index: 15; max-height: none; overflow: visible; background: var(--paper); flex-direction: row; flex-wrap: wrap;
+    align-items: center; gap: 4px 18px; margin: 0 -28px; padding: 6px 28px; border-bottom: 1px solid var(--rule); font-size: 15px; }
+  .steps { flex-direction: row; flex-wrap: wrap; gap: 0 2px; }
+  .steps a { border-left: 0; border-bottom: 2px solid transparent; padding: 4px 8px; gap: 5px; }
+  .steps a.here { border-left: 0; border-bottom-color: var(--ink); }
+  .steps a .n { width: auto; font-size: 17px; }
+  .picked { display: none; }
+  .views { flex-direction: row; gap: 16px; padding-left: 0; margin-left: auto; align-items: baseline; }
+  .rail .quit { display: none; }
+  .sec { padding: 32px 0 36px; }
+  .margin { padding: 12px 28px 14px; }
+  .margin > #margin-body { max-width: 900px; }
+  .facts { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px 18px; }
+  .facts dd { font-size: 18px; }
+  .diag { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  .foot-quit { display: block; }
+  body.note-collapsed .app { padding-bottom: 72px; }
+}

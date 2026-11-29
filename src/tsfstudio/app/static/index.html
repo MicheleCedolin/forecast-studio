@@ -51,9 +51,11 @@
 
   <!-- Not a live region: it changes on every hover/focus, and a screen reader would re-read a whole paragraph each time
        (UI review H3). It stays reachable as a labelled landmark. -->
-  <aside class="margin" id="margin" aria-label="Margin note">
+  <aside class="margin" id="margin" aria-label="Margin note" tabindex="-1">
     <button type="button" class="margin-toggle" id="margin-toggle" aria-controls="margin-body">Collapse note</button>
     <div id="margin-body"></div>
+    <!-- UI review L4: pinning and unpinning a note is announced once here (the note itself stays silent). -->
+    <p class="sr-only" id="note-live" role="status" aria-live="polite"></p>
   </aside>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
