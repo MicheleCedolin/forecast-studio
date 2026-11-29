@@ -8,8 +8,14 @@ venv/
 .pytest_cache/
 build/
 dist/
+.coverage
+coverage.xml
+htmlcov/
+.ruff_cache/
+# training logs CatBoost writes into the working directory
+catboost_info/
 
-# Data and outputs (large / user-specific; see README "Veri paketi")
+# Data and outputs (large / user-specific; see README "Data")
 data/tsf/*
 !data/tsf/.gitkeep
 # M5 price/calendar files for the official WRMSSE weights (not redistributed)

@@ -40,7 +40,7 @@ def test_groups_text_and_refs_are_complete():
         for k in ("name", "summary", "how", "use", "caution", "cost"):
             assert isinstance(info[k], str) and info[k].strip(), f"{mid}.{k} is empty"
         for r in info["refs"]:
-            assert r in MI.REFS, f"{mid}: bilinmeyen kaynak {r}"
+            assert r in MI.REFS, f"{mid}: unknown reference {r}"
         for eng, note in info["engines"].items():
             assert isinstance(note, str) and note.strip(), f"{mid}.engines.{eng} is empty"
     for k, r in MI.REFS.items():
@@ -59,7 +59,7 @@ def test_param_schema_is_valid():
     for mid, info in MI.MODELS.items():
         for eng in ("python", "r", "cpp"):
             keys = MI.model_param_keys(mid, eng)
-            assert len(keys) == len(set(keys)), f"{mid}/{eng}: yinelenen parametre"
+            assert len(keys) == len(set(keys)), f"{mid}/{eng}: duplicate parameter"
         for p in info["params"]:
             assert p["kind"] in ("int", "float", "bool", "choice"), (mid, p["key"])
             assert set(p["engines"]) <= {"python", "r", "cpp"} and p["engines"]
@@ -138,3 +138,21 @@ def test_web_learn_json_is_built_from_the_registry():
     on_disk = json.loads(path.read_text(encoding="utf-8"))
     assert on_disk == json.loads(json.dumps(build_learn(CppEngine.LOCAL_METHODS), ensure_ascii=False))
     assert "zero_model" not in {m["id"] for m in on_disk["models"]}
+
+
+def test_readme_method_counts_match_the_registry():
+    """The method counts in README.md (engine table and the 'Together these are …' line) are the registry's. The counts
+    went stale more than once by hand; edit README.md when this fails."""
+    import re
+    from collections import Counter
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    per_engine = Counter(e for info in MI.MODELS.values() for e in info["engines"])
+    tasks = Counter(info["task"] for info in MI.MODELS.values())
+    for eng in ("cpp", "python", "r"):
+        m = re.search(rf"^\| `{eng}` \|.*\| (\d+) \|$", text, re.M)
+        assert m, f"README engine table has no row for {eng}"
+        assert int(m.group(1)) == per_engine[eng], f"README says {m.group(1)} {eng} methods, the registry has {per_engine[eng]}"
+    m = re.search(r"Together these are (\d+) methods \((\d+) local, (\d+) global\)", text)
+    assert m, "README has no 'Together these are N methods (L local, G global)' line"
+    assert tuple(map(int, m.groups())) == (len(MI.MODELS), tasks["local"], tasks["global"])

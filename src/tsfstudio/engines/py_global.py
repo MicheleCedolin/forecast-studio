@@ -1,15 +1,15 @@
-"""Global modeller (Python): havuzlanmış regresyon ve CatBoost — R `global_models.R` ile aynı veri hattı.
+"""Global models (Python): pooled regression and CatBoost, with the same data pipeline as R `global_models.R`.
 
-Veri hattı (R ile birebir):
-  1. Her seri (varsa son `max_obs` gözlemle sınırlı) kendi ortalamasına bölünür (ortalama 0 ise 1).
-  2. `embed(x, lag + 1)`: satır = [x_t, x_{t-1}, ..., x_{t-lag}]; ilk sütun y, kalanlar Lag1..Lag_lag.
-  3. Tüm serilerin satırları alt alta birleştirilir (kesişimsiz doğrusal model `y ~ Lag1 + ... + 0`).
-  4. Özyinelemeli tahmin: Lag'ler [yeni_tahmin, Lag1..Lag_{lag-1}] olarak kayar; sonunda seri ortalamasıyla çarpılır.
+Pipeline (one to one with R):
+  1. Each series (limited to its last `max_obs` observations, if given) is divided by its mean (1 if the mean is 0).
+  2. `embed(x, lag + 1)`: row = [x_t, x_{t-1}, ..., x_{t-lag}]; the first column is y, the rest Lag1..Lag_lag.
+  3. The rows of all series are stacked (linear model without intercept `y ~ Lag1 + ... + 0`).
+  4. Recursive forecast: the lags shift as [new_forecast, Lag1..Lag_{lag-1}]; finally multiplied by the series mean.
 
-Havuzlanmış regresyon R'da `glm` (gauss, kimlik bağı) = sıradan en küçük kareler. Burada tasarım matrisi BELLEĞE
-ALINMAZ: satır blokları akış hâlinde QR ile birleştirilir (R-faktörlerinin üst üste QR'ı), böylece M5 L12 gibi
-55 milyon satırlık problemler de birkaç yüz MB ile çözülür ve sonuç tam matrisli en küçük kareyle aynıdır.
-R, doğrusal bağımlı sütunları `NA` katsayı yapıp tahminden düşürür; aynı kural burada uygulanır (`aliased`).
+Pooled regression is R's `glm` (gaussian, identity link) = ordinary least squares. The design matrix is NOT held in
+memory: row blocks are combined by a streaming QR (QR of the stacked R factors), so problems of 55 million rows such
+as M5 with lag 12 fit in a few hundred MB, with the same result as least squares on the full matrix.
+R gives linearly dependent columns an `NA` coefficient and drops them from the forecast; the same rule applies here (`aliased`).
 """
 from __future__ import annotations
 
@@ -26,12 +26,12 @@ _ALIAS_TOL = 1e-11          # R glm.fit / dqrls tol = min(1e-7, eps/1000) ~ 1e-1
 class GlobalFitInfo:
     n_rows: int = 0
     rank: int = 0
-    aliased: list[int] = field(default_factory=list)      # 1 tabanlı Lag numaraları
+    aliased: list[int] = field(default_factory=list)      # 1-based Lag numbers
     notes: list[str] = field(default_factory=list)
 
 
 def normalise(series: Sequence[np.ndarray], lag: int, max_obs: int | None = None) -> tuple[list[np.ndarray], np.ndarray]:
-    """Ortalama normalizasyonu (+ isteğe bağlı son `max_obs` pencere). Çok kısa seri için açık hata."""
+    """Mean normalisation (+ optional window of the last `max_obs`). A clear error for a series that is too short."""
     out: list[np.ndarray] = []
     means = np.empty(len(series))
     for i, s in enumerate(series):
@@ -49,17 +49,17 @@ def normalise(series: Sequence[np.ndarray], lag: int, max_obs: int | None = None
 
 
 def embed(x: np.ndarray, lag: int) -> np.ndarray:
-    """R `embed(x, lag + 1)`: (len - lag) x (lag + 1); sütun 0 = y, sütun j = Lag j."""
+    """R `embed(x, lag + 1)`: (len - lag) x (lag + 1); column 0 = y, column j = Lag j."""
     return sliding_window_view(x, lag + 1)[:, ::-1]
 
 
 def final_lags(norm_series: Sequence[np.ndarray], lag: int) -> np.ndarray:
-    """Her seri için `rev(tail(x, lag))` (n x lag); Lag1 = son gözlem."""
+    """`rev(tail(x, lag))` for every series (n x lag); Lag1 = the last observation."""
     return np.vstack([x[-lag:][::-1] for x in norm_series])
 
 
 def _blocks(norm_series: Sequence[np.ndarray], lag: int, chunk_rows: int) -> Iterator[np.ndarray]:
-    """[Lag1..Lag_lag | y] bloklarını (en çok ~chunk_rows satır) üretir; sıra R'daki rbind sırasıyla aynı."""
+    """Yields [Lag1..Lag_lag | y] blocks (at most ~chunk_rows rows) in the order of R's rbind."""
     parts: list[np.ndarray] = []
     rows = 0
     for x in norm_series:
@@ -83,8 +83,8 @@ def _qr_accumulate(blocks: Iterator[np.ndarray], ncols: int) -> tuple[np.ndarray
 
 
 def _solve_with_aliasing(R: np.ndarray, p: int) -> tuple[np.ndarray, list[int]]:
-    """R: artırılmış matrisin R-faktörü ([X | y]). Soldan sağa, önceki sütunlara göre yaklaşık bağımlı sütunlar
-    (kalan norm < tol * özgün norm) düşürülür (dqrdc2 mantığı); kalanlar için küçük en küçük kareler çözülür."""
+    """R: the R factor of the augmented matrix ([X | y]). From left to right, columns nearly dependent on the previous
+    ones (remaining norm < tol * original norm) are dropped (dqrdc2's logic); a small least squares is solved for the rest."""
     cols = R[:, :p]
     yv = R[:, p]
     keep: list[int] = []
@@ -94,7 +94,7 @@ def _solve_with_aliasing(R: np.ndarray, p: int) -> tuple[np.ndarray, list[int]]:
         c = cols[:, j]
         nrm = float(np.linalg.norm(c))
         r = c - Q @ (Q.T @ c) if Q.shape[1] else c.copy()
-        r = r - Q @ (Q.T @ r) if Q.shape[1] else r              # yeniden dikgenleştirme (kararlılık)
+        r = r - Q @ (Q.T @ r) if Q.shape[1] else r              # re-orthogonalisation (stability)
         rn = float(np.linalg.norm(r))
         if nrm == 0.0 or rn < _ALIAS_TOL * nrm:
             aliased.append(j + 1)
@@ -121,7 +121,7 @@ def fit_pooled_regression(norm_series: Sequence[np.ndarray], lag: int, chunk_row
 
 
 def forecast_recursive(predict, lags0: np.ndarray, horizon: int, means: np.ndarray) -> np.ndarray:
-    """`predict(lags[n x lag]) -> (n,)`. R `forec_recursive` ile aynı kayma kuralı; sonda ortalamayla ölçeklenir."""
+    """`predict(lags[n x lag]) -> (n,)`. The shift rule of R `forec_recursive`; scaled by the mean at the end."""
     lags = lags0.copy()
     preds = np.empty((lags.shape[0], horizon))
     for k in range(horizon):
@@ -152,7 +152,7 @@ def catboost_available() -> bool:
 
 def catboost_forecast(series: Sequence[np.ndarray], lag: int, horizon: int, max_obs: int | None = None,
                       params: dict | None = None, workers: int = 1) -> tuple[np.ndarray, GlobalFitInfo]:
-    """R `catboost.train` varsayılanlarıyla aynı: yalnızca `params` verilenler değiştirilir (random_seed varsayılanı 0)."""
+    """R `catboost.train`'s defaults: only what `params` gives is changed (random_seed defaults to 0)."""
     from catboost import CatBoostRegressor, Pool
 
     norm, means = normalise(series, lag, max_obs)
@@ -160,7 +160,7 @@ def catboost_forecast(series: Sequence[np.ndarray], lag: int, horizon: int, max_
     X = np.empty((n_rows, lag), dtype=np.float32)
     y = np.empty(n_rows, dtype=np.float32)
     pos = 0
-    for x in norm:                                    # R'daki rbind sırası: seri seri, embed satır sırası
+    for x in norm:                                    # R's rbind order: series by series, embed row order
         e = embed(x, lag)
         k = e.shape[0]
         X[pos: pos + k] = e[:, 1:]

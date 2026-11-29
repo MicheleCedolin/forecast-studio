@@ -1,4 +1,4 @@
-# Kullanım (PowerShell):
+# Usage (PowerShell):
 #   docker compose build
 #   docker compose run --rm studio doctor
 #   docker compose run --rm studio run --dataset nn5_weekly --engine r --method ets --out /app/runs
@@ -14,15 +14,15 @@ services:
         PY_EXTRAS: "dev"
     image: forecast-studio:0.1.0
     ports:
-      - "127.0.0.1:8501:8501"          # yalnızca yerel makineden erişilir
+      - "127.0.0.1:8501:8501"          # reachable from this machine only
     volumes:
-      - ./runs:/app/runs               # çıktılar (tahmin, metrik Excel, manifest) burada kalır
-      - ./uploads:/app/uploads         # kullanıcı Excel/TSF yüklemeleri
-      # Veriyi imaja gömmeden bağlamak (imaj küçülür): bu satırı açın ve Dockerfile'daki `COPY data/tsf` satırını silin.
+      - ./runs:/app/runs               # outputs (forecasts, metric Excel, manifest) stay here
+      - ./uploads:/app/uploads         # the user's Excel/TSF uploads
+      # To mount the data instead of baking it into the image (smaller image): uncomment this line and delete `COPY data/tsf` in the Dockerfile.
       # - ./data/tsf:/app/data/tsf:ro
     environment:
       TSFSTUDIO_DATA_DIR: /app/data/tsf
       TSFSTUDIO_RUNS_DIR: /app/runs
       OPENBLAS_NUM_THREADS: "1"
     shm_size: "1gb"
-    # İzinler: Docker Desktop (Windows) ile bind mount yazma sorunu çıkarmaz; bu yüzden kök kullanıcı kullanılır.
+    # Permissions: with Docker Desktop (Windows) bind mounts have no write problems, hence the root user.
