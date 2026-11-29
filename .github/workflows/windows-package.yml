@@ -32,17 +32,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r packaging/requirements-build.txt
 
-      - name: Download CatBoost 1.2.10 (CLI and model library for the C++ engine's catboost) and verify SHA-256
-        run: |
-          New-Item -ItemType Directory -Force third_party/catboost | Out-Null
-          $base = "https://github.com/catboost/catboost/releases/download/v1.2.10"
-          $files = @{ "catboost.exe" = @("catboost-1.2.10.exe", "8aef27b977fd0b887c2ad2ddcdd3b6c722f8c650af16b2613804a906e292e558");
-                      "catboostmodel.dll" = @("catboostmodel.dll", "668d8867940a0832accaad6004e249f11ecc48eb63eb1d65551cfdd37c1939ad") }
-          foreach ($k in $files.Keys) {
-            Invoke-WebRequest "$base/$($files[$k][0])" -OutFile "third_party/catboost/$k" -UseBasicParsing
-            $h = (Get-FileHash "third_party/catboost/$k" -Algorithm SHA256).Hash.ToLower()
-            if ($h -ne $files[$k][1]) { throw "SHA-256 mismatch for $k" }
-          }
+      # No CatBoost in the package (owner's decision, 29 Nov 2026): its command-line program is 317 MB, two thirds of
+      # the package, mostly GPU code the app never uses. The C++ engine then simply does not offer catboost.
 
       # MinGW-w64 GCC, as on the development machine (WinLibs): the R agreements in cpp/README.md were measured with it
       # (x87 64-bit precision guard), and MSVC cannot compile catch22's C99 complex arithmetic (double _Complex).
@@ -78,7 +69,7 @@ jobs:
           $found = @()
           foreach ($d in Get-ChildItem $root -Recurse -Directory) {
             $n = $d.Name.ToLower()
-            # tsfstudio\native\catboost and tsfstudio\native\lightgbm hold the C++ engine's own files (allowed)
+            # tsfstudio\native\lightgbm holds the C++ engine's own LightGBM library (allowed)
             if ($d.Parent.Name -eq "native") { continue }
             foreach ($f in $forbidden) { if ($n -eq $f -or $n -like "$f-*.dist-info") { $found += $d.FullName } }
           }
@@ -94,7 +85,6 @@ jobs:
             Sort-Object Size -Descending | Select-Object -First 15 |
             ForEach-Object { "{0,10:N1} MB  _internal\{1}" -f ($_.Size / 1MB), $_.Name }
           if (-not (Test-Path (Join-Path $internal "tsfstudio/native/lightgbm/lib_lightgbm.dll"))) { throw "lib_lightgbm.dll is missing from tsfstudio/native/lightgbm" }
-          if (-not (Test-Path (Join-Path $internal "tsfstudio/native/catboost/catboost.exe"))) { throw "the CatBoost CLI is missing from tsfstudio/native/catboost" }
           if ($found.Count -gt 0) { $found | ForEach-Object { "FORBIDDEN: $_" }; throw "Python-engine libraries found in the bundle" }
 
       - name: Smoke test the executable (C++ engine)

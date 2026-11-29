@@ -17,7 +17,7 @@ The default address is `http://127.0.0.1:8765/` (if it is busy, the next 10 port
 runs `runs/` (`$TSFSTUDIO_RUNS_DIR`), uploads `uploads/` (`$TSFSTUDIO_UPLOADS_DIR`).
 
 **Windows package: C++ engine only.** The standalone Windows package (`packaging/README.md`) contains the C++ engine only
-(with CatBoost and LightGBM) and the nine small datasets of `web/data` in `data\tsf`. There the Model step shows only the
+(with LightGBM; CatBoost is left out, its program alone is 317 MB) and the nine small datasets of `web/data` in `data\tsf`. There the Model step shows only the
 engines that are available (the C++ engine, and R if this computer has it) and chooses C++ by default; the models that
 only the Python engine offers stay in the "need extra packages" fold. For the Python and R engines, install from source
 (`README.md`). A source installation behaves like the package with `TSFSTUDIO_CPP_ONLY=1`. Without the Python engine's
