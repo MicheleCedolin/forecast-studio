@@ -1,10 +1,10 @@
-"""The C++-engine-only installation (owner's decision, 29 Nov 2026: the Windows package ships the C++ engine only).
+"""The desktop edition has the C++ engine only (the Python and R engines are kept in the `python-edition` branch).
 
-Without the Python engine's libraries (statsforecast, catboost, lightgbm, scikit-learn, numba) the app must start and work:
-`engines` lists the engines without crashing, /api/models answers, and a C++ run goes through. The libraries are hidden in a
-subprocess by a meta-path finder that raises ModuleNotFoundError for them (also from importlib.util.find_spec, which is
-stricter than a plain missing package). Also: the frozen-build switch (TSFSTUDIO_CPP_ONLY=1 stands in for sys.frozen), the
-catalogue's download links, the 28 datasets the package ships (fetched at build time) and the model list of the package.
+Without any Python forecasting library (statsforecast, catboost, lightgbm, scikit-learn, numba) the app must start and
+work: `engines` lists the engine without crashing, /api/models answers, and a C++ run goes through. The libraries are
+hidden in a subprocess by a meta-path finder that raises ModuleNotFoundError for them (also from importlib.util.find_spec,
+which is stricter than a plain missing package). Also: the catalogue's download links, the 28 datasets the Windows package
+ships (fetched at build time) and the model list.
 """
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ BLOCKER = textwrap.dedent(f"""
 
 
 def _run(code: str, tmp_path: Path, **env) -> subprocess.CompletedProcess:
-    e = {k: v for k, v in os.environ.items() if k not in ("TSFSTUDIO_CPP_ONLY", "TSFSTUDIO_LIGHTGBM_LIB")}
+    e = {k: v for k, v in os.environ.items() if k != "TSFSTUDIO_LIGHTGBM_LIB"}
     e.update(PYTHONPATH=str(ROOT / "src"), **env)
     return subprocess.run([sys.executable, "-c", BLOCKER + textwrap.dedent(code)], cwd=tmp_path, env=e,
                           capture_output=True, text=True, timeout=600)
@@ -62,31 +62,32 @@ def test_blocker_really_hides_the_libraries(tmp_path):
     assert "hidden" in r.stdout
 
 
-def test_engines_command_without_python_engine_libraries(tmp_path):
+def test_engines_command_without_python_forecasting_libraries(tmp_path):
     r = _run("""
         from tsfstudio.cli import main
         raise SystemExit(main(["engines"]))
     """, tmp_path)
     assert r.returncode == 0, r.stderr
     lines = {ln.split()[0]: ln for ln in r.stdout.splitlines() if ln.strip()}
-    assert "statsforecast MISSING" in lines["python"]
-    assert "cpp" in lines and "python-baseline" in lines
+    assert set(lines) == {"cpp", "lightgbm", "catboost"}
+    assert "MISSING" in lines["lightgbm"]                       # the lightgbm package is hidden and no library path is set
 
 
 def test_engine_status_never_raises(monkeypatch):
     from tsfstudio.engines import registry
 
-    class Broken(registry.PythonEngine):
+    class Broken(registry.CppEngine):
         def available(self):
-            raise ModuleNotFoundError("No module named 'statsforecast'")
+            raise OSError("tsfcore.dll: the specified module could not be found")
 
-    monkeypatch.setitem(registry.ENGINES, "python", Broken)
+    monkeypatch.setitem(registry.ENGINES, "cpp", Broken)
     st = registry.engine_status()
-    assert st["python"][0] is False and "statsforecast" in st["python"][1]
+    assert st["cpp"][0] is False and "tsfcore" in st["cpp"][1]
+    assert set(registry.ENGINES) == {"cpp"}
 
 
 @pytest.mark.skipif(CPP.load_lib() is None, reason="native library tsfcore not built")
-def test_app_models_and_cpp_run_without_python_engine_libraries(tmp_path):
+def test_app_models_and_cpp_run_without_python_forecasting_libraries(tmp_path):
     data = tmp_path / "data"
     data.mkdir()
     (data / "nn5_weekly_dataset.tsf").write_bytes((WEB_DATA / "nn5_weekly_dataset.tsf").read_bytes())
@@ -119,35 +120,31 @@ def test_app_models_and_cpp_run_without_python_engine_libraries(tmp_path):
     res = json.loads(r.stdout.split("RESULT", 1)[1])
     assert res["engines"]["cpp"] is True
     assert res["n_models"] > 10
-    assert res["ets"]["cpp"]["available"] and not res["ets"]["python"]["available"]
+    assert res["ets"]["cpp"]["available"] and set(res["ets"]) == {"cpp"}
     assert res["present"] == ["nn5_weekly"]
     for method, status, err in res["runs"]:
         assert status == "done", (method, status, err)
 
 
-def test_cpp_only_mode_hides_the_python_engine(tmp_path, monkeypatch):
+def test_system_reports_the_cpp_engine_only(tmp_path):
     from tsfstudio.app.service import AppService
-    monkeypatch.setenv("TSFSTUDIO_CPP_ONLY", "1")
+    (tmp_path / "nn5_weekly_dataset.tsf").write_bytes((WEB_DATA / "nn5_weekly_dataset.tsf").read_bytes())
     svc = AppService(data_dir=tmp_path, runs_dir=tmp_path / "runs", uploads_dir=tmp_path / "up")
     sys_ = svc.system()
-    assert sys_["cpp_only"] is True
-    assert sys_["engines"]["python"]["available"] is False
-    assert "C++ engine only" in sys_["engines"]["python"]["message"]
-    monkeypatch.setenv("TSFSTUDIO_CPP_ONLY", "0")
-    assert AppService(data_dir=tmp_path, runs_dir=tmp_path / "r2", uploads_dir=tmp_path / "u2").system()["cpp_only"] is False
+    assert sys_["cpp_only"] is True and set(sys_["engines"]) == {"cpp"}
+    from tsfstudio.app.service import AppError
+    with pytest.raises(AppError, match="Unknown engine"):
+        svc.parse_config({"dataset": "nn5_weekly", "engine": "python", "method": "ses"})
 
 
-def test_cli_default_engine_is_cpp_in_cpp_only_mode(monkeypatch):
+def test_cli_default_engine_is_cpp(monkeypatch):
     import tsfstudio.cli as cli
     seen = {}
     monkeypatch.setattr(cli, "_cmd_run", lambda a: seen.setdefault("engine", a.engine) and 0)
-    monkeypatch.setenv("TSFSTUDIO_CPP_ONLY", "1")
     cli.main(["run", "--file", "x.tsf", "--method", "theta"])
     assert seen["engine"] == "cpp"
-    seen.clear()
-    monkeypatch.delenv("TSFSTUDIO_CPP_ONLY")
-    cli.main(["run", "--file", "x.tsf", "--method", "theta"])
-    assert seen["engine"] == "python"
+    with pytest.raises(SystemExit):
+        cli.main(["run", "--file", "x.tsf", "--engine", "python", "--method", "theta"])
 
 
 # ---------------------------------------------------------------------------------------------------- catalogue sources
@@ -232,30 +229,25 @@ def test_open_data_folder_creates_it_and_reports_the_path(tmp_path, monkeypatch)
 
 
 # ---------------------------------------------------------------------------------------------------- model list (package)
-DEEP = ("nhits", "nbeats", "lstm", "rnn", "gru", "deepar", "deepar_gluonts", "feed_forward", "wavenet", "chronos")
-
-
-def test_cpp_only_lists_only_models_an_available_engine_offers(tmp_path, monkeypatch):
-    """Owner's decision (29 Nov 2026): in the package a model that no available engine offers is not listed at all (the ten
-    Python-only deep/foundation models, CatBoost without its CLI); a source installation lists every model."""
+def test_model_list_holds_the_models_the_cpp_engine_offers(tmp_path):
+    """A model the C++ engine does not offer on this computer is not listed (CatBoost without its programs, LightGBM
+    without lib_lightgbm); Learn lists the same models."""
     from tsfstudio.app import models_info as MI
     from tsfstudio.app.service import AppService
-    monkeypatch.setenv("TSFSTUDIO_CPP_ONLY", "1")
     svc = AppService(data_dir=tmp_path, runs_dir=tmp_path / "runs", uploads_dir=tmp_path / "up")
     models = svc.models()["models"]
     ids = {m["id"] for m in models}
+    assert ids <= set(MI.MODELS) and "zero_model" not in ids
+    if CPP.load_lib() is None:
+        return
     assert all(any(e["available"] for e in m["engines"].values()) for m in models)
-    assert not ids & set(DEEP) and "zero_model" not in ids
     if CPP.catboost_paths() is None:
         assert "catboost" not in ids
-    if CPP.load_lib() is not None:
-        assert {"ets", "theta", "croston_sba", "pooled_regression"} <= ids
+    assert {"ets", "theta", "croston_sba", "pooled_regression"} <= ids
+    assert len(ids) == len(MI.MODELS) - (CPP.catboost_paths() is None) - 3 * (CPP.lightgbm_lib_path() is None)
     learn = svc.learn()
     assert {m["id"] for m in learn["models"]} == ids and learn["cpp_only"] is True
-    assert all(m["engines"] for m in learn["models"])
-    monkeypatch.setenv("TSFSTUDIO_CPP_ONLY", "0")
-    full = AppService(data_dir=tmp_path, runs_dir=tmp_path / "r2", uploads_dir=tmp_path / "u2").models()["models"]
-    assert len(full) == len(MI.MODELS) and set(DEEP) <= {m["id"] for m in full}
+    assert all(m["engines"] == ["C++"] for m in learn["models"])
 
 
 # ---------------------------------------------------------------------------------------------------- bundled datasets

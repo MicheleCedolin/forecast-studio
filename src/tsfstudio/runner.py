@@ -46,7 +46,7 @@ class RunError(RuntimeError):
 
 @dataclass
 class RunConfig:
-    engine: str = "r"
+    engine: str = "cpp"
     task: str = "local"                      # "local" | "global"
     method: str = "ets"
     horizon: int | None = None               # None -> katalog/başlık
@@ -173,7 +173,7 @@ def prepare(dataset: TSFDataset, cfg: RunConfig, entry: DatasetEntry | None = No
         kept_names.append(nm)
     if not train:
         raise RunError("No series left to run (all were excluded).")
-    from .engines.py_sf import INTERMITTENT
+    from .engines.common import INTERMITTENT
     if integer and cfg.method in INTERMITTENT:
         warnings.append(
             "Rounding to integers is ON (catalogue or choice): intermittent-demand methods forecast a flat demand RATE (often < 0.5), which "
@@ -229,7 +229,7 @@ def prepare_future(dataset: TSFDataset, cfg: RunConfig, entry: DatasetEntry | No
         kept.append(nm)
     if not train:
         raise RunError("No series left to forecast (all were excluded).")
-    from .engines.py_sf import INTERMITTENT
+    from .engines.common import INTERMITTENT
     if integer and cfg.method in INTERMITTENT:
         warnings.append("Rounding to integers is ON: intermittent-demand methods forecast a flat demand RATE (often < 0.5), which becomes 0 "
                         "when rounded. To see the rate forecast, turn rounding off.")

@@ -1,35 +1,25 @@
-"""Consistency between the interface model schema (app/models_info.py) and what the engines actually provide."""
+"""Consistency between the interface model schema (app/models_info.py) and what the C++ engine actually provides."""
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
 from tsfstudio.app import models_info as MI
-from tsfstudio.engines.py_engine import PythonEngine, forecast_one
-from tsfstudio.engines.r_engine import REngine
+from tsfstudio.engines import cpp_engine as C
+from tsfstudio.engines.cpp_engine import CppEngine
 from tsfstudio.metrics import DEFAULT_METRICS
 
 
-def test_every_engine_method_has_a_ui_entry():
-    for cls, eng in ((PythonEngine, "python"), (REngine, "r")):
-        for m in cls.LOCAL_METHODS + cls.GLOBAL_METHODS:
-            assert m in MI.MODELS, f"'{m}' of the {eng} engine is missing from the interface registry"
-            assert eng in MI.MODELS[m]["engines"], f"the {eng} note is missing for '{m}'"
-
-
-def test_every_ui_model_is_known_to_its_engines():
-    py = set(PythonEngine.LOCAL_METHODS + PythonEngine.GLOBAL_METHODS)
-    r = set(REngine.LOCAL_METHODS + REngine.GLOBAL_METHODS)
+def test_registry_lists_exactly_the_cpp_engine_methods():
+    meths = set(CppEngine.LOCAL_METHODS + CppEngine.GLOBAL_METHODS)
+    assert set(MI.MODELS) == meths and len(meths) == 49
     for mid, info in MI.MODELS.items():
-        if "python" in info["engines"]:
-            assert mid in py, f"{mid}: the interface says it exists in Python, the engine does not know it"
-        if "r" in info["engines"]:
-            assert mid in r, f"{mid}: the interface says it exists in R, the engine does not know it"
+        assert set(info["engines"]) == {"cpp"}, f"{mid}: only the C++ engine's note belongs here"
 
 
 def test_task_matches_engine_family():
     for mid, info in MI.MODELS.items():
-        fam = "global" if mid in PythonEngine.GLOBAL_METHODS or mid in REngine.GLOBAL_METHODS else "local"
+        fam = "global" if mid in CppEngine.GLOBAL_METHODS else "local"
         assert info["task"] == fam, mid
 
 
@@ -57,14 +47,13 @@ def test_metrics_info_covers_defaults():
 
 def test_param_schema_is_valid():
     for mid, info in MI.MODELS.items():
-        for eng in ("python", "r", "cpp"):
-            keys = MI.model_param_keys(mid, eng)
-            assert len(keys) == len(set(keys)), f"{mid}/{eng}: yinelenen parametre"
+        keys = MI.model_param_keys(mid, "cpp")
+        assert len(keys) == len(set(keys)) == len(info["params"]), f"{mid}: duplicate parameter or one C++ does not take"
         for p in info["params"]:
             assert p["kind"] in ("int", "float", "bool", "choice"), (mid, p["key"])
-            assert set(p["engines"]) <= {"python", "r", "cpp"} and p["engines"]
-            if "cpp" in p["engines"]:                       # C++ shows a setting only where it accepts every value
-                assert MI.CPP_PARAMS.get(mid, set()) is None or p["key"] in MI.CPP_PARAMS[mid], (mid, p["key"])
+            assert p["engines"] == ["cpp"]
+            # C++ shows a setting only where it accepts every value
+            assert MI.CPP_PARAMS.get(mid, set()) is None or p["key"] in MI.CPP_PARAMS[mid], (mid, p["key"])
             assert p["help"].strip() and p["label"].strip()
             if p["kind"] == "choice":
                 vals = [c["value"] for c in p["choices"]]
@@ -78,27 +67,29 @@ def test_param_schema_is_valid():
                 assert p["kind"] != "bool" and p["placeholder"], f"{mid}.{p['key']}: an empty default needs a placeholder"
 
 
-def test_ui_default_params_reach_native_python_models():
-    """The interface default parameters must really be passable to the built-in Python methods (no key-name mismatch)."""
+@pytest.mark.skipif(C.load_lib() is None, reason="native library tsfcore not built")
+def test_ui_default_params_reach_the_cpp_engine():
+    """The interface's default parameters are accepted by the C++ engine (no key-name mismatch) and give a forecast."""
     rng = np.random.default_rng(0)
-    y = 50 + np.cumsum(rng.normal(size=60))
-    for mid in ("naive", "snaive", "ses", "theta"):
-        info = MI.MODELS[mid]
-        params = {p["key"]: p["default"] for p in info["params"] if "python" in p["engines"] and p["default"] is not None}
-        f = np.asarray(forecast_one(mid, y, 6, (12.0,), params))
-        assert f.shape == (6,) and np.isfinite(f).all(), mid
+    t = np.arange(80)
+    y = 50 + 10 * np.sin(2 * np.pi * t / 7) + np.cumsum(rng.normal(size=80))
+    for mid, info in MI.MODELS.items():
+        if info["task"] != "local" or not info["params"]:
+            continue
+        params = {p["key"]: p["default"] for p in info["params"] if p["default"] is not None}
+        assert C.method_with_params(mid, params).split("?")[0] == mid
+        r = CppEngine().run(C.EngineJob(task="local", method=mid, train=[y], horizon=6, seasonality=(7.0,), params=params))
+        assert r.forecasts.shape == (1, 6) and np.isfinite(r.forecasts).all(), mid
 
 
 def test_build_catalog_marks_availability():
-    cat = MI.build_catalog({"python": {"local": ("naive",), "global": ()}, "r": None})
+    cat = MI.build_catalog({"cpp": {"local": ("naive",), "global": ()}})
     by = {m["id"]: m for m in cat}
-    assert by["naive"]["engines"]["python"]["available"] is True
-    assert by["naive"]["engines"]["r"]["available"] is False
-    assert by["ses"]["engines"]["python"]["available"] is False
-    assert by["tbats"]["engines"]["python"]["supported"] is True         # statsforecast AutoTBATS (offered again 2026-11-25)
-    assert by["tbats"]["engines"]["r"]["supported"] is True
-    assert by["nhits"]["engines"]["r"]["supported"] is False             # a deep model: Python only
-    assert by["stl_ets"]["engines"]["r"]["supported"] is True            # r/lib/extra_models.R
+    assert by["naive"]["engines"]["cpp"]["available"] is True
+    assert by["ses"]["engines"]["cpp"]["available"] is False and by["ses"]["engines"]["cpp"]["supported"] is True
+    assert set(by["naive"]["engines"]) == {"cpp"}
+    off = {m["id"]: m for m in MI.build_catalog({"cpp": None})}
+    assert not any(e["available"] for m in off.values() for e in m["engines"].values())
 
 
 @pytest.mark.parametrize("mid", [m for m in MI.MODELS if MI.MODELS[m]["group"] == "aralikli"])
@@ -119,12 +110,8 @@ def test_cpp_engine_is_offered_for_its_methods():
 
 def test_zero_model_is_not_offered():
     """Owner's decision (29 Nov 2026): the zero forecast benchmark is gone from the application (the C++ function stays)."""
-    from tsfstudio.engines import py_sf
-    from tsfstudio.engines.cpp_engine import CppEngine
-    from tsfstudio.sweep import BENCHMARKS
     assert "zero_model" not in MI.MODELS
-    assert "zero_model" not in PythonEngine.LOCAL_METHODS and "zero_model" not in CppEngine.LOCAL_METHODS
-    assert "zero_model" not in py_sf.SPECS and "zero_model" not in BENCHMARKS
+    assert "zero_model" not in CppEngine.LOCAL_METHODS
 
 
 def test_web_learn_json_is_built_from_the_registry():

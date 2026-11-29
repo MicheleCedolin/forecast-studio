@@ -64,7 +64,7 @@ def test_runner_writes_wrmsse_for_hierarchical_data(tmp_path):
     rows = [(f"S{i}", *[r[c] for c in W.HIERARCHY]) for i, r in attrs.iterrows()]
     write_tsf(tmp_path / "m.tsf", relation="m", attributes=[(c, "string") for c in cols], attr_rows=rows, values=vals,
               frequency="daily", horizon=4, missing=False, equal_length=True)
-    r = run(read_tsf(tmp_path / "m.tsf"), RunConfig(engine="python", method="naive", output_dir=tmp_path / "runs",
+    r = run(read_tsf(tmp_path / "m.tsf"), RunConfig(engine="cpp", method="naive", output_dir=tmp_path / "runs",
                                                     write_xlsx=False))
     assert r.manifest["wrmsse"]["complete"] and np.isfinite(r.manifest["wrmsse"]["value"])
     assert len(pd.read_csv(r.run_dir / "wrmsse.csv")) == 12

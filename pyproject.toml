@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tsfstudio"
 version = "0.1.1"
-description = "Forecast Studio: TSF veri kümeleri üzerinde tahmin modellerini seçip çalıştıran ve hata/analiz çıktısı üreten uygulama"
+description = "Forecast Studio (desktop edition): run forecasting models on TSF datasets with the C++ engine and get error measures and analysis outputs"
 requires-python = ">=3.10"
 dependencies = [
   "numpy>=1.26",
@@ -17,19 +17,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Python motorunun isteğe bağlı yöntemleri: statsforecast modelleri ve global CatBoost. scikit-learn: statsforecast'ın MFLES
-# modeli (auto_mfles) onu gerektirir ama kendi bağımlılıklarında bildirmez (kullanıcı makinesinde ImportError ile görüldü).
-pyengine = ["statsforecast>=2.0", "catboost>=1.2", "lightgbm>=4.0", "scikit-learn>=1.3"]
-# Derin modeller (Python motoru: nhits, nbeats, lstm, rnn, gru, deepar, deepar_gluonts, feed_forward, wavenet, chronos).
-# CPU PyTorch için: pip install torch --index-url https://download.pytorch.org/whl/cpu
-deep = ["torch>=2.2", "neuralforecast>=3.0", "gluonts[torch]>=0.16", "chronos-forecasting>=2.0"]
+# lightgbm: the C++ engine's global LightGBM methods load LightGBM's C library from the installed lightgbm package
+# (or from TSFSTUDIO_LIGHTGBM_LIB); without it those three methods are simply not offered.
+lightgbm = ["lightgbm>=4.0"]
 dev = ["pytest>=8.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-tsfstudio = ["data/*.yaml", "r/*.R", "r/lib/*.R", "app/static/*", "app/static/fonts/*", "app/static/shared/*"]
+tsfstudio = ["data/*.yaml", "app/static/*", "app/static/fonts/*", "app/static/shared/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

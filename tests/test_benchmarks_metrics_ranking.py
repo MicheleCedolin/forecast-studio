@@ -1,13 +1,15 @@
-"""2026-11-22 eklemeleri: M3/M4 kıyas yöntemleri (drift, naive2, comb_shd, dotm, scum), ek metrikler, sıralama modülü."""
+"""M3/M4 benchmark methods (drift, naive2, comb_shd, Holt, dotm, scum) in the C++ engine, the extra measures and the
+ranking module (ranking.py, used by the comparison add-on)."""
 import numpy as np
 import pandas as pd
 import pytest
 
 from tsfstudio import metrics as MT
 from tsfstudio import ranking as R
-from tsfstudio.engines import EngineJob, PythonEngine
-from tsfstudio.engines import py_models as M
-from tsfstudio.engines import py_sf as S
+from tsfstudio.engines import CppEngine, EngineJob
+from tsfstudio.engines import cpp_engine as C
+
+needs_cpp = pytest.mark.skipif(C.load_lib() is None, reason="native library tsfcore not built")
 
 
 def seasonal_series(L=96, m=12, seed=0):
@@ -16,92 +18,64 @@ def seasonal_series(L=96, m=12, seed=0):
     return 100 + 0.5 * t + 20 * np.sin(2 * np.pi * t / m) + rng.normal(0, 1, L)
 
 
-# ------------------------------------------------------------------ yerleşik kıyaslar
+def fc(method, y, h, m):
+    f, flags, msg = C.forecast_batch(method, [np.asarray(y, dtype=float)], h, (float(m),))
+    assert not flags[0], msg
+    return f[0]
+
+
+# ------------------------------------------------------------------ benchmarks (C++ engine)
+@needs_cpp
 def test_drift_hand_example():
-    np.testing.assert_allclose(M.drift(np.array([1.0, 3.0, 5.0]), 3), [7.0, 9.0, 11.0])
-    np.testing.assert_allclose(M.drift(np.array([4.0]), 2), [4.0, 4.0])
+    np.testing.assert_allclose(fc("drift", [1.0, 3.0, 5.0], 3, 1), [7.0, 9.0, 11.0])
+    np.testing.assert_allclose(fc("drift", [4.0], 2, 1), [4.0, 4.0])
 
 
-def test_drift_matches_statsforecast_rwd():
-    sm = pytest.importorskip("statsforecast.models")
-    y = seasonal_series()
-    ref = sm.RandomWalkWithDrift().forecast(y=y, h=10)["mean"]
-    np.testing.assert_allclose(M.drift(y, 10), ref, rtol=1e-10)
-
-
+@needs_cpp
 def test_m4_seasonality_test_and_naive2():
     y = seasonal_series()
-    assert M.m4_seasonality_test(y, 12)
-    f = M.naive2(y, 24, 12)
+    f = fc("naive2", y, 24, 12)
     assert f.shape == (24,) and np.isfinite(f).all()
-    np.testing.assert_allclose(f[:12], f[12:])                     # yeniden mevsimselleştirilmiş naif: dönemlik tekrar
-    assert np.ptp(f) > 10                                          # mevsim deseni geri konmuş
+    np.testing.assert_allclose(f[:12], f[12:])                     # reseasonalised naive: repeats every period
+    assert np.ptp(f) > 10                                          # the seasonal pattern is put back
     rng = np.random.default_rng(3)
-    w = 50 + np.cumsum(rng.normal(size=80))                        # mevsimsiz rastgele yürüyüş -> düz naif
-    assert not M.m4_seasonality_test(w, 12)
-    np.testing.assert_allclose(M.naive2(w, 5, 12), np.full(5, w[-1]))
-    assert not M.m4_seasonality_test(y[:30], 12)                   # n < 3m
+    w = 50 + np.cumsum(rng.normal(size=80))                        # non-seasonal random walk -> flat naive
+    np.testing.assert_allclose(fc("naive2", w, 5, 12), np.full(5, w[-1]))
+    y30 = y[:30]                                                   # n < 3m: no seasonality test, flat naive
+    np.testing.assert_allclose(fc("naive2", y30, 5, 12), np.full(5, y30[-1]))
 
 
+@needs_cpp
 def test_seasonality_test_long_period_is_non_seasonal_like_r_acf_default():
     t = np.arange(400)
-    y = 10 + np.sin(2 * np.pi * t / 52)                            # floor(10*log10(400)) = 26 < 52 -> R'da NA -> FALSE
-    assert not M.m4_seasonality_test(y, 52)
+    y = 10 + np.sin(2 * np.pi * t / 52)                            # floor(10*log10(400)) = 26 < 52 -> NA in R -> FALSE
+    np.testing.assert_allclose(fc("naive2", y, 5, 52), np.full(5, y[-1]))
 
 
+@needs_cpp
 def test_holt_recovers_a_line_and_damped_flattens():
     y = 5.0 + 2.0 * np.arange(40)
-    np.testing.assert_allclose(M.holt_forecast(y, 5), 5.0 + 2.0 * np.arange(40, 45), rtol=1e-4)
-    fd = M.holt_forecast(y, 50, damped=True)
-    assert np.all(np.diff(fd) > 0) and np.diff(fd)[-1] < np.diff(fd)[0]   # artıyor ama sönümleniyor
+    np.testing.assert_allclose(fc("holt", y, 5, 1), 5.0 + 2.0 * np.arange(40, 45), rtol=1e-4)
+    fd = fc("holt_damped", y, 50, 1)
+    assert np.all(np.diff(fd) > 0) and np.diff(fd)[-1] < np.diff(fd)[0]   # rising, but damped
 
 
+@needs_cpp
 def test_comb_shd_shape_and_level():
     y = seasonal_series()
-    f = M.comb_shd(y, 12, 12)
+    f = fc("comb_shd", y, 12, 12)
     assert f.shape == (12,) and np.isfinite(f).all()
     assert abs(f.mean() - y[-12:].mean()) < 25
 
 
-@pytest.mark.parametrize("method", ["drift", "naive2", "comb_shd"])
-def test_new_native_methods_through_engine(method):
-    train = [seasonal_series(seed=i) for i in range(4)]
-    res = PythonEngine().run(EngineJob(task="local", method=method, train=train, horizon=6, seasonality=(12.0,)))
-    assert res.forecasts.shape == (4, 6) and np.isfinite(res.forecasts).all() and not res.fallbacks
-
-
-# ------------------------------------------------------------------ statsforecast tabanlı
-def _need_sf():
-    if not S.sf_available():
-        pytest.skip("statsforecast is not installed")
-
-
-def test_dotm_and_scum_are_listed_and_run():
-    _need_sf()
-    eng = PythonEngine()
-    assert {"dotm", "scum"} <= set(eng.methods()["local"])
-    train = [seasonal_series(L=72, seed=i) for i in range(3)]
-    for m in ("dotm", "scum"):
-        res = eng.run(EngineJob(task="local", method=m, train=train, horizon=6, seasonality=(12.0,)))
-        assert res.forecasts.shape == (3, 6) and np.isfinite(res.forecasts).all() and not res.fallbacks, (m, res.notes)
-
-
-def test_scum_is_median_of_components():
-    _need_sf()
-    y, h, m = seasonal_series(L=72), 6, 12
-    comps = np.vstack([S.forecast_ets(y, h, m), S.forecast_spec("auto_ces", y, h, m, (12.0,), None),
-                       S.forecast_arima(y, h, m), S.forecast_spec("dotm", y, h, m, (12.0,), None)])
-    np.testing.assert_allclose(S.forecast_scum(y, h, m, (12.0,), {}), np.median(comps, axis=0), rtol=1e-8)
-
-
-def test_scum_survives_one_failing_component(monkeypatch):
-    _need_sf()
-    monkeypatch.setattr(S, "forecast_arima", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no arima")))
-    import warnings
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter("always")
-        f = S.forecast_scum(seasonal_series(L=72), 6, 12, (12.0,), {})
-    assert np.isfinite(f).all() and any("arima" in str(x.message) for x in w)
+@needs_cpp
+@pytest.mark.parametrize("method", ["drift", "naive2", "comb_shd", "dotm", "scum"])
+def test_benchmark_methods_through_engine(method):
+    eng = CppEngine()
+    assert method in eng.methods()["local"]
+    train = [seasonal_series(L=72, seed=i) for i in range(4)]
+    res = eng.run(EngineJob(task="local", method=method, train=train, horizon=6, seasonality=(12.0,)))
+    assert res.forecasts.shape == (4, 6) and np.isfinite(res.forecasts).all() and not res.fallbacks, (method, res.notes)
 
 
 # ------------------------------------------------------------------ ek metrikler (elle hesap)
