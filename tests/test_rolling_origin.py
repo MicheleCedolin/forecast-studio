@@ -24,7 +24,7 @@ def data(tmp_path):
 
 def test_origins_match_truncated_runs_and_average(data):
     d, vals = data
-    r3 = run(_write(d / "x.tsf", vals), RunConfig(engine="python", method="ses", origins=3, output_dir=d / "runs",
+    r3 = run(_write(d / "x.tsf", vals), RunConfig(engine="cpp", method="ses", origins=3, output_dir=d / "runs",
                                                   write_xlsx=False))
     sp = r3.manifest["split"]
     assert sp["origins"] == 3 and sp["origin_step"] == 6 and sp["origin_cuts"] == [12, 6, 0]
@@ -33,7 +33,7 @@ def test_origins_match_truncated_runs_and_average(data):
     assert eo.groupby("origin").size().to_dict() == {1: 6, 2: 6, 3: 6}
     for cut, origin in ((12, 1), (6, 2), (0, 3)):
         ds = _write(d / f"y{cut}.tsf", [v[: len(v) - cut] for v in vals[:6]])
-        r1 = run(ds, RunConfig(engine="python", method="ses", output_dir=d / "runs", write_xlsx=False))
+        r1 = run(ds, RunConfig(engine="cpp", method="ses", output_dir=d / "runs", write_xlsx=False))
         np.testing.assert_allclose(eo[eo.origin == origin]["MASE"].to_numpy(), r1.per_series["MASE"].to_numpy())
     mean = eo.groupby("series_name", sort=False)["MASE"].mean().to_numpy()
     np.testing.assert_allclose(r3.per_series["MASE"].to_numpy(), mean)
@@ -47,10 +47,10 @@ def test_origins_match_truncated_runs_and_average(data):
 def test_custom_step_and_single_origin_unchanged(data):
     d, vals = data
     ds = _write(d / "x.tsf", vals[:6])
-    r = run(ds, RunConfig(engine="python", method="naive", origins=4, origin_step=2, output_dir=d / "runs",
+    r = run(ds, RunConfig(engine="cpp", method="naive", origins=4, origin_step=2, output_dir=d / "runs",
                           write_xlsx=False))
     assert r.manifest["split"]["origin_cuts"] == [6, 4, 2, 0]
-    one = run(ds, RunConfig(engine="python", method="naive", output_dir=d / "runs", write_xlsx=False))
+    one = run(ds, RunConfig(engine="cpp", method="naive", output_dir=d / "runs", write_xlsx=False))
     assert one.manifest["split"]["origins"] == 1 and "errors_by_origin_csv" not in one.manifest["outputs"]
     with pytest.raises(RunError):
-        run(ds, RunConfig(engine="python", method="naive", origins=0, output_dir=d / "runs", write_xlsx=False))
+        run(ds, RunConfig(engine="cpp", method="naive", origins=0, output_dir=d / "runs", write_xlsx=False))

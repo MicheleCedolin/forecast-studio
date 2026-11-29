@@ -1,4 +1,4 @@
-"""Motor arayüzü: R motoru, Python motoru ve referans (baseline) motoru aynı sözleşmeyi paylaşır."""
+"""Engine interface: the contract of an engine (EngineJob in, EngineResult out). This edition has the C++ engine."""
 from __future__ import annotations
 
 import threading

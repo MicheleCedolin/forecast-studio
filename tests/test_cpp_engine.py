@@ -1,11 +1,17 @@
-"""C++ engine (tsfcore) against the Python engine and the R reference fixtures.
+"""C++ engine (tsfcore) against stored reference outputs: R's (tests/golden/<case>/r_*, forecasts_*) and the Python
+engine's (tests/golden/python_engine, recorded once by its make_reference.py; the Python and R engines are kept in the
+`python-edition` branch, where the R reference scripts of tools/r_reference are too).
 
-Skipped when the native library has not been built (cpp/build.ps1).
-  * naive, snaive, drift, naive2, ses, theta: same algorithm and optimiser as Python -> agreement to ~1e-9.
+Skipped when the native library has not been built (cpp/build.ps1, cpp/build.sh).
+  * naive, snaive, drift: closed forms; ses, theta: the Python engine's algorithm and optimiser -> agreement to ~1e-9.
   * Holt / damped Holt / Comb S-H-D: same model and closed-form initial state; the optimiser differs (Nelder-Mead instead of
     scipy L-BFGS-B), so the check is fit quality (C++ SSE <= Python SSE + tiny) and decision-level agreement with R.
+  * ports of statsforecast 2.1.1 (theta family, CES, MSTL, MFLES, intermittent demand, simple benchmarks): equal to the
+    Python engine's statsforecast outputs, most bit for bit (stored as SHA-256 of the float64 bytes).
 """
-import importlib.util
+import hashlib
+import importlib.metadata
+import json
 import sys
 from pathlib import Path
 
@@ -14,17 +20,49 @@ import pytest
 
 from tsfstudio.engines import EngineJob
 from tsfstudio.engines import cpp_engine as C
-from tsfstudio.engines import py_models as M
-from tsfstudio.engines.py_engine import forecast_one
 from tsfstudio.metrics import mase, smape
 
 pytestmark = pytest.mark.skipif(C.load_lib() is None, reason="native library tsfcore not built")
-# Comparisons with the Python engine's libraries: skipped where they are not installed (the C++-only installation).
-needs_sf = pytest.mark.skipif(importlib.util.find_spec("statsforecast") is None, reason="statsforecast not installed")
-needs_sklearn = pytest.mark.skipif(importlib.util.find_spec("sklearn") is None, reason="scikit-learn not installed")
 G = Path(__file__).parent / "golden"
 GOLDEN_LOESS = G / "r_loess"
+PY = G / "python_engine"
 CASES = [("nn5_weekly", (52.17857142857143,), 8), ("nn5_daily", (7.0,), 56)]
+_REF = np.load(PY / "reference.npz")
+_HASH = json.loads((PY / "reference_hashes.json").read_text(encoding="utf-8"))
+
+
+def pyref(key: str) -> np.ndarray:
+    """A stored output of the Python engine (tests/golden/python_engine/reference.npz)."""
+    return _REF[key]
+
+
+def sha(*arrays) -> str:
+    h = hashlib.sha256()
+    for a in arrays:
+        h.update(np.ascontiguousarray(np.asarray(a, dtype=np.float64)).tobytes())
+    return h.hexdigest()
+
+
+def assert_same_as_python(key: str, *arrays) -> None:
+    """Bit-for-bit equality with a Python-engine output stored as its SHA-256."""
+    assert sha(*arrays) == _HASH[key], f"{key}: differs from the Python engine's stored output"
+
+
+def r_frequency(seasonality) -> int:
+    """R's msts frequency: the integer part of the largest seasonal period (at least 1)."""
+    return max(1, int(np.floor(max(float(v) for v in seasonality))))
+
+
+def _lightgbm_reference_version() -> bool:
+    """The stored LightGBM forecasts were made with lightgbm 4.7.0; another version may train other trees."""
+    try:
+        return importlib.metadata.version("lightgbm") == _HASH["lightgbm/version"]
+    except importlib.metadata.PackageNotFoundError:
+        return False
+
+
+needs_lgb = pytest.mark.skipif(C.lightgbm_lib_path() is None or not _lightgbm_reference_version(),
+                               reason=f"lightgbm {_HASH['lightgbm/version']} (lib_lightgbm of the stored reference) not installed")
 
 
 def _load(d: Path, stem: str) -> np.ndarray:
@@ -41,40 +79,47 @@ def case(request):
     return name, seas, h, [r[~np.isnan(r)] for r in _load(d, "train")], _load(d, "actuals")
 
 
-@pytest.mark.parametrize("method", ["naive", "snaive", "drift", "naive2", "ses", "theta"])
-def test_exact_methods_match_python(case, method):
+def _closed_form(method, y, h, seas):
+    if method == "naive":
+        return np.full(h, y[-1])
+    if method == "snaive":
+        m = r_frequency(seas)
+        m = m if len(y) >= m else 1
+        return y[len(y) - m + (np.arange(h) % m)]
+    return y[-1] + np.arange(1, h + 1) * (y[-1] - y[0]) / (len(y) - 1)          # drift, as R rwf(drift = TRUE)
+
+
+@pytest.mark.parametrize("method", ["naive", "snaive", "drift"])
+def test_closed_form_methods(case, method):
+    name, seas, h, train, _ = case
+    f, flags, _ = C.forecast_batch(method, train, h, seas)
+    assert not flags.any()
+    np.testing.assert_allclose(f, np.vstack([_closed_form(method, y, h, seas) for y in train]), rtol=1e-10, atol=1e-10,
+                               err_msg=f"{name}/{method}")
+
+
+@pytest.mark.parametrize("method", ["ses", "theta"])
+def test_ses_theta_match_python(case, method):
     # SES/Theta use the same Brent minimiser (xatol 1e-10) as scipy; a different floating-point summation order can end
     # it at a slightly different alpha inside that tolerance, which moves forecasts by up to ~3e-8 relative on NN5 daily.
     name, seas, h, train, _ = case
     f, flags, _ = C.forecast_batch(method, train, h, seas)
-    ref = np.vstack([forecast_one(method, y, h, seas, {}) for y in train])
     assert not flags.any()
-    rtol = 1e-6 if method in ("ses", "theta") else 1e-10
-    np.testing.assert_allclose(f, ref, rtol=rtol, atol=1e-10, err_msg=f"{name}/{method}")
+    np.testing.assert_allclose(f, pyref(f"exact/{name}/{method}"), rtol=1e-6, atol=1e-10, err_msg=f"{name}/{method}")
 
 
 def test_holt_fit_at_least_as_good_as_python(case):
-    name, seas, h, train, _ = case
-    m = M.r_frequency(seas)
+    """The Python engine fitted Holt (undamped and damped) on the M4-deseasonalised series with scipy; its best SSE and
+    the deseasonalised series are stored. The C++ Nelder-Mead fit must be at least as good on every one."""
+    name = case[0]
+    best = pyref(f"holt/{name}/best_sse")
+    xs = np.split(pyref(f"holt/{name}/x"), np.cumsum(pyref(f"holt/{name}/x_len"))[:-1])
     worse = 0
-    for y in train[:40]:
-        x, _ = M._m4_deseasonalise(y, m, 1)
+    for x, row in zip(xs, best):
+        x = np.ascontiguousarray(x, dtype=np.float64)
         for damped in (False, True):
-            best = [np.inf]
-            orig = M._holt_profile
-
-            def spy(yy, a, b, p, _o=orig):
-                r = _o(yy, a, b, p)
-                best[0] = min(best[0], r[0])
-                return r
-            M._holt_profile = spy
-            try:
-                M.holt_forecast(x, 1, damped)
-            finally:
-                M._holt_profile = orig
-            xs = np.ascontiguousarray(x, dtype=np.float64)
-            sse_c = C.load_lib().tsf_holt_sse(C._ptr(xs, C.ctypes.c_double), len(xs), int(damped))
-            if sse_c > best[0] * (1 + 1e-7):
+            sse_c = C.load_lib().tsf_holt_sse(C._ptr(x, C.ctypes.c_double), len(x), int(damped))
+            if sse_c > row[int(damped)] * (1 + 1e-7):
                 worse += 1
     assert worse == 0, f"{name}: C++ Holt fit worse than Python on {worse} fits"
 
@@ -84,7 +129,7 @@ def test_comb_shd_matches_r_at_decision_level(case):
     ref = _load(G / name, "r_m4_comb")
     f, flags, _ = C.forecast_batch("comb_shd", train, h, seas)
     assert not flags.any()
-    m = M.r_frequency(seas)
+    m = r_frequency(seas)
     for a, b in ((smape(f, act), smape(ref, act)), (mase(f, act, train, m), mase(ref, act, train, m))):
         assert abs(np.nanmean(a) - np.nanmean(b)) / np.nanmean(b) < 0.01, name
 
@@ -99,7 +144,7 @@ def test_ets_reproduces_r_forecast_ets(case):
     assert not flags.any()
     rel = np.abs(f - ref) / np.maximum(np.abs(ref), 1e-9)
     assert rel.max() < 1e-10, f"{name}: worst relative difference {rel.max():.2e}"
-    m = M.r_frequency(seas)
+    m = r_frequency(seas)
     d = abs(np.nanmean(mase(f, act, train, m)) - np.nanmean(mase(ref, act, train, m))) / np.nanmean(mase(ref, act, train, m))
     assert d < 1e-3, name
 
@@ -198,7 +243,6 @@ def test_tbats_reproduces_r_tbats(case):
 def test_pooled_regression_matches_r_and_python():
     """Global pooled regression (mean-normalised lag rows of all series, OLS without intercept, R glm's aliasing,
     recursive forecasts): equal to the study's R forecasts and to the Python engine to ~1e-14."""
-    from tsfstudio.engines import py_global as PG
     for name, lag, h in (("nn5_weekly", 65, 8), ("nn5_daily", 9, 56)):
         train = [r[~np.isnan(r)] for r in _load(G / name, "train")]
         f, aliased = C.pooled_regression(train, lag, h)
@@ -208,26 +252,25 @@ def test_pooled_regression_matches_r_and_python():
     # collinear lags: two series that are exact geometric sequences make Lag2.. linear in Lag1 -> aliased, as R glm
     train = [10.0 * 1.01 ** np.arange(40), 5.0 * 1.01 ** np.arange(30)]
     f, aliased = C.pooled_regression(train, 4, 3)
-    ref, info = PG.pooled_regression_forecast(train, 4, 3)
-    assert aliased == info.aliased and aliased
-    np.testing.assert_allclose(f, ref, rtol=1e-10)
+    py = pyref("pooled/collinear")
+    assert aliased == list(pyref("pooled/collinear_aliased")) and aliased
+    np.testing.assert_allclose(f, py, rtol=1e-10)
     eng = C.CppEngine()
     r = eng.run(EngineJob(task="global", method="pooled_regression", train=train, horizon=3, seasonality=(1.0,), lag=4))
-    np.testing.assert_allclose(r.forecasts, ref, rtol=1e-10)
+    np.testing.assert_allclose(r.forecasts, py, rtol=1e-10)
     assert any("linearly dependent" in n for n in r.notes)
 
 
 @pytest.mark.skipif(C.catboost_paths() is None, reason="CatBoost binaries (third_party/catboost) not downloaded")
 def test_catboost_bit_identical_to_python():
     """C++ catboost (same data pipeline, CatBoost CLI training, model-library prediction) gives the Python engine's
-    CatBoost forecasts bit for bit (NN5 weekly and daily, all series: identical)."""
-    from tsfstudio.engines import py_global as PG
+    CatBoost forecasts bit for bit (NN5 weekly and daily, all series: identical; stored: 30 weekly series, catboost 1.2.10)."""
     train = [r[~np.isnan(r)] for r in _load(G / "nn5_weekly", "train")][:30]
     f = C.catboost(train, 12, 8, threads=4)
-    ref, _ = PG.catboost_forecast(train, 12, 8, workers=4)
-    np.testing.assert_array_equal(f, ref)
+    py = pyref("catboost/nn5_weekly")
+    np.testing.assert_array_equal(f, py)
     r = C.CppEngine().run(EngineJob(task="global", method="catboost", train=train, horizon=8, seasonality=(1.0,), lag=12, workers=4))
-    np.testing.assert_array_equal(r.forecasts, ref)
+    np.testing.assert_array_equal(r.forecasts, py)
     with pytest.raises(Exception, match="defaults"):
         C.CppEngine().run(EngineJob(task="global", method="catboost", train=train, horizon=8, seasonality=(1.0,), lag=12,
                                     params={"catboost": {"depth": 4}}))
@@ -249,29 +292,26 @@ def test_stl_models_reproduce_r_stlf(case, method):
 
 def test_stl_decomposition_python_equals_cpp():
     """The Python engine's R stl / mstl port (r_stl.py) and the C++ one give the same decomposition bit for bit, for
-    one and several periods (periods >= n/2 dropped as in R); R errors are raised in both."""
+    one and several periods (periods >= n/2 dropped as in R); R's errors are raised. The Python decompositions are
+    stored as SHA-256 hashes."""
     import ctypes
-    from tsfstudio.engines import py_sf as S
     lib = C.load_lib()
     dp = ctypes.POINTER(ctypes.c_double)
     lib.tsf_stlf_parts.restype = ctypes.c_int32
     lib.tsf_stlf_parts.argtypes = [dp, ctypes.c_int32, dp, ctypes.c_int32, ctypes.c_int32, dp, dp]
     train = [r[~np.isnan(r)] for r in _load(G / "nn5_daily", "train")][:12]
     for per in [(7.0,), (7.0, 30.4375), (7.0, 30.4375, 365.25)]:
-        for y in train:
+        for i, y in enumerate(train):
             y = np.ascontiguousarray(y)
             pp = np.asarray(per)
             xa, sa = np.zeros(len(y)), np.zeros(20)
             fr = lib.tsf_stlf_parts(y.ctypes.data_as(dp), len(y), pp.ctypes.data_as(dp), len(pp), 20,
                                     xa.ctypes.data_as(dp), sa.ctypes.data_as(dp))
-            xp, sp, frp = S.r_mstl_parts(y, 20, per)
-            assert fr == frp and np.array_equal(xa, xp) and np.array_equal(sa, sp)
+            assert_same_as_python(f"stl/{len(per)}/{i}", xa, sa, [fr])
     _, flags, msg = C.forecast_batch("stl_ets", [np.arange(14.0)], 3, (7.0,))     # n <= 2 * period
     assert flags.all() and "less than two periods" in msg
     _, flags, msg = C.forecast_batch("stl_arima", [np.arange(30.0)], 3, (1.0,))   # not seasonal
     assert flags.all() and "not a seasonal" in msg
-    with pytest.raises(ValueError, match="less than two periods"):
-        S.r_mstl_parts(np.arange(14.0), 3, (7.0,))
 
 
 def test_bagged_ets_reproduces_r_bagged_ets():
@@ -316,25 +356,22 @@ def test_bagged_bootstrap_python_equals_cpp_and_r_rng():
     """The Python engine's bootstrap (r_boot.py) and the C++ one are identical bit for bit, and so are their R RNG
     draws (both were checked against R 4.6.2's set.seed / sample and bld.mbb.bootstrap output during development)."""
     import ctypes
-    from tsfstudio.engines import r_boot as B
     lib = C.load_lib()
     dp = ctypes.POINTER(ctypes.c_double)
     lib.tsf_r_rng.argtypes = [ctypes.c_uint32, ctypes.c_int32, ctypes.c_int32, dp]
     o = np.zeros(20)
     lib.tsf_r_rng(0, 10, 100, o.ctypes.data_as(dp))
-    g = B.RRng(0)
-    py = [g.sample1(100) for _ in range(10)]
-    assert list(o[10:].astype(int)) == py
+    assert list(o[10:].astype(int)) == list(pyref("rng/seed0_k100"))
     lib.tsf_bld_mbb.restype = ctypes.c_int32
     lib.tsf_bld_mbb.argtypes = [dp, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32, ctypes.c_uint32, dp, ctypes.c_char_p,
                                 ctypes.c_int32]
     for ds, fr, num in [("nn5_daily", 7, 30), ("nn5_weekly", 52, 10)]:
-        for y in [r[~np.isnan(r)] for r in _load(G / ds, "train")][:3]:
+        for i, y in enumerate([r[~np.isnan(r)] for r in _load(G / ds, "train")][:3]):
             y = np.ascontiguousarray(y)
             out = np.zeros(num * len(y))
             msg = ctypes.create_string_buffer(256)
             assert lib.tsf_bld_mbb(y.ctypes.data_as(dp), len(y), fr, num, 7, out.ctypes.data_as(dp), msg, 256) == 0
-            assert np.array_equal(out.reshape(num, -1), np.vstack(B.bld_mbb_bootstrap(y, fr, num, 7)))
+            assert_same_as_python(f"bld_mbb/{ds}/{i}", out.reshape(num, -1))
 
 
 def _rows(path):
@@ -345,10 +382,9 @@ def _rows(path):
 
 def test_loess_equals_r_bit_for_bit():
     """loess(y ~ seq_along(y), span = 6/n, degree = 1)$fitted (R 4.6.2, tools/r_reference/loess_reference.R) for 128
-    series of length 8..735 (random walks and integer counts): the C++ and Python ports (k-d tree, vertex fits with
-    LINPACK QR/SVD, Hermite interpolation) give R's values bit for bit."""
+    series of length 8..735 (random walks and integer counts): the C++ port (k-d tree, vertex fits with LINPACK QR/SVD,
+    Hermite interpolation) gives R's values bit for bit."""
     import ctypes
-    from tsfstudio.engines import r_loess as RL
     lib = C.load_lib()
     dp = ctypes.POINTER(ctypes.c_double)
     lib.tsf_loess.restype = ctypes.c_int32
@@ -361,16 +397,13 @@ def test_loess_equals_r_bit_for_bit():
         out = np.zeros(n)
         assert lib.tsf_loess(x.ctypes.data_as(dp), y.ctypes.data_as(dp), n, 6.0 / n, out.ctypes.data_as(dp)) == 0
         assert np.array_equal(out, ref), f"C++ row {i} (n = {n})"
-        if i % 8 == 0:
-            assert np.array_equal(np.array(RL.loess_fit_1d(list(x), list(y), 6.0 / n)), ref), f"Python row {i}"
 
 
 def test_bagged_ets_non_seasonal_reproduces_r():
     """Non-seasonal bagged_ets (R's loess path) on 41 synthetic yearly series (n 13..47, with zeros and integer
     data): C++ = R baggedETS after set.seed(0) to <= 1e-10 (R 31 s, C++ 0.5 s); bootstrap series bit-identical to
-    R's in C++ and Python (needs the 64-bit x87 precision R runs with, see rstats.hpp)."""
+    R's (needs the 64-bit x87 precision R runs with, see rstats.hpp)."""
     import ctypes
-    from tsfstudio.engines import r_boot as B
     train = [r[~np.isnan(r)] for r in _rows(GOLDEN_LOESS / "yearly_train.csv.gz")]
     ref = np.vstack(_rows(GOLDEN_LOESS / "r_bagged_ets_yearly.csv.gz"))
     f, flags, _ = C.forecast_batch("bagged_ets", train, ref.shape[1], (1.0,))
@@ -387,7 +420,6 @@ def test_bagged_ets_non_seasonal_reproduces_r():
     msg = ctypes.create_string_buffer(256)
     assert lib.tsf_bld_mbb(y.ctypes.data_as(dp), len(y), 1, 30, 0, out.ctypes.data_as(dp), msg, 256) == 0
     assert np.array_equal(out.reshape(30, -1), boot)
-    assert np.array_equal(np.vstack(B.bld_mbb_bootstrap(y, 1, 30, 0)), boot)
 
 
 @pytest.mark.parametrize("method,ref", [("ets", "r_ets_zzz"), ("holt_ets", "r_ets_aan")])
@@ -460,16 +492,12 @@ def test_native_method_table_covers_engine_methods():
     assert version.split(" (", 1)[1][:-1].split(", ") == names
 
 
-@needs_sf
 def test_thief_fails_like_r_for_prime_periods():
     """R's thief stops ("non-conformable arguments") when only the annual level exists (m prime, e.g. daily m = 7):
-    hts' LU drops the single aggregate row to a vector. Both engines raise the same, so the series falls back."""
-    from tsfstudio.engines import py_sf as S
+    hts' LU drops the single aggregate row to a vector. The C++ engine raises the same, so the series falls back."""
     y = 100 + np.sin(np.arange(70) * 2 * np.pi / 7) * 10
     _, flags, msg = C.forecast_batch("thief", [y], 14, (7.0,))
     assert flags.all() and "non-conformable" in msg
-    with pytest.raises(ValueError, match="non-conformable"):
-        S.forecast_thief(y, 14, (7.0,))
 
 
 def test_ets_class3_mean_forecasts_reproduce_r_daily():
@@ -485,55 +513,48 @@ def test_ets_class3_mean_forecasts_reproduce_r_daily():
     assert (np.abs(f - ref) / np.abs(ref)).max() < 1e-12
 
 
-@pytest.mark.skipif(C.lightgbm_lib_path() is None, reason="lightgbm package (lib_lightgbm) not installed")
+@needs_lgb
 @pytest.mark.parametrize("dataset,lag,h,m", [("nn5_weekly", 12, 8, 52), ("nn5_daily", 21, 56, 7)])
 def test_lightgbm_feat_bit_identical_to_python(dataset, lag, h, m):
     """C++ lightgbm_feat builds the Python engine's M5-style features (lags, seasonal lags, rolling mean / sd with
     sequential sums, season position) and gives its forecasts bit for bit; weekly drops the seasonal features
     (m = 52 needs 156 observations), daily keeps them. Too short series raise the same error."""
-    from tsfstudio.engines import py_global as PG
     train = [r[~np.isnan(r)] for r in _load(G / dataset, "train")]
-    ref, info = PG.lightgbm_feat_forecast(train, lag, h, m)
-    np.testing.assert_array_equal(C.lightgbm_feat(train, lag, h, m), ref)
-    assert ("season_pos" in info.notes[0]) == (dataset == "nn5_daily")
+    assert_same_as_python(f"lightgbm_feat/{dataset}/default", C.lightgbm_feat(train, lag, h, m))
     job = EngineJob(task="global", method="lightgbm_feat", train=train, horizon=h, seasonality=(float(m),), lag=lag,
                     params={"max_obs": 300, "lightgbm": {"num_iterations": 50}})
-    ref2, _ = PG.lightgbm_feat_forecast(train, lag, h, m, max_obs=300, params={"num_iterations": 50})
-    np.testing.assert_array_equal(C.CppEngine().run(job).forecasts, ref2)
+    assert_same_as_python(f"lightgbm_feat/{dataset}/custom", C.CppEngine().run(job).forecasts)
     with pytest.raises(Exception, match="too short for the LightGBM features"):
         C.lightgbm_feat([np.arange(1.0, 9.0)] * 3, 4, 3, 7)    # 8 values: needs > max(lag 4, w2 8)
 
 
-@pytest.mark.skipif(C.lightgbm_lib_path() is None, reason="lightgbm package (lib_lightgbm) not installed")
+@needs_lgb
 @pytest.mark.parametrize("dataset,lag,h", [("nn5_weekly", 12, 8), ("nn5_daily", 21, 56)])
 def test_lightgbm_bit_identical_to_python(dataset, lag, h):
     """C++ lightgbm (same data pipeline and parameter string, LightGBM C API from C++) gives the Python engine's
     forecasts bit for bit, with default and custom parameters, on all NN5 series."""
-    from tsfstudio.engines import py_global as PG
     train = [r[~np.isnan(r)] for r in _load(G / dataset, "train")]
-    ref, _ = PG.lightgbm_forecast(train, lag, h)
-    np.testing.assert_array_equal(C.lightgbm(train, lag, h), ref)
+    f = C.lightgbm(train, lag, h)
+    assert_same_as_python(f"lightgbm/{dataset}/default", f)
     custom = {"num_iterations": 150, "learning_rate": 0.05, "num_leaves": 15, "min_data_in_leaf": 10, "seed": 3}
-    ref2, _ = PG.lightgbm_forecast(train, lag, h, max_obs=200, params=custom, workers=4)
     job = EngineJob(task="global", method="lightgbm", train=train, horizon=h, seasonality=(1.0,), lag=lag, workers=4,
                     params={"max_obs": 200, "lightgbm": custom})
-    np.testing.assert_array_equal(C.CppEngine().run(job).forecasts, ref2)
-    assert not np.array_equal(ref, ref2)
+    f2 = C.CppEngine().run(job).forecasts
+    assert_same_as_python(f"lightgbm/{dataset}/custom", f2)
+    assert not np.array_equal(f, f2)
     with pytest.raises(Exception, match="Unknown LightGBM parameter"):
         C.CppEngine().run(EngineJob(task="global", method="lightgbm", train=train, horizon=h, seasonality=(1.0,), lag=lag,
                                     params={"lightgbm": {"max_depth": 4}}))
 
 
-@needs_sf
 @pytest.mark.parametrize("method", ["historic_average", "window_average", "seasonal_window_average", "seasonal_es"])
 def test_simple_benchmarks_match_python_bit_for_bit(case, method):
     """Ports of statsforecast's HistoricAverage, WindowAverage, SeasonalWindowAverage,
     and SeasonalExponentialSmoothingOptimized (numpy summation order kept): identical forecasts."""
     name, seas, h, train, _ = case
     f, flags, _ = C.forecast_batch(method, train, h, seas)
-    ref = np.vstack([forecast_one(method, y, h, seas, {}) for y in train])
     assert not flags.any()
-    np.testing.assert_array_equal(f, ref, err_msg=f"{name}/{method}")
+    assert_same_as_python(f"simple/{name}/{method}", f)
 
 
 def test_holt_ets_reproduces_r_ets_aan():
@@ -564,70 +585,51 @@ def test_holt_winters_reproduces_r_ets_aaa():
     assert flags.all() and "Nonseasonal" in msg
 
 
-@needs_sf
 def test_dotm_matches_python_engine(case):
     """C++ dotm ports statsforecast 2.1.1's DynamicOptimizedTheta (theta recursion, its Nelder-Mead, statsmodels'
     seasonal test and decomposition): forecasts equal the Python engine's to machine precision (~1e-15)."""
-    import warnings
     name, seas, h, train, _ = case
     sub = train if name == "nn5_weekly" else train[:20]
     f, flags, _ = C.forecast_batch("dotm", sub, h, seas)
     assert not flags.any()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        ref = np.vstack([forecast_one("dotm", y, h, seas, {}) for y in sub])
-    np.testing.assert_allclose(f, ref, rtol=1e-11, atol=0, err_msg=name)
+    py = pyref(f"sf/{name}/dotm")
+    np.testing.assert_allclose(f, py, rtol=1e-11, atol=0, err_msg=name)
 
 
-@needs_sf
 def test_auto_theta_matches_python_engine(case):
     """C++ auto_theta = statsforecast AutoTheta (STM / OTM / DSTM / DOTM by in-sample mse) on the theta port used by
     dotm: equal to the Python engine to machine precision."""
-    import warnings
     name, seas, h, train, _ = case
     sub = train if name == "nn5_weekly" else train[:15]
     f, flags, _ = C.forecast_batch("auto_theta", sub, h, seas)
     assert not flags.any()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        ref = np.vstack([forecast_one("auto_theta", y, h, seas, {}) for y in sub])
-    np.testing.assert_allclose(f, ref, rtol=1e-11, atol=0, err_msg=name)
+    py = pyref(f"sf/{name}/auto_theta")
+    np.testing.assert_allclose(f, py, rtol=1e-11, atol=0, err_msg=name)
 
 
-@needs_sf
 @pytest.mark.parametrize("method", ["stm", "otm", "dstm"])
 def test_theta_variants_match_python_engine(case, method):
     """C++ stm / otm / dstm = statsforecast Theta, OptimizedTheta and DynamicTheta (auto_theta with one model) on the
     theta port used by dotm: equal to the Python engine to machine precision."""
-    import warnings
     name, seas, h, train, _ = case
     sub = train if name == "nn5_weekly" else train[:15]
     f, flags, _ = C.forecast_batch(method, sub, h, seas)
     assert not flags.any()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        ref = np.vstack([forecast_one(method, y, h, seas, {}) for y in sub])
-    np.testing.assert_allclose(f, ref, rtol=1e-11, atol=0, err_msg=f"{method} {name}")
+    py = pyref(f"sf/{name}/{method}")
+    np.testing.assert_allclose(f, py, rtol=1e-11, atol=0, err_msg=f"{method} {name}")
 
 
-@needs_sf
 @pytest.mark.parametrize("periods", [(7.0,), (7.0, 30.4)])
 def test_mstl_decomposition_matches_statsforecast(periods):
     """C++ mstl: the decomposition (trend + remainder, seasonal naive forecasts) equals statsforecast's mstl() with
-    statsmodels' STL to machine precision; the trend is then forecast with the C++ ets (R's ets, model "ZZN")."""
-    import warnings
-    from statsforecast.mstl import mstl
-    from statsforecast.models import _predict_mstl_seas
+    statsmodels' STL to machine precision (stored statsforecast output); the trend is then forecast with the C++ ets
+    (R's ets, model "ZZN")."""
     train = [r[~np.isnan(r)] for r in _load(G / "nn5_daily", "train")][:12]
     lib, dp, h = C.load_lib(), C.ctypes.POINTER(C.ctypes.c_double), 14
     pp = np.ascontiguousarray(periods, dtype=float)
-    for y in train:
-        pv = sorted({int(round(p)) for p in periods})
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            mo = mstl(y, pv if len(pv) > 1 else pv[0])
-            sf_ref = _predict_mstl_seas(mo, h, pv if len(pv) > 1 else pv[0])
-        xsa_ref = mo[["trend", "remainder"]].sum(axis=1).values
+    xsa_all = np.split(pyref(f"mstl/{len(periods)}/xsa"), np.cumsum([len(y) for y in train])[:-1])
+    sf_all = pyref(f"mstl/{len(periods)}/sf")
+    for y, xsa_ref, sf_ref in zip(train, xsa_all, sf_all):
         yy, xsa, sf = np.ascontiguousarray(y), np.zeros(len(y)), np.zeros(h)
         assert lib.tsf_mstl_parts(yy.ctypes.data_as(dp), len(y), pp.ctypes.data_as(dp), len(pp), h,
                                   xsa.ctypes.data_as(dp), sf.ctypes.data_as(dp)) == 0
@@ -639,12 +641,7 @@ def test_mstl_decomposition_matches_statsforecast(periods):
     assert flags.all() and "no valid seasonal period" in msg
 
 
-@needs_sf
-def test_auto_mfles_matches_python_engine():
-    """C++ auto_mfles ports statsforecast 2.1.1's AutoMFLES (MFLES boosting, configuration grid, rolling-origin
-    selection) with scikit-learn's Lasso coordinate descent: forecasts equal the Python engine's to machine precision,
-    including short series whose validation windows are shorter than the season."""
-    import warnings
+def _mfles_series():
     rng = np.random.default_rng(4)
     items = [(r, (52.17857142857143,), 8) for r in [r[~np.isnan(r)] for r in _load(G / "nn5_weekly", "train")][:20]]
     for k in range(24):
@@ -653,47 +650,46 @@ def test_auto_mfles_matches_python_engine():
         t = np.arange(n)
         y = 50 + 0.1 * t + 8 * np.sin(2 * np.pi * t / max(m, 2)) + rng.normal(0, 3, n)
         items.append((y - (60 if k % 6 == 0 else 0), (float(m),), 10))
-    for y, seas, h in items:
+    return items
+
+
+def test_auto_mfles_matches_python_engine():
+    """C++ auto_mfles ports statsforecast 2.1.1's AutoMFLES (MFLES boosting, configuration grid, rolling-origin
+    selection) with scikit-learn's Lasso coordinate descent: forecasts equal the Python engine's to machine precision,
+    including short series whose validation windows are shorter than the season."""
+    items = _mfles_series()
+    refs = np.split(pyref("mfles/forecasts"), np.cumsum([h for _, _, h in items])[:-1])
+    for (y, seas, h), py in zip(items, refs):
         f, flags, _ = C.forecast_batch("auto_mfles", [y], h, seas)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            ref = np.asarray(forecast_one("auto_mfles", y, h, seas, {}), dtype=float)
         assert not flags[0]
-        np.testing.assert_allclose(f[0], ref, rtol=1e-10, atol=1e-10 * np.abs(ref).max())
+        np.testing.assert_allclose(f[0], py, rtol=1e-10, atol=1e-10 * np.abs(py).max())
 
 
-@needs_sklearn
 def test_lasso_matches_sklearn():
-    import warnings
-    from statsforecast.mfles import get_basis, lasso_nb
+    """The C++ Lasso (coordinate descent) against statsforecast's lasso_nb (scikit-learn's algorithm) on its MFLES
+    basis matrices: the same fitted values (stored inputs and outputs, 8 random walks)."""
     lib, dp = C.load_lib(), C.ctypes.POINTER(C.ctypes.c_double)
     rng = np.random.default_rng(9)
-    for _ in range(30):
-        n = int(rng.integers(20, 300))
+    for i in range(8):
+        n = int(rng.integers(20, 120))
         r = np.cumsum(rng.normal(size=n))
-        X = get_basis(r, max(1, int(0.1 * n)), -1)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            w_ref = lasso_nb(X, r, 1.0)
+        X, fit = pyref(f"lasso/{i}/X"), pyref(f"lasso/{i}/fit")
+        assert X.shape[0] == n
         Xf, out = np.asfortranarray(X), np.zeros(X.shape[1])
         lib.tsf_lasso(Xf.ctypes.data_as(dp), n, X.shape[1], np.ascontiguousarray(r).ctypes.data_as(dp),
                       C.ctypes.c_double(1.0), out.ctypes.data_as(dp))
-        np.testing.assert_allclose(X @ out, X @ w_ref, rtol=0, atol=1e-12 * np.abs(X @ w_ref).max())
+        np.testing.assert_allclose(X @ out, fit, rtol=0, atol=1e-12 * np.abs(fit).max())
 
 
-@needs_sf
 def test_auto_ces_matches_python_engine(case):
     """C++ auto_ces ports statsforecast 2.1.1's AutoCES (model "Z": N / S / P / F by AICc, three-pass fit, its
     Nelder-Mead): forecasts equal the Python engine's (weekly bit for bit, daily to ~1e-10)."""
-    import warnings
     name, seas, h, train, _ = case
     sub = train if name == "nn5_weekly" else train[:25]
     f, flags, _ = C.forecast_batch("auto_ces", sub, h, seas)
     assert not flags.any()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        ref = np.vstack([forecast_one("auto_ces", y, h, seas, {}) for y in sub])
-    np.testing.assert_allclose(f, ref, rtol=1e-8, atol=0, err_msg=name)
+    py = pyref(f"sf/{name}/auto_ces")
+    np.testing.assert_allclose(f, py, rtol=1e-8, atol=0, err_msg=name)
 
 
 def test_scum_is_median_of_cpp_components():
@@ -735,11 +731,10 @@ def test_scum_component_failures():
 INTERMITTENT = ["croston_classic", "croston_sba", "croston_optimized", "tsb", "adida", "imapa"]
 
 
-@needs_sf
 @pytest.mark.parametrize("method", INTERMITTENT)
 def test_intermittent_methods_match_python_bit_for_bit(method):
     """Ports of statsforecast 2.1.1 (src/ses.cpp, models.py) with numpy's pairwise mean and round-half-to-even:
-    the forecasts are identical to the Python engine's, including the error cases."""
+    the forecasts are identical to the Python engine's, including the error cases (a NaN row in the reference)."""
     rng = np.random.default_rng(11)
     train = []
     for k in range(80):
@@ -752,20 +747,14 @@ def test_intermittent_methods_match_python_bit_for_bit(method):
     train += [np.array([0., 0, 5, 0, 0, 0, 7, 0]), np.array([0., 4, 0, 4]), np.array([2.0]), np.zeros(9),
               np.array([1., 0, 1, 0, 0, 1, 0, 0, 0, 1]), np.array([0., -2, 0, -1, 0])]   # last: no positive demand
     f, flags, _ = C.forecast_batch(method, train, 5, (7.0,), threads=2)
-    for i, y in enumerate(train):
-        try:
-            ref = np.asarray(forecast_one(method, y, 5, (7.0,), {}), dtype=float)
-        except Exception:
-            assert flags[i] == 1, f"{method} #{i}: Python fails, C++ did not"
+    py = pyref(f"intermittent/{method}")
+    assert len(py) == len(train)
+    for i in range(len(train)):
+        if np.isnan(py[i]).all():
+            assert flags[i] == 1, f"{method} #{i}: Python failed, C++ did not"
             continue
         assert flags[i] == 0, f"{method} #{i}: C++ failed"
-        np.testing.assert_array_equal(f[i], ref, err_msg=f"{method} #{i}")
-
-
-def _both(method, train, h, seas, params):
-    from tsfstudio.engines.py_engine import PythonEngine
-    job = EngineJob(task="local", method=method, train=train, horizon=h, seasonality=seas, params=params)
-    return C.CppEngine().run(job).forecasts, PythonEngine().run(job).forecasts
+        np.testing.assert_array_equal(f[i], py[i], err_msg=f"{method} #{i}")
 
 
 # Settings whose C++ code is a port of the Python engine's statsforecast model: same forecasts to rounding.
@@ -778,25 +767,27 @@ SETTINGS_EQUAL_TO_PYTHON = [
 ]
 
 
-@pytest.mark.parametrize("method,params", SETTINGS_EQUAL_TO_PYTHON, ids=[f"{m}-{'-'.join(map(str, p.values()))}"
-                                                                         for m, p in SETTINGS_EQUAL_TO_PYTHON])
-def test_settings_match_python_engine(method, params):
-    from tsfstudio.engines.py_engine import PythonEngine
-    if not PythonEngine().supports("local", method):     # e.g. the C++-only installation: no statsforecast to compare with
-        pytest.skip(f"the Python engine's {method} needs a library that is not installed")
+def _settings_series(method):
     rng = np.random.default_rng(5)
     t = np.arange(120)
     if method == "tsb":
-        train = [np.where(rng.uniform(size=90) < 0.6, 0.0, np.round(rng.gamma(2.0, 5.0, 90))) for _ in range(12)]
-    else:
-        train = [100 + 0.2 * t[:n] + 15 * np.sin(2 * np.pi * t[:n] / 7 + k) + rng.normal(scale=3, size=n)
-                 for k, n in enumerate(rng.integers(40, 120, 12))]
+        return [np.where(rng.uniform(size=90) < 0.6, 0.0, np.round(rng.gamma(2.0, 5.0, 90))) for _ in range(12)]
+    return [100 + 0.2 * t[:n] + 15 * np.sin(2 * np.pi * t[:n] / 7 + k) + rng.normal(scale=3, size=n)
+            for k, n in enumerate(rng.integers(40, 120, 12))]
+
+
+@pytest.mark.parametrize("k", range(len(SETTINGS_EQUAL_TO_PYTHON)),
+                         ids=[f"{m}-{'-'.join(map(str, p.values()))}" for m, p in SETTINGS_EQUAL_TO_PYTHON])
+def test_settings_match_python_engine(k):
+    method, params = SETTINGS_EQUAL_TO_PYTHON[k]
+    train = _settings_series(method)
     seas = (7.0,) if method != "auto_ces" or params.get("max_season") != 60 else (30.0,)
-    a, b = _both(method, train, 10, seas, params)
-    np.testing.assert_allclose(a, b, rtol=1e-8, atol=1e-10)
+    run = lambda p: C.CppEngine().run(EngineJob(task="local", method=method, train=train, horizon=10, seasonality=seas,  # noqa: E731
+                                                params=p)).forecasts
+    a = run(params)
+    np.testing.assert_allclose(a, pyref(f"settings/{k}"), rtol=1e-8, atol=1e-10)
     if params.get("metric") != "mape":                  # on these series MAPE picks the same configuration as sMAPE
-        da, _ = _both(method, train, 10, seas, {})
-        assert not np.allclose(a, da), "the setting had no effect"
+        assert not np.allclose(a, run({})), "the setting had no effect"
 
 
 def test_settings_that_follow_r():
@@ -826,7 +817,7 @@ def test_setting_validation_and_method_string():
                  ("auto_mfles", {"metric": "rmse"}), ("dotm", {"decomposition_type": "x"}), ("dhr_arima", {"fourier_k": 1.5})]:
         with pytest.raises(C.EngineError):
             C.method_with_params(m, p)
-    with pytest.raises(C.EngineError, match="R engine"):
+    with pytest.raises(C.EngineError, match="not supported"):
         C.CppEngine().run(EngineJob(task="local", method="dhr_arima", train=[np.arange(30.0)], horizon=2, seasonality=(7.0,),
                                     params={"fourier_k_per_period": True}))
     from tsfstudio.app import models_info as MI
@@ -867,16 +858,13 @@ def test_engine_run_horizons_threads_and_fallback():
         eng.run(EngineJob(task="local", method="no_such_model", train=train, horizon=3, seasonality=(7.0,)))
 
 
+@needs_lgb
 def test_lightgbm_direct_python_equals_cpp_and_first_step_equals_recursive():
-    from tsfstudio.engines import py_global as G
-    if not G.lightgbm_available() or C.lightgbm_lib_path() is None:
-        pytest.skip("lightgbm not installed")
     rng = np.random.default_rng(11)
     t = np.arange(90)
     train = [20 + 5 * np.sin(2 * np.pi * t / 7 + i) + rng.normal(size=90) for i in range(12)]
-    py, _ = G.lightgbm_direct_forecast(train, 10, 9, 7)
     cpp = C.lightgbm_feat(train, 10, 9, 7, direct=True)
-    np.testing.assert_array_equal(py, cpp)
-    rec, _ = G.lightgbm_feat_forecast(train, 10, 9, 7)
-    np.testing.assert_array_equal(py[:, 0], rec[:, 0])          # step-1 model = the recursive model
-    assert not np.allclose(py[:, 1:], rec[:, 1:])
+    assert_same_as_python("lightgbm_direct/synthetic", cpp)
+    rec = C.lightgbm_feat(train, 10, 9, 7)
+    np.testing.assert_array_equal(cpp[:, 0], rec[:, 0])          # step-1 model = the recursive model
+    assert not np.allclose(cpp[:, 1:], rec[:, 1:])

@@ -30,7 +30,7 @@ import pandas as pd
 from .. import __version__
 from .. import catalog as C
 from ..engines.base import EngineCancelled, EngineError
-from ..engines.registry import cpp_only, get_engine
+from ..engines.registry import ENGINES, get_engine
 from ..estimate import available_memory_bytes, preflight
 from ..metrics import ALL_METRICS, DEFAULT_METRICS
 from ..runner import MISSING_POLICIES, RunConfig, RunError, build_job, prepare, prepare_future, prepare_origins, run
@@ -69,13 +69,6 @@ FILE_NOTES = {
     "summary_by_origin_csv": "Rolling origin: the summary table of every origin.",
     "manifest": "Everything needed to reproduce the run: settings, data file SHA-256, seed, engine and package versions, warnings.",
 }
-
-
-# Owner's decision (29 Nov 2026): the standalone Windows package ships the C++ engine only. In a frozen build (or with
-# TSFSTUDIO_CPP_ONLY=1, which makes a source installation behave like the package) the Python engine is reported as not part
-# of this installation, so the Model step offers the C++ engine (and R, if this computer has it) and nothing that cannot work.
-CPP_ONLY_NOTE = ("Not part of the Windows package, which contains the C++ engine only. The Python engine (statsforecast, "
-                 "CatBoost, LightGBM, deep learning) works from a source installation: see the README.")
 
 
 class AppError(Exception):
@@ -159,10 +152,7 @@ class AppService:
             if self._engine_cache and not refresh and time.time() - self._engine_cache[0] < 90:
                 return self._engine_cache[1]
         out = {}
-        for name in ("python", "r", "cpp"):
-            if name == "python" and cpp_only():
-                out[name] = {"available": False, "message": CPP_ONLY_NOTE, "methods": None}
-                continue
+        for name in ENGINES:
             # A missing optional library makes an engine (or some of its methods) unavailable, never the page fail.
             try:
                 eng = get_engine(name)
@@ -181,7 +171,7 @@ class AppService:
         cur = self.current_job()
         return {"version": __version__, "python": platform.python_version(), "platform": platform.platform(),
                 "cpu": os.cpu_count(), "free_memory_gb": None if not mem else round(mem / 1024 ** 3, 2),
-                "cpp_only": cpp_only(),
+                "cpp_only": True,                      # this edition has the C++ engine only (the interface reads it)
                 "data_dir": str(self.data_dir.resolve()), "runs_dir": str(self.runs_dir.resolve()),
                 "uploads_dir": str(self.uploads_dir.resolve()),
                 "engines": {k: {"available": v["available"], "message": v["message"]} for k, v in eng.items()},
@@ -191,20 +181,18 @@ class AppService:
                 "job": cur.view() if cur is not None else None}
 
     def _model_list(self) -> list[dict]:
-        """The interface's model list. In the C++-only installation (the Windows package, or TSFSTUDIO_CPP_ONLY=1) a model
-        that no available engine offers is left out altogether (owner's decision, 29 Nov 2026: the deep/foundation models
-        and CatBoost cannot run there); a source installation lists every model and marks the unavailable ones."""
+        """The interface's model list: the models the C++ engine offers on this computer (CatBoost and LightGBM only
+        when their libraries are found, see cpp_engine)."""
         eng = self.engines()
         cat = MI.build_catalog({k: (v["methods"] if v["available"] else None) for k, v in eng.items()})
-        if cpp_only():
-            cat = [m for m in cat if any(e["available"] for e in m["engines"].values())]
-        return cat
+        avail = [m for m in cat if any(e["available"] for e in m["engines"].values())]
+        return avail or cat                    # library not built: list every model, marked unavailable
 
     def learn(self) -> dict:
         """The Learn view: explanations and references of the models an available engine offers, every measure and the
         series features (the same builder as the browser edition's web/learn.json)."""
         from .learn import build_learn
-        names = {"python": "Python", "r": "R", "cpp": "C++"}
+        names = {"cpp": "C++"}
         avail = {m["id"]: [names[k] for k, e in m["engines"].items() if e["available"]] for m in self._model_list()}
         avail = {k: v for k, v in avail.items() if v}
 
@@ -212,7 +200,7 @@ class AppService:
             info = MI.MODELS[mid]
             return {"task": info["task"], "engines": avail[mid], "cost": info.get("cost", "")}
         out = build_learn(avail, extra)
-        out["cpp_only"] = cpp_only()
+        out["cpp_only"] = True
         return out
 
     def models(self) -> dict:
@@ -465,10 +453,10 @@ class AppService:
         self.resolve(ds_id)                                          # varlık denetimi
         entry = None if str(ds_id).startswith(UPLOAD_PREFIX) else self.catalog.get(ds_id)
         method = payload.get("method")
-        engine = payload.get("engine") or "python"
+        engine = payload.get("engine") or "cpp"
         if method not in MI.MODELS:
             raise AppError(f"Unknown method: {method!r}")
-        if engine not in ("python", "r", "cpp"):
+        if engine not in ENGINES:
             raise AppError(f"Unknown engine: {engine!r}")
         info = MI.MODELS[method]
         if engine not in info["engines"]:

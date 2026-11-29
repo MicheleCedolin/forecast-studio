@@ -53,18 +53,11 @@ const mName = k => (S.models && S.models.metrics[k] ? S.models.metrics[k].name :
 const FREQ = { "4_seconds": "4-second", minutely: "minutely", "10_minutes": "10-minute", "15_minutes": "15-minute", half_hourly: "half-hourly",
   hourly: "hourly", daily: "daily", weekly: "weekly", monthly: "monthly", quarterly: "quarterly", yearly: "yearly" };
 const frq = f => FREQ[f] || f || "—";
+// This edition has one engine, the C++ engine (tsfcore). The Python and R names stay so that past runs made with the
+// research edition (branch python-edition) are still labelled correctly in Past runs and the comparison add-on.
 const ENGINE_NAME = { python: "Python", r: "R", cpp: "C++" };
-const ALL_ENGINES = ["python", "r", "cpp"];
-// The engines the Model step offers. Owner's decision (29 Nov 2026): the Windows package ships the C++ engine only, so
-// there (system.cpp_only) only the engines that are available are shown, and the C++ engine is the default.
-let ENGINES = ALL_ENGINES.slice();
-function applyEngineSet() {
-  if (S.sys && S.sys.cpp_only) {
-    const av = ALL_ENGINES.filter(k => S.sys.engines[k] && S.sys.engines[k].available);
-    ENGINES = av.length ? av : ["cpp"];
-  } else ENGINES = ALL_ENGINES.slice();
-}
-const enginePreference = () => (S.sys && S.sys.cpp_only ? ["cpp", "r", "python"] : ["python", "cpp", "r"]);
+const ENGINES = ["cpp"];
+const enginePreference = () => ["cpp"];
 const ENGINE_SHORT = { python: "Py", r: "R", cpp: "C++" };
 const STAGE = { loading: "Reading data", prepare: "Preparing data", forecasting: "Generating forecasts", fitting: "Fitting models",
   metrics: "Computing error measures", writing: "Writing files", done: "Done", finished: "Forecasts ready", starting: "Starting" };
@@ -123,7 +116,7 @@ const S = {
   sys: null, models: null, datasets: null,
   filter: "",
   detail: null, detailErr: null,
-  sel: { dataset: null, method: null, engine: "python" },
+  sel: { dataset: null, method: null, engine: "cpp" },
   settings: { mode: "test", horizon: "", lag: "", integer: "auto", missing: "error", max_series: "", seed: "1", workers: "1", metrics: null, origins: "1", origin_step: "", intervals: new Set() },
   params: {},
   est: null, estBusy: false, estSeq: 0, confirmLong: false,
@@ -254,7 +247,7 @@ function modelNote(m, engine) {
     runIn("When to use.", m.use),
     runIn("Caution.", m.caution, "caution"),
     el("div", { class: "kv" },
-      ALL_ENGINES.map(k => m.engines[k] && m.engines[k].supported ? el("div", {}, el("b", { text: ENGINE_NAME[k] + " engine: " }),
+      ENGINES.map(k => m.engines[k] && m.engines[k].supported ? el("div", {}, el("b", { text: ENGINE_NAME[k] + " engine: " }),
         (m.engines[k].available ? "" : "not available on this machine. ") + (m.engines[k].note || "")) : null),
       el("div", {}, el("b", { text: "Run time: " }), m.cost)),
     refList(m.refs));
@@ -282,7 +275,7 @@ const SETTING_NOTES = {
   integer: ["Round to integers", "Rounds forecasts to the nearest integer. For count data (car_parts, M5, ...) the catalogue turns this ON, as in the reference study. Intermittent-demand methods forecast a flat demand rate (often below 0.5); rounding turns it into 0 and every forecast becomes 0."],
   missing: ["Missing values", "What to do about missing values in the training part. By default the run does not start, because the choice affects the results and we do not change data silently."],
   seed: ["Seed", "Reproducibility for methods that involve randomness. Most classical methods are deterministic; the seed is still written to the manifest."],
-  workers: ["Workers", "In the Python engine, series are run in this many parallel processes. The C++ engine uses this many threads (1 = all CPU cores). The R engine runs on a single core on Windows. With 8 GB of memory we suggest 1-2 for Python."],
+  workers: ["Workers", "The C++ engine uses this many threads (1 = all CPU cores)."],
   metrics: ["Measures", "The error measures to compute. Hover over a measure name to see its definition and what to watch out for."],
   origins: ["Forecast origins (rolling origin)", "With more than one origin the model is fitted and evaluated several times: at the usual split, and again with the last step, 2 x step, ... observations removed. Each fit sees only the data before its origin. Per-series measures are the mean over the origins, which gives steadier rankings than a single split (Tashman, 2000). The run takes about as many times longer. Series shorter than horizon + 2 + (origins - 1) x step are left out."],
   intervals: ["Prediction intervals", "Adds prediction intervals at the chosen levels and scores them (coverage, MSIS, weighted quantile loss). The intervals are split-conformal: the model is also fitted one horizon earlier, and its errors there, scaled per series like MASE and pooled across series for each forecast step, set the interval around the final forecast. This works the same for every engine and method, costs one extra fit and leaves out series shorter than two horizons plus two."],
@@ -303,8 +296,7 @@ async function init() {
   try {
     const [sys, models, ds] = await Promise.all([api("system"), api("models"), api("datasets")]);
     S.sys = sys; S.models = models; S.datasets = ds;
-    applyEngineSet();
-    if (S.sys.cpp_only) S.sel.engine = "cpp";
+    S.sel.engine = "cpp";
   } catch (e) {
     $("#sheet").replaceChildren(el("p", { class: "note err", text: "Could not reach the server: " + e.message + ". Reload the page; if that does not help, restart the application." }));
     return;
@@ -348,7 +340,7 @@ function renderStatus() {
   $("#status").replaceChildren(compact, ...ENGINES.filter(k => sys.engines[k]).map(eng),
     el("span", { class: "st" }, el("i", { class: "dot" + (mem != null && mem < 1.5 ? " warn" : "") }), mem == null ? "Free memory unknown" : `Free memory ${nf1.format(mem)} GB`),
     el("button", { type: "button", class: "linkish", onclick: async () => {
-      try { S.sys = await api("system?refresh=1"); S.models = await api("models"); applyEngineSet(); renderStatus(); renderModel(); renderKosuDebounced(); toast("Status refreshed."); } catch (e) { toast(e.message, true); } } }, "Refresh"));
+      try { S.sys = await api("system?refresh=1"); S.models = await api("models"); renderStatus(); renderModel(); renderKosuDebounced(); toast("Status refreshed."); } catch (e) { toast(e.message, true); } } }, "Refresh"));
 }
 function bindRail() {
   $("#view-history").addEventListener("click", () => setView("history"));
@@ -675,7 +667,7 @@ const sourceLine = src => `Data fetched from ${src.title || src.id} at ${String(
 
 // ================================================================================================ 2 MODEL
 // UI review H1/H3: a compact list with search, filter chips, a "Suggested for <dataset>" group on top and the models that
-// need extra packages folded away. Each row has its own engine choice.
+// need extra packages folded away. Each row shows its engine (C++).
 // Owner's decision (29 Nov 2026): the app is simple by default: one model, one run, so the list is a single-choice list
 // (radio semantics, one Tab stop, Up/Down between rows). With the comparison add-on on (Past runs; saved in the runs
 // folder's _settings.json) it becomes a checkbox list: several ticked models make a study, one server job running them in
@@ -744,15 +736,15 @@ function renderModel() {
     onclick: () => { click(); requestAnimationFrame(() => { const b = $$("#model .chip").find(x => x.textContent === label); if (b) b.focus(); }); } }, label);
   const ds = S.sel.dataset ? dsName(S.sel.dataset) : null;
   sec.replaceChildren(
-    ...secHead("model", 3, "Model", S.addon ? `Tick one method, or several to compare them in one study (comparison add-on). Its explanation appears ${noteWhere()}; each row has its own engine choice.`
-      : `Choose one method. Its explanation appears ${noteWhere()}; each row has its own engine choice.`),
+    ...secHead("model", 3, "Model", S.addon ? `Tick one method, or several to compare them in one study (comparison add-on). Its explanation appears ${noteWhere()}; each row shows the engine that runs it (C++).`
+      : `Choose one method. Its explanation appears ${noteWhere()}; each row shows the engine that runs it (C++).`),
     ENGINES.length < 2 ? null : el("p", { class: "eng-legend" }, el("span", { class: "eng", "aria-pressed": "true" }, "Py"), "engine that will run it", el("span", { class: "eng" }, "R"), "other engine on offer",
       el("span", { class: "eng no" }, "C++"), "not offered", el("span", { class: "eng miss" }, "R"), "not installed"),
     el("div", { class: "toolbar mtools" },
       el("input", { type: "search", class: "search", placeholder: "Search: name or idea", "aria-label": "Search models", value: S.mf.q,
         oninput: ev => { S.mf.q = ev.target.value; renderModelList(); } }),
       el("div", { class: "chips-row", role: "group", "aria-label": "Filter models" },
-        S.sys.cpp_only ? null : chip("Available only", S.mf.avail, () => { S.mf.avail = !S.mf.avail; renderModel(); }, "Hide the models that need packages this computer does not have"),
+        chip("Available only", S.mf.avail, () => { S.mf.avail = !S.mf.avail; renderModel(); }, "Hide the models whose library this computer does not have"),
         ENGINES.length < 2 ? null : ENGINES.map(k => chip(ENGINE_SHORT[k], S.mf.eng.has(k), () => { S.mf.eng.has(k) ? S.mf.eng.delete(k) : S.mf.eng.add(k); renderModel(); }, `Only models the ${ENGINE_NAME[k]} engine offers`)),
         ds ? chip("Suggested for this data", S.mf.suggested, () => { S.mf.suggested = !S.mf.suggested; renderModel(); }, `Only the models suggested for ${ds}`) : null)),
     el("div", { id: "mlist" }),
@@ -778,8 +770,7 @@ function renderModelList() {
     if (ms.length) blocks.push(el("div", { class: "group" }, el("h3", { text: g.title }), el("p", { text: g.text }), ms.map(m => mrow(m))));
   }
   if (hidden.length) blocks.push(el("details", { class: "group unavail" }, el("summary", { text: `${hidden.length} model${hidden.length === 1 ? " needs" : "s need"} extra packages` }),
-    el("p", { text: S.sys.cpp_only ? "These need the Python engine (or R), which this package does not include; they work from a source installation (see the README). Their notes say which engine they need."
-      : "These are not installed on this computer; their notes say which package or engine they need." }), hidden.map(m => mrow(m, sug.get(m.id)))));
+    el("p", { text: "Their library is not on this computer (the C++ engine's tsfcore, LightGBM's or CatBoost's; see the README)." }), hidden.map(m => mrow(m, sug.get(m.id)))));
   host.replaceChildren(blocks.length ? roving(el("div", { class: "groups", role: S.addon ? "group" : "radiogroup", "aria-label": "Models" }, blocks), `.mrow[role=${rowRole()}]`)
     : el("p", { class: "empty", text: "No model matches the search and filters." }));
   restoreFocus("#model .mrow", focusId);
@@ -993,7 +984,7 @@ async function loadSettings(m) {
   const c = m.config || {}, dsId = m.dataset && m.dataset.id;
   if (!dsId || !entry(dsId)) { toast(`The dataset of this run (${dsId || "?"}) is not available in this data folder.`, true); return; }
   if (!model(c.method)) { toast(`The method of this run (${c.method}) is not known to this version.`, true); return; }
-  S.sel.engine = c.engine || "python";
+  S.sel.engine = ENGINES.includes(c.engine) ? c.engine : "cpp";
   selectModel(c.method, true);
   await selectDataset(dsId, true);
   const str = v => (v == null ? "" : String(v));
@@ -2045,7 +2036,7 @@ function drawPoints(g, pts, col, focusOf, surf, muted) {
 }
 
 // ================================================================================================ Learn
-// The browser edition's Learn tab in this app: the models an available engine offers (in the package: the C++ engine's), every
+// The browser edition's Learn tab in this app: the models the C++ engine offers on this computer, every
 // measure, the series features and the references, from the server (GET /api/learn, built from models_info like web/learn.json).
 S.learn = { data: null, err: null, q: "" };
 const learnNote = () => el("div", {}, el("h3", { text: "Learn" }),
@@ -2086,8 +2077,7 @@ async function renderLearn() {
     oninput: ev => { S.learn.q = ev.target.value; filterLearn(); } });
   host.replaceChildren(el("section", { class: "sec learn" },
     el("h2", {}, "Learn"),
-    el("p", { class: "lead", text: L.cpp_only ? "The models of this package (C++ engine), the measures and the series features: how each works, when to use it, what to watch for, and the references."
-      : "The models the engines of this installation offer, the measures and the series features: how each works, when to use it, what to watch for, and the references." }),
+    el("p", { class: "lead", text: "The models of the C++ engine, the measures and the series features: how each works, when to use it, what to watch for, and the references." }),
     el("div", { class: "toolbar" }, search, el("span", { class: "hint", id: "learn-count", "aria-live": "polite" })),
     el("p", { class: "ljump" }, el("a", { href: "#learn-models" }, `Models (${nModels})`), " · ", el("a", { href: "#learn-metrics" }, `Measures (${L.metrics.length})`), " · ",
       el("a", { href: "#learn-chars" }, "Series features"), " · ", el("a", { href: "#learn-refs" }, `References (${order.length})`)),

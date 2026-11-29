@@ -130,7 +130,7 @@ def estimate_global_memory(lengths: Sequence[int], lag: int, method: str, max_ob
     if peak > 0.9 * avail:
         verdict = "block"
         hint = (f"Options: use `max_obs` to keep only the last observations of each series (fewer rows), lower the lag, "
-                f"limit the number of series, or allocate more memory (Docker: .wslconfig).")
+                f"limit the number of series, or close other applications to free memory.")
     elif peak > 0.6 * avail:
         verdict, hint = "warn", "The system may start swapping; closing other applications is recommended."
     else:
