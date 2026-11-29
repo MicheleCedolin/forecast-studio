@@ -17,10 +17,12 @@ The default address is `http://127.0.0.1:8765/` (if it is busy, the next 10 port
 runs `runs/` (`$TSFSTUDIO_RUNS_DIR`), uploads `uploads/` (`$TSFSTUDIO_UPLOADS_DIR`).
 
 **Windows package: C++ engine only.** The standalone Windows package (`packaging/README.md`) contains the C++ engine only
-(with LightGBM; CatBoost is left out, its program alone is 317 MB) and the nine small datasets of `web/data` in `data\tsf`. There the Model step shows only the
-engines that are available (the C++ engine, and R if this computer has it) and chooses C++ by default; the models that
-only the Python engine offers stay in the "need extra packages" fold. For the Python and R engines, install from source
-(`README.md`). A source installation behaves like the package with `TSFSTUDIO_CPP_ONLY=1`. Without the Python engine's
+(with LightGBM; CatBoost is left out, its program alone is 317 MB) and the 28 catalogue datasets of at most 10 MB in `data\tsf`
+(`packaging/make_dist.py` downloads them from their sources at build time). There the Model step shows only the engines that are
+available (the C++ engine, and R if this computer has it) and chooses C++ by default. A model that no available engine offers is
+not listed at all, in the Model step and in Learn (owner's decision, 29 Nov 2026): the ten Python-only deep and foundation models
+and CatBoost do not appear, and there is no "need extra packages" fold. A source installation with all engines keeps the full list
+(unavailable models folded away). For the Python and R engines, install from source (`README.md`). A source installation behaves like the package with `TSFSTUDIO_CPP_ONLY=1`. Without the Python engine's
 libraries (statsforecast, catboost, lightgbm, scikit-learn) the app still starts: those methods are reported as
 unavailable with the missing package, never as an error (`tests/test_cpp_only.py`).
 
@@ -28,11 +30,20 @@ unavailable with the missing package, never as an error (`tests/test_cpp_only.py
 
 | Step | What you do | In the background |
 |---|---|---|
-| 1 Data | Choose a dataset from the list (the catalogue datasets present in the data folder and your uploads), upload a `.tsf`/`.xlsx` file, or fetch one from an **online source** (see below). The catalogue datasets not in the data folder are folded away under **More datasets from the Monash archive (download)**: name, domain, frequency, series (if known), file size and a link to the dataset's Zenodo record; download the `.zip`, unzip the `.tsf` into the data folder (**Open data folder** opens it; its path is shown) and press **Refresh** | When chosen, frequency, horizon, number of series, length, share of missing and zero values, demand pattern (ADI/CV²) and sample series are extracted automatically |
-| 2 Model | Choose one method (a single-choice list; with the comparison add-on: tick one or several for a **study**); each row has its own engine choice (Py / R / C++). Search box and filter chips (Available only, on by default; Py, R, C++; Suggested for this data). A "Suggested for &lt;dataset&gt;" group on top comes from the catalogue (the reference study's methods) and the demand profile (the Croston family when more than half of the profiled series are intermittent or lumpy) | Models whose engines are not installed are folded into "N models need extra packages". Keyboard: Up/Down between rows, Space chooses (ticks), Left/Right change the row's engine |
-| 3 Settings | Purpose (**Test a method** / **Forecast the future**), horizon, lag, number of series, rounding to integers, missing values, measures, rolling origin, prediction intervals, model-specific parameters | Defaults are the values from the reference study (catalogue data) or the file header (uploads); a changed field is highlighted and one click returns it to the default. In a study every method runs with its own default model settings |
-| 4 Run | Pre-run check (number of series, horizon, memory, time; for a study one row per model and the summed time), optional 8-series time measurement, start, cancel | A run (or study) longer than 15 minutes asks for a confirmation tick; it does not start if memory will not suffice. Progress is one progress bar ("model 2 of 5, series 40/111"); stage changes are announced to screen readers |
-| 5 Results | Summary table, forecast diagnostics, sample-series chart (real dates on the first, cut-off and last ticks; readout by mouse, touch or Left/Right on the focused chart), error distribution, per-series error table, files with one line of explanation each, **Download all (.zip)** | Everything is read from the files under `runs/<run>/`. A forecast of the future shows the chart and files only (there is nothing to score) |
+| 1 Data | Choose a dataset from the list (the catalogue datasets present in the data folder and your uploads), upload a `.tsf`/`.xlsx` file, or fetch one from an **online source** (see below). The catalogue datasets not in the data folder (in the package: the 13 above 10 MB and the two M5 files) are folded away under **More datasets from the Monash archive (download)**: name, domain, frequency, series (if known), file size and a link to the dataset's source (its Zenodo record; for M5 this repository's `data-m5` GitHub release); download it, put the `.tsf` into the data folder (**Open data folder** opens it; its path is shown) and press **Refresh** | When chosen, frequency, horizon, number of series, length, share of missing and zero values, demand pattern (ADI/CV²) and sample series are extracted automatically |
+| 2 Series features | Optional. For the dataset of step 1: tick the feature sets (Basic, catch22, tsfeatures; optionally the study's catch22 values) and press **Compute features**. Then a CSV download, the summary of every feature (folded), the values per series (folded) and the map of principal components: 2-D (choose the axes, optional loadings arrows) or 3-D (drag or arrow keys), coloured by a feature (the demand class by default), by the forecast error of a run on this dataset, or by the most accurate model per series; legend items bring a group to the front; scores download as CSV | One background job (it may run alongside a forecast run); the table is stored under `runs/_features/` and read again next time. The step is marked done in the rail once features are stored for the current choice. The C++ library computes catch22 and the heavy parts of tsfeatures, so the package needs no extra library |
+| 3 Model | Choose one method (a single-choice list; with the comparison add-on: tick one or several for a **study**); each row has its own engine choice (Py / R / C++). Search box and filter chips (Available only, on by default; Py, R, C++; Suggested for this data). A "Suggested for &lt;dataset&gt;" group on top comes from the catalogue (the reference study's methods) and the demand profile (the Croston family when more than half of the profiled series are intermittent or lumpy) | Models whose engines are not installed are folded into "N models need extra packages". Keyboard: Up/Down between rows, Space chooses (ticks), Left/Right change the row's engine |
+| 4 Settings | Purpose (**Test a method** / **Forecast the future**), horizon, lag, number of series, rounding to integers, missing values, measures, rolling origin, prediction intervals, model-specific parameters | Defaults are the values from the reference study (catalogue data) or the file header (uploads); a changed field is highlighted and one click returns it to the default. In a study every method runs with its own default model settings |
+| 5 Run | Pre-run check (number of series, horizon, memory, time; for a study one row per model and the summed time), optional 8-series time measurement, start, cancel | A run (or study) longer than 15 minutes asks for a confirmation tick; it does not start if memory will not suffice. Progress is one progress bar ("model 2 of 5, series 40/111"); stage changes are announced to screen readers |
+| 6 Results | Summary table, forecast diagnostics, sample-series chart (real dates on the first, cut-off and last ticks; readout by mouse, touch or Left/Right on the focused chart), error distribution, per-series error table, files with one line of explanation each, **Download all (.zip)** | Everything is read from the files under `runs/<run>/`. A forecast of the future shows the chart and files only (there is nothing to score) |
+
+**Learn.** The link next to Past runs opens the Learn view: the browser edition's Learn tab in this app. A search box filters
+the models and measures (by name, id or text); each model opens to its summary, how it works, when to use it, what to watch
+for, the engines that run it here, its run time and numbered references; then the measures, the series features (demand
+classes, basic features, catch22, tsfeatures, how to read the map) and the reference list with links and the **citation
+verified** tag. Only the models an available engine offers are listed (in the package: the C++ engine's 48). The content comes
+from `GET /api/learn`, built by `tsfstudio.app.learn.build_learn` from `models_info.py`, the same function that writes the
+browser edition's `web/learn.json` (`tools/build_web_learn.py`).
 
 **Margin note.** When you hover over (or focus with the keyboard) a model, a setting, a measure or a dataset, its explanation appears in the right column:
 how it works, when to use it, what to watch out for, what each engine offers, run time, references. A click (or Enter/Space on a row) **pins**
@@ -49,7 +60,7 @@ below: the checkbox model list with studies and the ranking block. The setting i
 (`{"comparison_addon": false}`; `GET/POST /api/settings`, also in `GET /api/system` under `settings`), so it is the same in every
 browser on this computer and moves with the runs. `POST /api/study` and `GET /api/rank` work whether it is on or off.
 
-**Studies (several models at once; comparison add-on).** Ticking more than one model in step 2 turns the run into a study: one server job (`POST /api/study`)
+**Studies (several models at once; comparison add-on).** Ticking more than one model in step 3 (Model) turns the run into a study: one server job (`POST /api/study`)
 runs the (method, engine) pairs one after another with the same settings, with the same progress, cancel and one-job-at-a-time rules as a
 single run. A model that fails is reported and the others still run. When the study finishes, Past runs opens with the comparison of its runs.
 One ticked model is the usual single run (`POST /api/run`, unchanged).
@@ -165,6 +176,7 @@ src/tsfstudio/app/
   server.py        HTTP layer based on http.server (the security checks are here)
   service.py       business logic: catalogue, pre-run check, job management, reading results, upload
   models_info.py   model/parameter/measure/reference schema (checked by tests against the engines' real keys)
+  learn.py         Learn content (models, measures, series features, references) for /api/learn and web/learn.json
   netfetch.py      server-side fetch of a public CSV address (online source fallback; SSRF rules)
   static/          index.html, app.css, app.js (dependency-free), fonts/, shared/ (tokens.css, format.js, livedata.js; see above)
 tools/sync_shared_ui.py   copies static/shared/ to web/shared/ and generates format.js's metric table

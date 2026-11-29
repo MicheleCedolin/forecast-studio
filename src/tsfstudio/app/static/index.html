@@ -22,15 +22,16 @@
   <nav class="rail" id="rail" aria-label="Steps">
     <ol class="steps" id="steps">
       <li><a href="#veri" data-step="veri"><span class="n">1</span><span class="lbl">Data</span></a></li>
-      <li><a href="#model" data-step="model"><span class="n">2</span><span class="lbl">Model</span></a></li>
-      <li><a href="#ayarlar" data-step="ayarlar"><span class="n">3</span><span class="lbl">Settings</span></a></li>
-      <li><a href="#kosu" data-step="kosu"><span class="n">4</span><span class="lbl">Run</span></a></li>
-      <li><a href="#sonuc" data-step="sonuc"><span class="n">5</span><span class="lbl">Results</span></a></li>
+      <li><a href="#ozellik" data-step="ozellik"><span class="n">2</span><span class="lbl">Series features</span></a></li>
+      <li><a href="#model" data-step="model"><span class="n">3</span><span class="lbl">Model</span></a></li>
+      <li><a href="#ayarlar" data-step="ayarlar"><span class="n">4</span><span class="lbl">Settings</span></a></li>
+      <li><a href="#kosu" data-step="kosu"><span class="n">5</span><span class="lbl">Run</span></a></li>
+      <li><a href="#sonuc" data-step="sonuc"><span class="n">6</span><span class="lbl">Results</span></a></li>
     </ol>
     <div class="picked" id="picked" aria-live="polite"></div>
     <div class="views">
       <button type="button" class="linkish" id="view-history">Past runs <span id="history-count"></span></button>
-      <button type="button" class="linkish" id="view-features">Series features</button>
+      <button type="button" class="linkish" id="view-learn">Learn</button>
       <button type="button" class="linkish" id="view-work" hidden>Back to workspace</button>
     </div>
     <button type="button" class="linkish quit" id="quit">Quit application</button>
@@ -39,13 +40,14 @@
   <main class="sheet" id="sheet">
     <div id="view-work-body">
       <section class="sec" id="veri" aria-labelledby="h-veri"></section>
+      <section class="sec" id="ozellik" aria-labelledby="h-ozellik"></section>
       <section class="sec" id="model" aria-labelledby="h-model"></section>
       <section class="sec" id="ayarlar" aria-labelledby="h-ayarlar"></section>
       <section class="sec" id="kosu" aria-labelledby="h-kosu"></section>
       <section class="sec" id="sonuc" aria-labelledby="h-sonuc"></section>
     </div>
     <div id="view-history-body" hidden></div>
-    <div id="view-features-body" hidden></div>
+    <div id="view-learn-body" hidden></div>
   </main>
   <footer class="foot-quit"><button type="button" class="linkish quit" id="quit-foot">Quit application</button></footer>
 

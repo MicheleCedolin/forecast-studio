@@ -70,13 +70,15 @@ ZENODO_RECORDS = {
     "sunspot_dataset_without_missing_values.tsf": 4654722, "us_births_dataset.tsf": 4656049,
 }
 # Files that are not in a Zenodo record: (url or None, why).
+M5_RELEASE = "https://github.com/MicheleCedolin/forecast-studio/releases/tag/data-m5"
+M5_NOTE = ("Built from the M5 Kaggle data (M5 Forecasting - Accuracy) with tools/m5/build_m5_tsf.py; not in the Monash "
+           "archive. Download the .tsf from this release.")
 OTHER_SOURCES = {
     "sample.tsf": ("https://github.com/rakshitha123/TSForecasting/blob/master/tsf_data/sample.tsf",
                    "Not a Monash archive dataset: the sample file of the archive's code repository (same byte size)."),
-    "m5_daily_dataset.tsf": (None, "Built in this project from the raw M5 competition CSV files (Kaggle, M5 Forecasting - "
-                                   "Accuracy) with tools/m5/build_m5_tsf.py; not in the Monash archive."),
-    "m5_item_state_daily_dataset.tsf": (None, "Built in this project from the raw M5 competition CSV files (Kaggle, M5 "
-                                              "Forecasting - Accuracy) with tools/m5/build_m5_tsf.py; not in the Monash archive."),
+    # Owner's decision (29 Nov 2026): the two M5 files are assets of this repository's GitHub release "data-m5".
+    "m5_daily_dataset.tsf": (M5_RELEASE, M5_NOTE),
+    "m5_item_state_daily_dataset.tsf": (M5_RELEASE, M5_NOTE),
 }
 
 

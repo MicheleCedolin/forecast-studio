@@ -225,13 +225,12 @@ SPECS: dict[str, dict] = {
                           "requires": ("sklearn",), "pip": "scikit-learn"},
     # 2026-11-23: simple benchmarks and fixed ETS forms from docs/RESEARCH_MODELS_METRICS.md section 1a (statsforecast 2.1.1
     # signatures verified: HistoricAverage(), WindowAverage(window_size), SeasonalWindowAverage(season_length, window_size),
-    # SeasonalExponentialSmoothingOptimized(season_length), Holt(season_length=1, error_type='A'), ZeroModel()).
+    # SeasonalExponentialSmoothingOptimized(season_length), Holt(season_length=1, error_type='A')).
     "holt_ets":          {"cls": "Holt", "group": "classical", "params": {"error_type": "A"}},
     "historic_average":  {"cls": "HistoricAverage", "group": "classical", "params": {}},
     "window_average":    {"cls": "WindowAverage", "group": "classical", "params": {"window_size": 4}},
     "seasonal_window_average": {"cls": "SeasonalWindowAverage", "group": "classical", "params": {"window_size": 2}},
     "seasonal_es":       {"cls": "SeasonalExponentialSmoothingOptimized", "group": "classical", "params": {}},
-    "zero_model":        {"cls": "ZeroModel", "group": "classical", "params": {}},
 }
 INTERMITTENT = tuple(k for k, v in SPECS.items() if v["group"] == "intermittent")
 

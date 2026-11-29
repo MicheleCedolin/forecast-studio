@@ -9,7 +9,10 @@ Python package). The Python engine's libraries (statsforecast, the CatBoost/Ligh
 scikit-learn, deep learning) are excluded in `forecast_studio.spec`; the Python engine's code stays in the repository.
 CatBoost is not included (its command-line program alone is 317 MB, mostly GPU code); it works from a source
 installation. In the package the interface offers the C++ engine (and R, if R is installed on that computer) and `run` uses
-`--engine cpp` by default. A source installation behaves the same way with `TSFSTUDIO_CPP_ONLY=1`.
+`--engine cpp` by default. The Model step and the Learn view list only the models an available engine offers: the ten
+Python-only deep and foundation models (N-HiTS, N-BEATS, LSTM, RNN, GRU, DeepAR, DeepAR (GluonTS), FFNN, WaveNet,
+Chronos-Bolt) and CatBoost do not appear (owner's decision, 29 Nov 2026). A source installation behaves the same way with
+`TSFSTUDIO_CPP_ONLY=1`.
 
 **Python and R engines:** install from source (`README.md`, Installation): `pip install -e .` plus
 `pip install statsforecast catboost lightgbm scikit-learn` for the Python engine, and R with the `forecast` and `jsonlite`
@@ -19,10 +22,13 @@ packages for the R engine (or the Docker image, `docs/DOCKER_WINDOWS.md`).
 1. Unzip the `ForecastStudio` folder anywhere outside OneDrive (for example `C:\ForecastStudio`).
 2. Double-click `ForecastStudio.exe`. A console window opens and the interface opens in the browser.
    The first start takes 10–20 seconds; later starts are faster.
-3. Nine small Monash datasets are in `data\tsf` already (NN5 weekly and daily, M1 monthly/quarterly/yearly, tourism
-   quarterly, hospital, car parts, COVID deaths). The Data step lists the other catalogue datasets under "More datasets
-   from the Monash archive (download)", each with a link to its Zenodo record: download the `.zip`, unzip the `.tsf`
-   into `data\tsf` and press Refresh. Runs are written to `runs\`, uploads to `uploads\`.
+3. The 28 catalogue datasets of at most 10 MB (about 36 MB) are in `data\tsf` already: M1, M3 and tourism (all
+   frequencies), M4 hourly/weekly/yearly, NN5 weekly/daily, hospital, car parts, COVID deaths, CIF 2016, FRED-MD,
+   bitcoin, rideshare, vehicle trips, solar/electricity/traffic weekly, KDD Cup and `sample`. The Data step lists the
+   larger ones (13 Monash datasets above 10 MB and the two M5 files) under "More datasets from the Monash archive
+   (download)", each with a link to its source: the dataset's Zenodo record (download the `.zip` and unzip the `.tsf`)
+   or, for M5, this repository's `data-m5` release (download the `.tsf`). Put the file into `data\tsf` and press
+   Refresh. Runs are written to `runs\`, uploads to `uploads\`.
 4. Command line works too: `ForecastStudio.exe run --dataset nn5_weekly --method theta`, `ForecastStudio.exe doctor`,
    `ForecastStudio.exe rank ...` (same commands as `python -m tsfstudio`).
 
@@ -48,8 +54,14 @@ cd packaging
 cd ..
 .venv-build\Scripts\python.exe packaging\make_dist.py --dist dist\ForecastStudio --version vX.Y.Z --out dist
 ```
-`make_dist.py` adds `README.txt` (from `README_dist.txt`) and the nine `.tsf` files of `web\data` to `data\tsf` (each size
-checked against the catalogue), removes folders left by test runs, and writes the zip and its `.sha256` file.
+`make_dist.py` adds `README.txt` (from `README_dist.txt`) and every catalogue dataset of at most 10 MB to `data\tsf`: the
+nine `.tsf` files of `web\data` are copied, the other 19 are downloaded by `tools/fetch_datasets.py` from their
+`source_url` in the catalogue (the Zenodo record's `.zip`, of which only the catalogue's `.tsf` is extracted; `sample.tsf`
+from the archive's GitHub) into `--data-cache` (default `build\datasets`; files already there with the right size are
+not downloaded again, and the workflow caches that folder). Every file must have exactly the catalogue's byte size; a
+failed download is tried once more, then the build fails. It then removes folders left by test runs and writes the zip
+and its `.sha256` file. Checked on 2026-11-29: all 28 files fetched from scratch in about 40 s, every size equal to the
+catalogue's (the nine of `web\data` byte-identical).
 The workflow's quick tests install the Python engine's libraries in the build environment (`requirements-build.txt`);
 they do not reach the bundle. After the PyInstaller step the workflow fails if a folder of a Python-engine library
 (statsforecast, numba, llvmlite, sklearn, catboost, lightgbm, ...) is in `dist\ForecastStudio`, prints the 15 largest
