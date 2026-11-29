@@ -52,7 +52,7 @@
     seriesChip();
     // say why the button is off
     const why = running ? "" : !engineReady ? "The button turns on when the engine has loaded." :
-      !data ? (pendingLoad ? "The button turns on when the data has been read." : "Choose an example dataset or a file of your own first.") : "";
+      !data ? (pendingLoad ? "The button turns on when the data has been read." : "Choose an example dataset, a file of your own or an online source first.") : "";
     $("runWhy").textContent = why;
     $("runWhy").hidden = !why;
   }
@@ -147,7 +147,7 @@
     }
     const info = pendingLoad.info, st = msg.stats;
     data = { name: msg.name, id: info ? info.id : msg.name.replace(/\.tsf$/i, ""), integer: !!(info && info.integer_conversion),
-             stats: st, header: msg.header, noDates: !!pendingLoad.noDates, title: info ? info.title : null };
+             stats: st, header: msg.header, noDates: !!pendingLoad.noDates, title: info ? info.title : null, live: pendingLoad.live || null };
     const len = st.len_min === st.len_max ? st.len_min + " observations each" : st.len_min + "–" + st.len_max + " observations";
     $("dataInfo").textContent = (info ? info.title + ": " : "") + st.n_series + " " + (st.frequency || "") + " series, " + len + ", " +
       pendingLoad.mb.toFixed(2) + " MB" + (st.missing_share > 0 ? ", " + (100 * st.missing_share).toFixed(1) + "% missing" : "") +
@@ -261,6 +261,48 @@
     }
   }
   $("example").addEventListener("change", (e) => loadExample(e.target.value));
+
+  // Live data from open sources (shared/livedata.js, the same code as the desktop application). Offered only while the
+  // device is online; the fetched .tsf is read like any file, and the result zip gets it plus source.json (source,
+  // request URLs, UTC fetch time) for reproducibility.
+  (function () {
+    if (!window.LiveData) return;
+    const row = $("liveRow"), box = $("liveBox"), btn = $("liveOpen");
+    const sync = () => {
+      row.hidden = !LiveData.online();
+      if (row.hidden) { box.hidden = true; btn.setAttribute("aria-expanded", "false"); }
+    };
+    sync();
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
+    btn.addEventListener("click", () => {
+      if (!box.firstChild) box.appendChild(LiveData.picker(document, { idPrefix: "wlive", onData: useLive }));
+      box.hidden = !box.hidden;
+      btn.setAttribute("aria-expanded", String(!box.hidden));
+      if (!box.hidden) { const s = $("wlive-src"); if (s) s.focus(); }
+    });
+  })();
+  const fetchedAt = (src) => src.fetched_utc.replace("T", " ").replace("Z", " UTC");
+  function useLive(r) {
+    $("example").value = "";
+    $("file").value = "";
+    resetConversion();
+    sendFile(r.tsf.name, new TextEncoder().encode(r.tsf.text).buffer,
+             { id: r.name, title: r.source.title + ", fetched " + fetchedAt(r.source), horizon: r.horizon, integer_conversion: false });
+    pendingLoad.live = r;
+  }
+  // the fetched data and where it came from, for the result files and the zip
+  function liveFiles(files) {
+    if (!data || !data.live) return files;
+    const r = data.live;
+    files[r.tsf.name] = r.tsf.text;
+    files["source.json"] = JSON.stringify(Object.assign({ file: r.tsf.name, frequency: r.frequency, horizon_default: r.horizon,
+      series: r.series.map((s) => s.name) }, r.source), null, 2) + "\n";
+    return files;
+  }
+  function liveLine() {
+    return data && data.live ? " Data fetched from " + data.live.source.title + " at " + fetchedAt(data.live.source) + " (request and time in source.json)." : "";
+  }
 
   const examplesReady = fetch("data/index.json" + V).then((r) => (r.ok ? r.json() : [])).catch(() => []).then((list) => {
     examples = list;
@@ -608,13 +650,14 @@
     const files = { "forecast_table.csv": lines.join("\n") + "\n", "forecasts.csv": run["forecasts.csv"],
                     "forecast_info.json": JSON.stringify(info, null, 2) + "\n" };
     if (run["fallbacks.csv"] && run["fallbacks.csv"].split("\n").filter((l) => l).length > 1) files["fallbacks.csv"] = run["fallbacks.csv"];
+    liveFiles(files);
     result = { future: true, files, manifest, fc, bounds, origIndex, H, dates, errors: [["series"]].concat(names.map((n) => [n])),
                estimate: msg.estimate, zipName: manifest.run_id + "_forecast" };
 
     const span = anyDate ? " (" + date(0, 0) + (H > 1 ? " to " + date(0, H - 1) : "") + " for " + names[0] + ")" : "";
     $("runInfo").textContent = manifest.dataset.id + ", " + methodName(manifest.config.method) + ": forecast of " + rows.length + " of " +
       plural(manifest.dataset.n_series_total, "series", "series") + ", " + plural(H, "step") + " after the last observation" + span +
-      ". Time on this device: " + F.duration(msg.seconds) + ".";
+      ". Time on this device: " + F.duration(msg.seconds) + "." + liveLine();
     const w = $("warnings");
     w.textContent = "";
     if (manifest.split.excluded.length)
@@ -658,7 +701,7 @@
   }
 
   function showTest(msg) {
-    const files = msg.files;
+    const files = liveFiles(Object.assign({}, msg.files));
     const manifest = parseManifest(files["manifest.json"]);
     const fc = files["forecasts.csv"].split("\n").filter((l) => l), ac = files["test_actuals.csv"].split("\n").filter((l) => l);
     const errors = parseCsv(files["errors_per_series.csv"]);
@@ -671,7 +714,7 @@
 
     $("runInfo").textContent = manifest.dataset.id + ", " + methodName(manifest.config.method) + ": " + manifest.dataset.n_series_run + " of " +
       plural(manifest.dataset.n_series_total, "series", "series") + ", horizon " + H + ". Time on this device: " + F.duration(msg.seconds) +
-      (result.estimate !== null && result.estimate !== undefined ? " (estimated " + seconds(result.estimate) + ")." : ".");
+      (result.estimate !== null && result.estimate !== undefined ? " (estimated " + seconds(result.estimate) + ")." : ".") + liveLine();
     const w = $("warnings");
     w.textContent = "";
     for (const text of manifest.warnings) w.appendChild(el("p", { class: "warning", text }));

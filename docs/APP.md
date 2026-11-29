@@ -20,8 +20,8 @@ runs `runs/` (`$TSFSTUDIO_RUNS_DIR`), uploads `uploads/` (`$TSFSTUDIO_UPLOADS_DI
 
 | Step | What you do | In the background |
 |---|---|---|
-| 1 Data | Choose one of the 43 catalogue datasets or an uploaded `.tsf`/`.xlsx` file | When chosen, frequency, horizon, number of series, length, share of missing and zero values, demand pattern (ADI/CV²) and sample series are extracted automatically |
-| 2 Model | Tick one method, or several for a **study**; each row has its own engine choice (Py / R / C++). Search box and filter chips (Available only, on by default; Py, R, C++; Suggested for this data). A "Suggested for &lt;dataset&gt;" group on top comes from the catalogue (the reference study's methods) and the demand profile (the Croston family when more than half of the profiled series are intermittent or lumpy) | Models whose engines are not installed are folded into "N models need extra packages". Keyboard: Up/Down between rows, Space ticks, Left/Right change the row's engine |
+| 1 Data | Choose one of the 43 catalogue datasets, an uploaded `.tsf`/`.xlsx` file, or fetch one from an **online source** (see below) | When chosen, frequency, horizon, number of series, length, share of missing and zero values, demand pattern (ADI/CV²) and sample series are extracted automatically |
+| 2 Model | Choose one method (a single-choice list; with the comparison add-on: tick one or several for a **study**); each row has its own engine choice (Py / R / C++). Search box and filter chips (Available only, on by default; Py, R, C++; Suggested for this data). A "Suggested for &lt;dataset&gt;" group on top comes from the catalogue (the reference study's methods) and the demand profile (the Croston family when more than half of the profiled series are intermittent or lumpy) | Models whose engines are not installed are folded into "N models need extra packages". Keyboard: Up/Down between rows, Space chooses (ticks), Left/Right change the row's engine |
 | 3 Settings | Purpose (**Test a method** / **Forecast the future**), horizon, lag, number of series, rounding to integers, missing values, measures, rolling origin, prediction intervals, model-specific parameters | Defaults are the values from the reference study (catalogue data) or the file header (uploads); a changed field is highlighted and one click returns it to the default. In a study every method runs with its own default model settings |
 | 4 Run | Pre-run check (number of series, horizon, memory, time; for a study one row per model and the summed time), optional 8-series time measurement, start, cancel | A run (or study) longer than 15 minutes asks for a confirmation tick; it does not start if memory will not suffice. Progress is one progress bar ("model 2 of 5, series 40/111"); stage changes are announced to screen readers |
 | 5 Results | Summary table, forecast diagnostics, sample-series chart (real dates on the first, cut-off and last ticks; readout by mouse, touch or Left/Right on the focused chart), error distribution, per-series error table, files with one line of explanation each, **Download all (.zip)** | Everything is read from the files under `runs/<run>/`. A forecast of the future shows the chart and files only (there is nothing to score) |
@@ -34,12 +34,19 @@ bottom panel that can be collapsed, the step rail becomes a one-line sticky step
 below 760 px the step bar shows only the step numbers. In the references, the **citation verified** tag appears only on citations that were matched against a bibliographic record page; the others
 are marked **citation to be verified** (check them before publication).
 
-**Studies (several models at once).** Ticking more than one model in step 2 turns the run into a study: one server job (`POST /api/study`)
+**Comparison add-on (off by default).** The app is one model, one run: the Model step is a single-choice list and Past runs shows the
+measures of the ticked runs side by side (mean or median, one bar chart; no ranks, tests or highlighted "best" cell). The researcher downloads
+the forecasts and compares them where they like. The checkbox **Comparison add-on** at the top of Past runs turns on the multi-model tools
+below: the checkbox model list with studies and the ranking block. The setting is kept in the runs folder, `runs/_settings.json`
+(`{"comparison_addon": false}`; `GET/POST /api/settings`, also in `GET /api/system` under `settings`), so it is the same in every
+browser on this computer and moves with the runs. `POST /api/study` and `GET /api/rank` work whether it is on or off.
+
+**Studies (several models at once; comparison add-on).** Ticking more than one model in step 2 turns the run into a study: one server job (`POST /api/study`)
 runs the (method, engine) pairs one after another with the same settings, with the same progress, cancel and one-job-at-a-time rules as a
 single run. A model that fails is reported and the others still run. When the study finishes, Past runs opens with the comparison of its runs.
 One ticked model is the usual single run (`POST /api/run`, unchanged).
 
-**Past runs, comparison and ranking.** The link in the left column lists all runs in the `runs/` folder (the lead shows only the folder name;
+**Past runs, comparison and ranking (the ranking is part of the comparison add-on).** The link in the left column lists all runs in the `runs/` folder (the lead shows only the folder name;
 the full path is in its tooltip). Two or more ticked runs are shown side by side per measure (mean or median). For comparable runs (same
 dataset, horizon, number of origins and series) `GET /api/rank?runs=a,b,c&metric=MASE&benchmark=<run>` wraps `tsfstudio.ranking`:
 
@@ -107,6 +114,28 @@ Open data and code: the Monash Forecasting Archive (Godahewa et al., 2021; verif
 (Apache-2.0) is the open-source implementation of the statistical methods in the Python engine; on the R side, the `forecast` package (Hyndman & Khandakar, 2008;
 verified) and (not verified in this session) the `tsintermittent` package can serve as a separate reference implementation for intermittent-demand methods.
 
+**Online source (live data; both editions).** Offered in the Data step only while the device is online (`navigator.onLine`); offline
+the picker is hidden (this app shows a one-line note instead) and nothing else changes. A small fixed picker per source, no API explorer:
+
+| Source | Request (example) | Frequency and gaps |
+|---|---|---|
+| ECB exchange rates via Frankfurter | `https://api.frankfurter.dev/v1/2024-11-29..2026-11-29?base=EUR&symbols=USD` | Daily business days made **calendar-daily**: a day without an ECB rate (weekend, TARGET holiday) keeps the last published rate, as the reference rate stays in force until the next one; forecast dates are true calendar days, default horizon 30 |
+| CoinGecko (public API) | `https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=365&interval=daily` | Daily 00:00 UTC prices; the extra intraday point is dropped. The free tier serves only the last 365 days (more is refused with HTTP 401), so requests are capped at 365; HTTP 429 (or, in a browser, the blocked 429 answer) gives "wait a minute" |
+| World Bank | `https://api.worldbank.org/v2/country/USA;DEU;TUR/indicator/NY.GDP.MKTP.KD.ZG?format=json&per_page=1000&date=1990:2026&page=1` (all pages) | Yearly, one series per country; empty leading/trailing years dropped, empty years inside are missing values |
+| Eurostat (JSON-stat 2.0) | `https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr?coicop18=TOTAL&unit=RCH_A&geo=EU27_2020&geo=DE&sinceTimePeriod=2000&format=JSON&lang=EN` | Monthly, quarterly or yearly; one series per area; absent cells are missing values |
+| CSV file from a web address | any `http(s)` address; pick the date column and one or more value columns | Frequency from the dates (or chosen); absent periods are missing values |
+
+The code is one framework-free module, `static/shared/livedata.js` (`LiveData`: request URLs, fetching, parsers, `.tsf` writer, picker),
+copied to `web/shared/` like the other shared files. The default horizon per frequency is daily 30, weekly 13, monthly 18, quarterly 8,
+yearly 6. The fetched data is written as a `.tsf` whose comment header records the source, every request URL and the UTC fetch time
+(*Download data (.tsf)* right after fetching). In this app it goes through the upload path (`POST /api/upload_live`): it lands in
+`uploads/` with a sidecar `<name>.source.json` (source, URLs, fetch time, parameters, notes, SHA-256), the data detail shows "Data fetched
+from X at T", and every run on it gets `"data_source": {...}` in `manifest.json` and in Results. A CSV address is first read by the
+browser (works when its server allows CORS); otherwise `POST /api/fetch` fetches it on this computer: http/https only, no user:password,
+public addresses only (loopback, private, link-local, CGNAT, multicast and reserved addresses are refused, also after each of at most 3
+redirects; without a proxy the connection goes to the very address that was checked), at most 20 MB, 20 s timeout (`app/netfetch.py`).
+The browser edition puts the `.tsf` and a `source.json` into the result zip and says "Data fetched from X at T" in Results.
+
 ## Shared look and vocabulary with the browser edition
 
 The manuscript style of this app is the brand of both editions, and its terms are canonical (Measures, Excluded, Series features, Valid
@@ -117,7 +146,7 @@ series, nRMSE (mean), Percent bias, ...). Two framework-free files hold what bot
   formatter, ISO dates, durations, metric display names and units). It works in a page and in a Web Worker (`importScripts`). Its metric
   table is generated from `models_info.METRICS_INFO`.
 
-`python tools/sync_shared_ui.py` regenerates the metric table and copies both files to `web/shared/` (the browser edition loads them from
+`static/shared/livedata.js` (online sources) is shared the same way. `python tools/sync_shared_ui.py` regenerates the metric table and copies the files to `web/shared/` (the browser edition loads them from
 there); `--check` only reports. `tests/test_app_shared_ui.py` fails if the copies differ or the table is stale. Edit only the copies under
 `src/tsfstudio/app/static/shared/`.
 
@@ -128,10 +157,12 @@ src/tsfstudio/app/
   server.py        HTTP layer based on http.server (the security checks are here)
   service.py       business logic: catalogue, pre-run check, job management, reading results, upload
   models_info.py   model/parameter/measure/reference schema (checked by tests against the engines' real keys)
-  static/          index.html, app.css, app.js (dependency-free), fonts/, shared/ (tokens.css, format.js; see above)
+  netfetch.py      server-side fetch of a public CSV address (online source fallback; SSRF rules)
+  static/          index.html, app.css, app.js (dependency-free), fonts/, shared/ (tokens.css, format.js, livedata.js; see above)
 tools/sync_shared_ui.py   copies static/shared/ to web/shared/ and generates format.js's metric table
 tests/test_app_models_info.py, tests/test_app_server.py, tests/test_app_study_rank.py (studies, ranking, future runs, zip),
-tests/test_app_shared_ui.py, tests/test_runner_future.py
+tests/test_app_shared_ui.py, tests/test_runner_future.py, tests/test_app_livedata.py (online sources on saved responses in
+tests/fixtures/live/, upload_live and data_source, /api/fetch refusals, the add-on setting)
 ```
 
 If something goes wrong, details are written to `runs/_app_errors.log`; setting the environment variable `TSFSTUDIO_APP_LOG=1` prints every HTTP request to the command

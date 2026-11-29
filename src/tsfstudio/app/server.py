@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from .service import MAX_UPLOAD, AppError, AppService, clean
+from .service import MAX_LIVE_TSF, MAX_UPLOAD, AppError, AppService, clean
 
 STATIC = Path(__file__).resolve().parent / "static"
 mimetypes.add_type("font/woff", ".woff")
@@ -66,9 +66,9 @@ class Handler(BaseHTTPRequestHandler):
         tok = self.headers.get("X-TSF-Token") or (qs.get("t") or [""])[0]
         return secrets.compare_digest(tok, self.token)
 
-    def _body_json(self) -> dict:
+    def _body_json(self, limit: int = 2_000_000) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 2_000_000:
+        if n > limit:
             raise AppError("Request body too large.", 413)
         raw = self.rfile.read(n) if n else b"{}"
         try:
@@ -153,6 +153,8 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET":
             if parts == ["system"]:
                 return self._json(s.system(refresh=q("refresh") == "1"))
+            if parts == ["settings"]:                              # app settings (comparison add-on, off by default)
+                return self._json(s.settings())
             if parts == ["models"]:
                 return self._json(s.models())
             if parts == ["datasets"]:
@@ -215,6 +217,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(s.cancel_job(parts[1]))
             if parts == ["upload"]:
                 return self._upload(qs)
+            if parts == ["settings"]:
+                return self._json(s.save_settings(self._body_json()))
+            if parts == ["upload_live"]:                           # a .tsf fetched from an online source, with its source
+                return self._json(s.upload_live(self._body_json(limit=MAX_LIVE_TSF + 1_000_000)))
+            if parts == ["fetch"]:                                 # server-side CSV fetch (public http/https only; netfetch.py)
+                return self._json(s.fetch_csv(self._body_json().get("url")))
             if parts == ["shutdown"]:
                 self._json({"ok": True})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()

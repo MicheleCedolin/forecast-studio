@@ -7,6 +7,8 @@ The canonical copies live in src/tsfstudio/app/static/shared/ (served by the loc
   tokens.css  colour, spacing and type tokens of the manuscript style, light and dark
   format.js   number, date and metric formatting (TsfFormat); its METRICS block is generated here from
               tsfstudio.app.models_info.METRICS_INFO, so metric names and units have a single source
+  livedata.js live data from open sources (ECB rates, CoinGecko, World Bank, Eurostat, CSV address): request URLs,
+              parsers, .tsf writing and the small source picker, one implementation for both editions
 The browser edition loads the copies in web/shared/. Edit the canonical files only, then run this script.
 """
 from __future__ import annotations
@@ -24,7 +26,7 @@ from tsfstudio.app import models_info as MI  # noqa: E402
 
 SRC = ROOT / "src" / "tsfstudio" / "app" / "static" / "shared"
 DST = ROOT / "web" / "shared"
-FILES = ("tokens.css", "format.js")
+FILES = ("tokens.css", "format.js", "livedata.js")
 BLOCK = re.compile(r"(  // @generated-begin METRICS[^\n]*\n)(.*?)(  // @generated-end METRICS)", re.S)
 
 
