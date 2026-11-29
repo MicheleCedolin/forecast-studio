@@ -52,7 +52,7 @@ fell back (SMAPE 0.164 = SNaive). Fixed (`season_length`, integer periods); gold
 A check after the fix, on 8 NN5 weekly series, found a median forecast difference of 3.1% from R's `tbats()`. TBATS was therefore removed from the Python
 engine on 2026-11-03 and offered again on 2026-11-25 as statsforecast's model, with this difference stated in the interface
 (`src/tsfstudio/engines/py_engine.py`, `src/tsfstudio/app/models_info.py`). For R's TBATS use the R engine or the C++ engine, whose port of
-`forecast::tbats` equals the study's R forecasts to rounding (`cpp/README.md`). The daily-set results (`golden_result.csv`) have not been examined yet.
+`forecast::tbats` equals the study's R forecasts to rounding (`cpp/README.md`). The daily-set results (`docs/reports/golden/golden_result.csv`) have not been examined yet.
 
 ### 1d. Naive2 and Comb S-H-D against R (done 2026-11-22, Windows, R 4.6.2, forecast 9.0.2)
 Reference: `tools/r_reference/m4_benchmarks.R`, which follows the official M4 benchmark code (SeasonalityTest, `decompose`,
