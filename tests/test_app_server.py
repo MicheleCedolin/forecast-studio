@@ -137,6 +137,21 @@ def test_datasets_models_and_detail(app):
     assert m["metric_defaults"] and m["ref_table"]["syntetos2005cat"]["verified"] is True
 
 
+def test_learn_endpoint(app):
+    """GET /api/learn: the Learn view's content (models an available engine offers, measures, features, references)."""
+    assert app.call("learn", token=None)[0] == 403
+    st, L = app.call("learn")
+    assert st == 200
+    _, m = app.call("models")
+    avail = {x["id"] for x in m["models"] if any(e["available"] for e in x["engines"].values())}
+    ids = [x["id"] for x in L["models"]]
+    assert set(ids) == avail and "zero_model" not in ids
+    for x in L["models"]:
+        assert x["how"] and x["use"] and x["engines"] and all(r in L["references"] for r in x["refs"])
+    assert len(L["metrics"]) == 16 and L["characteristics"]["catch22"]
+    assert all("verified" in r and "text" in r for r in L["references"].values())
+
+
 def test_estimate_and_param_validation(app):
     st, e = app.call("estimate", {"config": CFG})
     assert st == 200 and e["ok"] and e["n_series_run"] == 30 and e["horizon"] == 6 and e["runtime"]

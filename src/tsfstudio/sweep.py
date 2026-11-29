@@ -60,7 +60,7 @@ from .tsf.reader import TSFDataset, read_tsf, read_tsf_header
 
 BUNDLES = ("main", "extra", "m5")
 BENCHMARKS = ("naive", "snaive", "drift", "naive2", "ses", "theta", "comb_shd", "historic_average", "window_average",
-              "seasonal_window_average", "seasonal_es", "holt_ets", "zero_model")
+              "seasonal_window_average", "seasonal_es", "holt_ets")
 PRESETS = ("study", "benchmarks", "local", "intermittent", "global", "all")
 BAD_STATES = ("failed", "timeout", "crashed")
 STATUS = "status.json"

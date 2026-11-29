@@ -115,3 +115,26 @@ def test_cpp_engine_is_offered_for_its_methods():
         assert "cpp" in MI.MODELS[mid]["engines"], mid
     cat = {m["id"]: m for m in MI.build_catalog({"cpp": {"local": CppEngine.LOCAL_METHODS, "global": CppEngine.GLOBAL_METHODS}})}
     assert all(cat[m]["engines"]["cpp"]["available"] for m in meths)
+
+
+def test_zero_model_is_not_offered():
+    """Owner's decision (29 Nov 2026): the zero forecast benchmark is gone from the application (the C++ function stays)."""
+    from tsfstudio.engines import py_sf
+    from tsfstudio.engines.cpp_engine import CppEngine
+    from tsfstudio.sweep import BENCHMARKS
+    assert "zero_model" not in MI.MODELS
+    assert "zero_model" not in PythonEngine.LOCAL_METHODS and "zero_model" not in CppEngine.LOCAL_METHODS
+    assert "zero_model" not in py_sf.SPECS and "zero_model" not in BENCHMARKS
+
+
+def test_web_learn_json_is_built_from_the_registry():
+    """web/learn.json (browser edition) = tsfstudio.app.learn.build_learn over the C++ local methods; rerun
+    tools/build_web_learn.py after changing models_info.py."""
+    import json
+    from pathlib import Path
+    from tsfstudio.app.learn import build_learn
+    from tsfstudio.engines.cpp_engine import CppEngine
+    path = Path(__file__).resolve().parents[1] / "web" / "learn.json"
+    on_disk = json.loads(path.read_text(encoding="utf-8"))
+    assert on_disk == json.loads(json.dumps(build_learn(CppEngine.LOCAL_METHODS), ensure_ascii=False))
+    assert "zero_model" not in {m["id"] for m in on_disk["models"]}

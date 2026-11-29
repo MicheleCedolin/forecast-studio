@@ -242,7 +242,7 @@ function introNote() {
   return el("div", {},
     el("h3", { text: "Margin note" }),
     el("p", { class: "lead", text: "Hover over (or keyboard-focus) a model, setting or measure and its explanation appears here. Click or tap it (or press Enter) to pin the note; Esc unpins it." }),
-    el("p", { text: "Work through the steps: choose the data, choose the model, change settings if needed, check the pre-run summary and start the run. Every run is saved together with its settings so it can be reproduced." }),
+    el("p", { text: "Work through the steps: choose the data, look at its series features if you like, choose the model, change settings if needed, check the pre-run summary and start the run. Every run is saved together with its settings so it can be reproduced. Learn (next to Past runs) explains every model, measure and feature." }),
     el("p", { class: "hint", text: "All model explanations and references appear in this panel; references whose details have not been verified are flagged." }));
 }
 function modelNote(m, engine) {
@@ -313,11 +313,11 @@ async function init() {
   S.addon = !!(S.sys.settings && S.sys.settings.comparison_addon);
   // A run started before a reload (or in another tab) is still going on the server: pick it up again (UI review H2).
   if (S.sys.job && S.sys.job.status === "running") S.job = S.sys.job;
-  renderStatus(); renderVeri(); renderModel(); renderAyarlar(); renderKosu(); renderSonuc();
+  renderStatus(); renderVeri(); renderFeatures(); renderModel(); renderAyarlar(); renderKosu(); renderSonuc();
   if (S.job && S.job.status === "running") pollJob();
   bindRail();
   let lastW = window.innerWidth;
-  window.addEventListener("resize", debounce(() => { if (window.innerWidth !== lastW) { lastW = window.innerWidth; if (S.run && S.run.series) renderChart(false); if (S.run && S.run.hist) renderHist(); } }, 250));
+  window.addEventListener("resize", debounce(() => { if (window.innerWidth !== lastW) { lastW = window.innerWidth; if (S.run && S.run.series) renderChart(false); if (S.run && S.run.hist) renderHist(); if (S.pca.data) drawPca(); } }, 250));
   const saved = store.get("sel");
   if (saved) {
     if (saved.method && model(saved.method)) {
@@ -352,7 +352,7 @@ function renderStatus() {
 }
 function bindRail() {
   $("#view-history").addEventListener("click", () => setView("history"));
-  $("#view-features").addEventListener("click", () => setView("features"));
+  $("#view-learn").addEventListener("click", () => setView("learn"));
   $("#view-work").addEventListener("click", () => setView("work"));
   let armed = false;
   const quit = async ev => {
@@ -362,7 +362,7 @@ function bindRail() {
   };
   $("#quit").addEventListener("click", quit);
   const qf = $("#quit-foot"); if (qf) qf.addEventListener("click", quit);
-  // UI review L5: a step link also works from Past runs and Series features (it returns to the workspace first).
+  // UI review L5: a step link also works from Past runs and Learn (it returns to the workspace first).
   $$(".steps a").forEach(a => a.addEventListener("click", ev => {
     if (S.view === "work") return;
     ev.preventDefault(); setView("work");
@@ -383,7 +383,7 @@ function markStep(id) {
 }
 function updateRail() {
   const d = S.sel.dataset ? entry(S.sel.dataset) : null, m = curModel();
-  const done = { veri: !!S.sel.dataset, model: !!m, ayarlar: !!(S.sel.dataset && m), kosu: !!(S.run), sonuc: !!S.run };
+  const done = { veri: !!S.sel.dataset, ozellik: !!(S.feat.data && S.feat.data.status === "ready"), model: !!m, ayarlar: !!(S.sel.dataset && m), kosu: !!(S.run), sonuc: !!S.run };
   $$(".steps a").forEach(a => a.classList.toggle("done", !!done[a.dataset.step]));
   const p = $("#picked"); p.replaceChildren();
   if (d) p.append(el("div", {}, el("span", { text: "Data" }), el("b", { text: d.id.replace(/^upload:/, "") })));
@@ -393,12 +393,13 @@ function updateRail() {
 function setView(v) {
   if (S.view !== v) Note.unpin(false, true);          // a pinned note belongs to the view it was pinned in
   S.view = v;
-  for (const k of ["work", "history", "features"]) { $(`#view-${k}-body`).hidden = v !== k; $(`#view-${k}`).hidden = v === k; }
+  if (v !== "learn" && Note.base === learnNote) { Note.base = S.learn.prevBase || null; Note.restore(); }
+  for (const k of ["work", "history", "learn"]) { $(`#view-${k}-body`).hidden = v !== k; $(`#view-${k}`).hidden = v === k; }
   if (v !== "work") markStep(null);                    // UI review L5: no "here" step outside the workspace
   if (v === "history") renderHistory();
-  if (v === "features") renderFeatures();
+  if (v === "learn") renderLearn();
   // UI review M2: charts drawn while the workspace was hidden had no width; draw them again at the real size.
-  if (v === "work" && S.run) requestAnimationFrame(() => { if (S.run.series) renderChart(false); if (S.run.hist) renderHist(); });
+  if (v === "work") requestAnimationFrame(() => { if (S.run && S.run.series) renderChart(false); if (S.run && S.run.hist) renderHist(); if (S.pca.data) drawPca(); });
   window.scrollTo({ top: 0 });
 }
 async function refreshHistoryCount() {
@@ -479,7 +480,7 @@ function renderMoreDatasets() {
         el("span", { class: "m n", text: "Series" }), el("span", { class: "m", text: "File size" }), el("span", { class: "m", text: "Download" })),
       items.length ? items.map(d => {
         const zen = d.source_url && d.source_url.startsWith("https://zenodo.org/records/");
-        const link = d.source_url ? el("a", { href: d.source_url, target: "_blank", rel: "noopener", title: d.source_note || `${d.file} on Zenodo` }, zen ? "Zenodo" : "Source")
+        const link = d.source_url ? el("a", { href: d.source_url, target: "_blank", rel: "noopener", title: d.source_note || `${d.file} on Zenodo` }, zen ? "Zenodo" : /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\//.test(d.source_url) ? "GitHub release" : "Source")
           : el("span", { class: "pen", title: d.source_note || "", text: "no link" });
         const row = el("div", { class: "dlrow", role: "listitem", "data-id": d.id },
           el("span", { class: "t", text: d.id }), el("span", { class: "d", text: d.title || "" }),
@@ -506,7 +507,7 @@ function datasetNote(d) {
 async function selectDataset(id, silent) {
   S.sel.dataset = id; S.detail = null; S.detailErr = null; S.est = null; S.autoOff = false;
   persistSel();
-  renderDatasetList(); renderDetail(); renderModelList(); updateRail(); refreshStale();
+  renderDatasetList(); renderDetail(); renderFeatures(); renderModelList(); updateRail(); refreshStale();
   try {
     S.detail = await api("dataset/" + encodeURIComponent(id));
   } catch (e) { S.detailErr = e.message; if (!silent) toast(e.message, true); }
@@ -743,7 +744,7 @@ function renderModel() {
     onclick: () => { click(); requestAnimationFrame(() => { const b = $$("#model .chip").find(x => x.textContent === label); if (b) b.focus(); }); } }, label);
   const ds = S.sel.dataset ? dsName(S.sel.dataset) : null;
   sec.replaceChildren(
-    ...secHead("model", 2, "Model", S.addon ? `Tick one method, or several to compare them in one study (comparison add-on). Its explanation appears ${noteWhere()}; each row has its own engine choice.`
+    ...secHead("model", 3, "Model", S.addon ? `Tick one method, or several to compare them in one study (comparison add-on). Its explanation appears ${noteWhere()}; each row has its own engine choice.`
       : `Choose one method. Its explanation appears ${noteWhere()}; each row has its own engine choice.`),
     ENGINES.length < 2 ? null : el("p", { class: "eng-legend" }, el("span", { class: "eng", "aria-pressed": "true" }, "Py"), "engine that will run it", el("span", { class: "eng" }, "R"), "other engine on offer",
       el("span", { class: "eng no" }, "C++"), "not offered", el("span", { class: "eng miss" }, "R"), "not installed"),
@@ -751,7 +752,7 @@ function renderModel() {
       el("input", { type: "search", class: "search", placeholder: "Search: name or idea", "aria-label": "Search models", value: S.mf.q,
         oninput: ev => { S.mf.q = ev.target.value; renderModelList(); } }),
       el("div", { class: "chips-row", role: "group", "aria-label": "Filter models" },
-        chip("Available only", S.mf.avail, () => { S.mf.avail = !S.mf.avail; renderModel(); }, "Hide the models that need packages this computer does not have"),
+        S.sys.cpp_only ? null : chip("Available only", S.mf.avail, () => { S.mf.avail = !S.mf.avail; renderModel(); }, "Hide the models that need packages this computer does not have"),
         ENGINES.length < 2 ? null : ENGINES.map(k => chip(ENGINE_SHORT[k], S.mf.eng.has(k), () => { S.mf.eng.has(k) ? S.mf.eng.delete(k) : S.mf.eng.add(k); renderModel(); }, `Only models the ${ENGINE_NAME[k]} engine offers`)),
         ds ? chip("Suggested for this data", S.mf.suggested, () => { S.mf.suggested = !S.mf.suggested; renderModel(); }, `Only the models suggested for ${ds}`) : null)),
     el("div", { id: "mlist" }),
@@ -878,7 +879,7 @@ function field(label, input, noteBuilder, changed, reset) {
 function renderAyarlar() {
   const sec = $("#ayarlar");
   const m = curModel();
-  if (!m) { sec.replaceChildren(...secHead("ayarlar", 3, "Settings", "Choose a model first."), el("p", { class: "empty", text: "Settings appear here according to the model you choose." })); return; }
+  if (!m) { sec.replaceChildren(...secHead("ayarlar", 4, "Settings", "Choose a model first."), el("p", { class: "empty", text: "Settings appear here according to the model you choose." })); return; }
   const d = S.detail, s = S.settings;
   const global = m.task === "global";
   const dsKind = d ? (d.kind || (entry(S.sel.dataset) || {}).kind) : null;      // UI review M5
@@ -903,7 +904,7 @@ function renderAyarlar() {
     el("p", { class: "hint", text: future ? "Fits on every observation and forecasts beyond the end of the data; nothing is scored." : "Holds out the last observations of every series and scores the forecasts against them." })),
     settingNote("mode"));
   sec.replaceChildren(
-    ...secHead("ayarlar", 3, "Settings", (dsKind === "catalog" ? "Defaults come from the reference study (dataset catalogue)" : "Defaults come from the data file header") + "; edit only what you want to change."),
+    ...secHead("ayarlar", 4, "Settings", (dsKind === "catalog" ? "Defaults come from the reference study (dataset catalogue)" : "Defaults come from the data file header") + "; edit only what you want to change."),
     modeSeg,
     el("div", { class: "grid3 sub" },
       field(future ? "Steps to forecast" : "Forecast horizon", inp("horizon", "number", d && d.horizon != null ? String(d.horizon) + (dsKind === "catalog" ? " (reference study)" : " (data)") : "from dataset", { min: 1 }), settingNote("horizon"), s.horizon !== ""),
@@ -1060,7 +1061,7 @@ function preRows(est, dl) {
 function renderKosu() {
   const sec = $("#kosu");
   const m = curModel(), est = S.est, running = S.job && S.job.status === "running", study = isStudy(), future = S.settings.mode === "future";
-  const parts = [...secHead("kosu", 4, "Run", study ? "A study runs the ticked models one after another with the same settings; the pre-run check below adds up their estimated times."
+  const parts = [...secHead("kosu", 5, "Run", study ? "A study runs the ticked models one after another with the same settings; the pre-run check below adds up their estimated times."
     : "Before you start, the pre-run check shows the estimated time and memory; long runs ask for your confirmation.")];
   if (!ready()) parts.push(el("p", { class: "empty", text: "Once a dataset and a model are chosen, the pre-run check appears here." }));
   else if (!methodAvailable()) {
@@ -1245,7 +1246,7 @@ async function showSeries(name) {
 function renderSonuc() {
   const sec = $("#sonuc");
   const r = S.run;
-  const head = secHead("sonuc", 5, "Results", r && r.detail.future ? "A forecast of the future: the chart shows each series with its forecast and intervals; the files hold the forecast table."
+  const head = secHead("sonuc", 6, "Results", r && r.detail.future ? "A forecast of the future: the chart shows each series with its forecast and intervals; the files hold the forecast table."
     : "When a run finishes, the summary, diagnostics, a sample-series chart and per-series errors appear here.");
   if (!r) { sec.replaceChildren(...head, el("p", { class: "empty", text: S.job && S.job.status === "running" ? "Run in progress…" : "No results yet. Start a run or open one from Past runs." })); return; }
   const m = r.detail.manifest, d = r.detail, dg = d.diagnostics || {};
@@ -1727,35 +1728,40 @@ function featuresNote() {
     runIn("Ranking study values.", "The catch22 values stored with the ranking study came from an Rcatch22 build whose FFT was faulty (every twiddle factor equal to 1). Tick “Reproduce the study’s catch22 values” to get exactly those numbers; leave it off for correct catch22. Seven features differ between the two.", "caution"),
     el("p", { text: "Series shorter than 10 points, constant series and series with missing values get empty catch22 values." }));
 }
-async function renderFeatures() {
-  const host = $("#view-features-body");
-  const head = [el("h2", {}, "Series features"), el("p", { class: "lead", text: "Compute features for every series of the dataset chosen in step 1, look at their summary and download them." })];
+// Step 2 of the flow (owner's decision, 29 Nov 2026, as in the browser edition): the features of the dataset chosen in step 1.
+function renderFeatures() {
+  const host = $("#ozellik"); if (!host) return;
+  const head = secHead("ozellik", 2, "Series features", "Describe every series of the chosen dataset: compute its features, read their summary and see the series on a map of principal components. Optional; the forecast steps below do not need it.");
+  bindNote(head[0], featuresNote);
   if (!S.sel.dataset) {
-    host.replaceChildren(el("section", { class: "sec" }, head, el("p", { class: "empty", text: "Choose a dataset in the workspace first (step 1, Data)." })));
+    S.feat.data = null; S.pca.data = null;
+    host.replaceChildren(...head, el("p", { class: "empty", text: "Choose a dataset in step 1 first." }));
+    updateRail();
     return;
   }
-  const ds = S.sel.dataset.replace(/^upload:/, "");
+  if (S.feat.ds !== S.sel.dataset) { S.feat.ds = S.sel.dataset; S.pca.focus = null; }
+  const ds = dsName(S.sel.dataset);
   const setBoxes = FSETS.map(([k, l, help]) => bindNote(el("label", { class: "chk" }, el("input", { type: "checkbox", checked: S.feat.sets.has(k),
     onchange: ev => { ev.target.checked ? S.feat.sets.add(k) : S.feat.sets.delete(k); loadFeatures(); } }), " " + l),
     () => el("div", {}, el("h3", { text: l }), el("p", { text: help }))));
-  const study = bindNote(el("label", { class: "chk" }, el("input", { type: "checkbox", checked: S.feat.study, disabled: !S.feat.sets.has("catch22"),
+  const study = bindNote(el("label", { class: "chk", id: "feat-study" }, el("input", { type: "checkbox", checked: S.feat.study, disabled: !S.feat.sets.has("catch22"),
     onchange: ev => { S.feat.study = ev.target.checked; loadFeatures(); } }), " Reproduce the study’s catch22 values"), featuresNote);
-  host.replaceChildren(el("section", { class: "sec" }, head,
+  host.replaceChildren(...head,
     el("p", {}, "Dataset: ", el("b", { text: ds })),
     el("div", { class: "toolbar" }, setBoxes, study,
       el("button", { type: "button", class: "btn", id: "feat-go", disabled: !S.feat.sets.size || S.feat.busy, onclick: startFeatures }, "Compute features")),
-    el("div", { id: "feat-progress" }), el("div", { id: "feat-body" })));
-  Note.base = featuresNote; Note.restore();
-  await loadFeatures();
+    el("div", { id: "feat-progress" }), el("div", { id: "feat-body" }));
+  loadFeatures();
 }
 async function loadFeatures() {
   const btn = $("#feat-go"); if (btn) btn.disabled = !S.feat.sets.size || S.feat.busy;
-  const chk = $$("#view-features-body label.chk input"); if (chk.length) chk[chk.length - 1].disabled = !S.feat.sets.has("catch22");
-  S.feat.data = null; S.feat.err = null;
-  if (S.feat.sets.size) {
-    try { S.feat.data = await api("features?" + featQuery()); } catch (e) { S.feat.err = e.message; }
+  const chk = $("#feat-study input"); if (chk) chk.disabled = !S.feat.sets.has("catch22");
+  S.feat.data = null; S.feat.err = null; S.pca.data = null;
+  const q = featQuery(), seq = S.feat.seq = (S.feat.seq || 0) + 1;
+  if (S.feat.sets.size && S.sel.dataset) {
+    try { const d = await api("features?" + q); if (seq !== S.feat.seq) return; S.feat.data = d; } catch (e) { if (seq !== S.feat.seq) return; S.feat.err = e.message; }
   }
-  renderFeatureBody();
+  renderFeatureBody(); updateRail();
 }
 async function startFeatures() {
   try {
@@ -1778,7 +1784,7 @@ async function pollFeatures() {
   S.feat.busy = false;
   if (host) host.replaceChildren(v.status === "error" ? el("p", { class: "note err", text: v.error }) :
     v.status === "cancelled" ? el("p", { class: "hint", text: "Cancelled." }) : el("p", { class: "hint", text: `Done in ${mmss(v.elapsed)}.` }));
-  if (S.view === "features") loadFeatures();
+  loadFeatures();
 }
 function renderFeatureBody() {
   const host = $("#feat-body"); if (!host) return;
@@ -1808,11 +1814,11 @@ function renderFeatureBody() {
   host.replaceChildren(
     el("p", {}, `${fint(d.n_series)} series, ${d.columns.length} features. Stored ${F.isoDateTime(d.updated * 1000)}. `,
       el("a", { href: `/api/features/file?${featQuery()}&t=${encodeURIComponent(TOKEN)}`, download: "" }, "Download CSV")),
-    el("h3", { text: "Summary" }),
+    el("details", { class: "adv featsumfold" }, el("summary", { text: `Summary of every feature (${d.columns.length})` }),
     el("div", { class: "tablewrap featsum-wrap" }, el("table", { class: "t featsum" },
       el("colgroup", {}, el("col", { class: "c-n" }), el("col", { class: "c-cnt" }), [1, 2, 3, 4, 5].map(() => el("col", { class: "c-num" })), el("col", { class: "c-cnt" })),
       el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Feature" }), SUMCOLS.map(([h, t]) => el("th", { scope: "col", title: t || null, text: h })))),
-      groups.map(([k, l]) => el("tbody", {}, el("tr", { class: "grp" }, el("th", { colspan: 8, scope: "colgroup", text: l })), d.groups[k].map(sumRow))))),
+      groups.map(([k, l]) => el("tbody", {}, el("tr", { class: "grp" }, el("th", { colspan: 8, scope: "colgroup", text: l })), d.groups[k].map(sumRow)))))),
     // UI review L10: the wide values table is folded away; the summary above is what most readers need.
     el("details", { class: "adv featvals" }, el("summary", { text: `Values per series (first ${fint(nPrev)} series, ${d.columns.length} columns; scrolls sideways)` }),
       el("div", { class: "tablewrap tall" }, el("table", { class: "t" },
@@ -2037,7 +2043,86 @@ function drawPoints(g, pts, col, focusOf, surf, muted) {
   } };
   pass(false); pass(true); g.globalAlpha = 1;
 }
-window.addEventListener("resize", debounce(() => { if (S.view === "features") drawPca(); }, 250));
+
+// ================================================================================================ Learn
+// The browser edition's Learn tab in this app: the models an available engine offers (in the package: the C++ engine's), every
+// measure, the series features and the references, from the server (GET /api/learn, built from models_info like web/learn.json).
+S.learn = { data: null, err: null, q: "" };
+const learnNote = () => el("div", {}, el("h3", { text: "Learn" }),
+  el("p", { class: "lead", text: "How each model of this installation works, when to use it and what to watch for, with its references; the measures and the series features." }),
+  el("p", { text: "Nothing here runs a computation. The texts are the ones the margin note shows in the workspace and the browser edition's Learn tab shows." }),
+  el("p", { class: "hint", text: "“citation verified” marks a reference matched against a bibliographic record page; check the others before citing them." }));
+async function renderLearn() {
+  const host = $("#view-learn-body");
+  if (Note.base !== learnNote) S.learn.prevBase = Note.base;
+  Note.base = learnNote; Note.restore();
+  if (!S.learn.data && !S.learn.err) {
+    host.replaceChildren(el("section", { class: "sec learn" }, el("h2", {}, "Learn"), el("p", { class: "empty", text: "Reading…" })));
+    try { S.learn.data = await api("learn"); } catch (e) { S.learn.err = e.message; }
+  }
+  if (S.view !== "learn") return;
+  if (S.learn.err) { host.replaceChildren(el("section", { class: "sec learn" }, el("h2", {}, "Learn"), el("p", { class: "note err", text: S.learn.err }))); return; }
+  const L = S.learn.data, order = Object.keys(L.references);
+  const cite = keys => el("span", { class: "cites" }, keys.map((k, i) => [i ? ", " : null, el("a", { href: "#ref-" + k, onclick: ev => { ev.preventDefault(); jumpRef(k); } }, `[${order.indexOf(k) + 1}]`)]));
+  const dl = rows => el("dl", { class: "ldl" }, rows.filter(r => r && r[1]).map(([k, v]) => [el("dt", { text: k }), el("dd", {}, v)]));
+  const modelItem = m => el("details", { class: "litem", id: "learn-" + m.id, "data-q": `${m.id} ${m.name} ${m.summary} ${m.how} ${m.use}`.toLowerCase() },
+    el("summary", {}, el("span", { class: "ln", text: m.name }), el("span", { class: "lid", text: ` ${m.id}` }),
+      el("span", { class: "leng", text: `${m.task === "global" ? "global · " : ""}${m.engines.join(", ")}` })),
+    el("p", { class: "lead", text: m.summary }),
+    dl([["How it works", m.how], ["When to use it", m.use], ["Watch for", m.caution], ["Engines here", m.engines.join(", ")], ["Run time", m.cost],
+      ["References", m.refs.length ? cite(m.refs) : null]]));
+  const metricItem = m => el("details", { class: "litem", id: "learn-metric-" + m.id, "data-q": `${m.id} ${m.name} ${m.text}`.toLowerCase() },
+    el("summary", {}, el("span", { class: "ln", text: m.name }), el("span", { class: "lid", text: ` ${m.unit}` }), m.default ? el("span", { class: "leng", text: "default" }) : null),
+    dl([["Definition", m.text], ["Watch for", m.caution]]));
+  const ch = L.characteristics;
+  const block = (title, note, items, refKeys, open) => el("details", { class: "litem", open: !!open },
+    el("summary", {}, el("span", { class: "ln", text: title })), note ? el("p", { text: note }) : null,
+    el("dl", { class: "ldl" }, items.map(it => [el("dt", { class: "code", text: it.id }), el("dd", { text: it.text })])),
+    el("p", { class: "hint" }, "Sources: ", cite(refKeys)));
+  const nModels = L.models.length;
+  const groups = L.groups.map(g => el("div", { class: "lgroup", "data-group": g.id }, el("h4", { text: g.name }), el("p", { class: "hint", text: g.text }),
+    L.models.filter(m => m.group === g.id).map(modelItem)));
+  const search = el("input", { type: "search", class: "search", id: "learn-q", placeholder: "Search models and measures", "aria-label": "Search models and measures", value: S.learn.q,
+    oninput: ev => { S.learn.q = ev.target.value; filterLearn(); } });
+  host.replaceChildren(el("section", { class: "sec learn" },
+    el("h2", {}, "Learn"),
+    el("p", { class: "lead", text: L.cpp_only ? "The models of this package (C++ engine), the measures and the series features: how each works, when to use it, what to watch for, and the references."
+      : "The models the engines of this installation offer, the measures and the series features: how each works, when to use it, what to watch for, and the references." }),
+    el("div", { class: "toolbar" }, search, el("span", { class: "hint", id: "learn-count", "aria-live": "polite" })),
+    el("p", { class: "ljump" }, el("a", { href: "#learn-models" }, `Models (${nModels})`), " · ", el("a", { href: "#learn-metrics" }, `Measures (${L.metrics.length})`), " · ",
+      el("a", { href: "#learn-chars" }, "Series features"), " · ", el("a", { href: "#learn-refs" }, `References (${order.length})`)),
+    el("h3", { id: "learn-models", text: "Models" }), groups, el("p", { class: "empty", id: "learn-none-m", hidden: true, text: "No model matches the search." }),
+    el("h3", { id: "learn-metrics", text: "Measures" }), el("div", { class: "lgroup", id: "learn-mlist" }, L.metrics.map(metricItem)),
+    el("p", { class: "empty", id: "learn-none-x", hidden: true, text: "No measure matches the search." }),
+    el("p", { class: "hint" }, "Sources of the definitions: ", cite(L.metric_refs)),
+    el("h3", { id: "learn-chars", text: "Series features" }),
+    el("div", { class: "lgroup" },
+      block("Demand pattern (four classes)", "Every series is put in one of four classes from two numbers: how often demand occurs (ADI) and how much its size varies (CV²). The intermittent-demand methods are made for the intermittent and lumpy classes.", ch.classes, ch.class_refs, true),
+      block(`Descriptive features (${ch.basic.length})`, "Simple summaries of each series, computed after leaving out missing values.", ch.basic, ch.basic_refs),
+      block(`catch22 (${ch.catch22.length} features)`, "A set of 22 features chosen from several thousand candidates for telling time series apart while overlapping little. Each is computed on the standardised series. Series with fewer than 10 observations, constant series and series with missing values get no value.", ch.catch22, ch.catch22_refs),
+      block("tsfeatures (about 40 features)", "The features of the R package tsfeatures, computed as in the ranking study: on the scaled series, with the seasonal periods of the data's frequency. Slower than the others.", ch.tsfeatures, ch.tsfeatures_refs),
+      el("details", { class: "litem" }, el("summary", {}, el("span", { class: "ln", text: "How to read the map (principal components)" })),
+        ch.map.map(t => el("p", { text: t })), el("p", { class: "hint" }, "Sources: ", cite(ch.map_refs)))),
+    el("h3", { id: "learn-refs", text: "References" }),
+    el("ol", { class: "refs lrefs" }, order.map(k => { const r = L.references[k]; return el("li", { id: "ref-" + k },
+      r.url ? el("a", { href: r.url, target: "_blank", rel: "noopener noreferrer" }, r.text) : r.text,
+      el("span", { class: "tag" + (r.verified ? " ok" : "") }, r.verified ? "citation verified" : "citation to be verified")); }))));
+  filterLearn();
+}
+function jumpRef(k) {
+  const li = document.getElementById("ref-" + k); if (!li) return;
+  li.scrollIntoView({ block: "center" }); li.classList.add("flash"); setTimeout(() => li.classList.remove("flash"), 1600);
+}
+function filterLearn() {
+  const q = S.learn.q.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
+  const hit = d => words.every(w => d.getAttribute("data-q").includes(w));
+  let nm = 0, nx = 0;
+  $$("#view-learn-body .lgroup[data-group]").forEach(g => { let k = 0; $$(".litem", g).forEach(d => { const on = hit(d); d.hidden = !on; if (on) k++; }); g.hidden = !k; nm += k; });
+  $$("#learn-mlist .litem").forEach(d => { const on = hit(d); d.hidden = !on; if (on) nx++; });
+  const L = S.learn.data;
+  $("#learn-none-m").hidden = nm > 0; $("#learn-none-x").hidden = nx > 0;
+  $("#learn-count").textContent = q ? `${nm} of ${L.models.length} models, ${nx} of ${L.metrics.length} measures` : "";
+}
 
 init();
 })();

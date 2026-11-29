@@ -1,13 +1,15 @@
 """Finish the PyInstaller output into the release folder and zip it.
 
-    python packaging/make_dist.py --dist dist/ForecastStudio --version v0.1.1 --out dist
+    python packaging/make_dist.py --dist dist/ForecastStudio --version v0.1.1 --out dist [--data-cache build/datasets]
 
-Adds README.txt (from packaging/README_dist.txt) and the nine small Monash datasets of web/data (*.tsf, about 3 MB: NN5
-weekly/daily, M1 monthly/quarterly/yearly, tourism quarterly, hospital, car parts, COVID deaths) to data/tsf, so they work
-out of the box (each file's byte size is checked against the catalogue); the other catalogue datasets are listed in the
-app's Data step with a link to their Zenodo record. Removes folders left by test runs (runs, uploads, cache, examples),
-then writes ForecastStudio-<version>-win64.zip (top folder ForecastStudio/) and prints its size and SHA-256. Used by
-.github/workflows/windows-package.yml and by hand.
+Adds README.txt (from packaging/README_dist.txt) and every catalogue dataset of at most 10 MB (28 files, about 36 MB;
+owner's decision, 29 Nov 2026) to data/tsf, so they work out of the box. The nine files of web/data are copied from there;
+the others are downloaded from their verified source (the dataset's Zenodo record in the Monash archive, or the archive's
+GitHub for `sample`) by tools/fetch_datasets.py into --data-cache (files already there with the right size are not
+downloaded again). Every .tsf must have exactly the catalogue's byte size; a failed download is tried once more, then the
+build fails. The larger datasets stay listed in the app's Data step with a link to their source. Removes folders left by
+test runs (runs, uploads, cache, examples), then writes ForecastStudio-<version>-win64.zip (top folder ForecastStudio/)
+and prints its size and SHA-256. Used by .github/workflows/windows-package.yml and by hand.
 """
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 WEB_DATA = ROOT / "web" / "data"
+DEFAULT_CACHE = ROOT / "build" / "datasets"
 
 
 def copy_datasets(dst: Path) -> list[str]:
@@ -41,8 +44,38 @@ def copy_datasets(dst: Path) -> list[str]:
         done.append(e.id)
     if not done:
         raise ValueError(f"no .tsf files in {WEB_DATA}")
-    print(f"data/tsf: {len(done)} datasets ({', '.join(done)})")
     return done
+
+
+def _fetch_module():
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import fetch_datasets
+    finally:
+        sys.path.remove(str(ROOT / "tools"))
+    return fetch_datasets
+
+
+def bundle_datasets(dst: Path, cache: Path = DEFAULT_CACHE, max_bytes: int | None = None) -> list[str]:
+    """Every catalogue dataset of at most max_bytes (default 10 MB) into dst: web/data's files are copied, the others are
+    fetched into `cache` first (tools/fetch_datasets.py) and copied from there. Raises ValueError when one cannot be
+    fetched or its size differs from the catalogue."""
+    fd = _fetch_module()
+    entries = fd.small_entries(fd.DEFAULT_MAX_BYTES if max_bytes is None else max_bytes)
+    local = set(copy_datasets(dst))
+    rest = [e for e in entries if e.id not in local]
+    try:
+        fd.fetch(Path(cache), rest)
+    except fd.FetchError as exc:
+        raise ValueError(str(exc)) from exc
+    for e in rest:
+        shutil.copy2(Path(cache) / e.file, dst / e.file)
+    for e in entries:                                   # what goes into the zip, checked once more
+        if (dst / e.file).stat().st_size != e.bytes:
+            raise ValueError(f"{e.file}: {(dst / e.file).stat().st_size:,} bytes in data/tsf, the catalogue {e.bytes:,}")
+    ids = [e.id for e in entries]
+    print(f"data/tsf: {len(ids)} datasets, {sum(e.bytes for e in entries) / 1e6:.1f} MB ({', '.join(ids)})")
+    return ids
 
 
 def main() -> int:
@@ -50,6 +83,7 @@ def main() -> int:
     ap.add_argument("--dist", required=True, help="PyInstaller output folder (contains ForecastStudio.exe)")
     ap.add_argument("--version", required=True, help="e.g. v0.1.1 or 0.1.1")
     ap.add_argument("--out", required=True, help="folder for the zip")
+    ap.add_argument("--data-cache", default=str(DEFAULT_CACHE), help="folder that keeps the downloaded datasets between builds")
     a = ap.parse_args()
     dist = Path(a.dist)
     if not (dist / "ForecastStudio.exe").is_file():
@@ -62,7 +96,7 @@ def main() -> int:
     (dist / "README.txt").write_text((ROOT / "packaging" / "README_dist.txt").read_text(encoding="utf-8").format(version=version),
                                      encoding="utf-8")
     try:
-        copy_datasets(dist / "data" / "tsf")
+        bundle_datasets(dist / "data" / "tsf", Path(a.data_cache))
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 3

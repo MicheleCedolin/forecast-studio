@@ -157,6 +157,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(s.settings())
             if parts == ["models"]:
                 return self._json(s.models())
+            if parts == ["learn"]:                                 # Learn view (texts from models_info)
+                return self._json(s.learn())
             if parts == ["datasets"]:
                 return self._json(s.datasets())
             if head == "dataset" and len(parts) == 2:
