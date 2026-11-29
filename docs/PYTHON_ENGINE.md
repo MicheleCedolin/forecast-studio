@@ -98,7 +98,7 @@ Ranking tools for comparing several runs: `python -m tsfstudio rank --run ets=ru
 
 ## All methods
 
-The 55 methods that `models_info.py` lists for the Python engine (`PythonEngine.LOCAL_METHODS` / `GLOBAL_METHODS` in
+The 54 methods that `models_info.py` lists for the Python engine (`PythonEngine.LOCAL_METHODS` / `GLOBAL_METHODS` in
 `src/tsfstudio/engines/py_engine.py`). "Needs" names the Python packages beyond numpy/scipy; the extras are defined in `pyproject.toml`
 (`pyengine`: statsforecast, catboost, lightgbm, scikit-learn; `deep`: torch, neuralforecast, gluonts[torch], chronos-forecasting).
 "R engine" says whether the R engine also offers the method. "Validation" gives a recorded check or says "not recorded here"; rows of
@@ -114,7 +114,6 @@ The 55 methods that `models_info.py` lists for the Python engine (`PythonEngine.
 | `tbats` | local | statsforecast | yes | NN5 weekly, 8 series: median forecast difference 3.1% from R |
 | `croston_classic`, `croston_sba`, `croston_optimized`, `tsb`, `imapa` | local (intermittent) | statsforecast | yes | C++ port bit-identical to this engine (`cpp/README.md`, row 4) |
 | `adida` | local (intermittent) | statsforecast | no | C++ port bit-identical to this engine (`cpp/README.md`, row 4) |
-| `zero_model` | local (intermittent) | statsforecast | no | C++ port bit-identical to this engine (`cpp/README.md`, row 7) |
 | `dotm`, `stm`, `otm`, `dstm` | local | statsforecast | yes | C++ port equal to this engine to machine precision (`cpp/README.md`, rows 4b, 8b) |
 | `auto_theta` | local | statsforecast | no | C++ port equal to this engine to machine precision (`cpp/README.md`, row 4b') |
 | `auto_ces` | local | statsforecast | yes | C++ port equal to this engine (`cpp/README.md`, row 4c) |

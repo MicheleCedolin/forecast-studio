@@ -4,7 +4,7 @@ Without the Python engine's libraries (statsforecast, catboost, lightgbm, scikit
 `engines` lists the engines without crashing, /api/models answers, and a C++ run goes through. The libraries are hidden in a
 subprocess by a meta-path finder that raises ModuleNotFoundError for them (also from importlib.util.find_spec, which is
 stricter than a plain missing package). Also: the frozen-build switch (TSFSTUDIO_CPP_ONLY=1 stands in for sys.frozen), the
-catalogue's download links and the nine datasets the package ships.
+catalogue's download links, the 28 datasets the package ships (fetched at build time) and the model list of the package.
 """
 from __future__ import annotations
 
@@ -161,6 +161,13 @@ def test_every_catalogue_entry_has_a_zenodo_record_or_a_reason():
             assert not e.source_note, e.id
     for m in cat.not_bundled:
         assert str(m.get("source_url", "")).startswith("https://zenodo.org/records/"), m["id"]
+    # The two M5 files were built in this project; they are assets of this repository's GitHub release "data-m5".
+    m5 = "https://github.com/MicheleCedolin/forecast-studio/releases/tag/data-m5"
+    for e in cat.entries:
+        if e.bundle == "m5":
+            assert e.source_url == m5 and "tools/m5/build_m5_tsf.py" in e.source_note, e.id
+        elif not e.source_url.startswith("https://zenodo.org/records/"):
+            assert e.id == "sample" and e.source_url.startswith("https://github.com/rakshitha123/TSForecasting/"), e.id
     urls = [e.source_url for e in cat.entries if e.source_url and "zenodo" in e.source_url]
     assert len(urls) == len(set(urls)), "two catalogue entries point to the same Zenodo record"
     assert C.load_catalog().get("nn5_weekly").source_url == "https://zenodo.org/records/4656125"
@@ -198,7 +205,7 @@ def test_datasets_api_lists_sources_and_no_bundle(tmp_path):
     by = {d["id"]: d for d in ds["items"]}
     assert by["hospital"]["status"] == "ok"
     assert by["m4_daily"]["status"] == "missing" and by["m4_daily"]["source_url"].startswith("https://zenodo.org/records/")
-    assert by["m5_item_store"]["source_url"] is None and "M5" in by["m5_item_store"]["source_note"]
+    assert by["m5_item_store"]["source_url"].endswith("/releases/tag/data-m5") and "M5" in by["m5_item_store"]["source_note"]
     assert all("bundle" not in d for d in ds["items"])
 
 
@@ -222,3 +229,118 @@ def test_open_data_folder_creates_it_and_reports_the_path(tmp_path, monkeypatch)
     monkeypatch.setattr(svc_mod.subprocess, "Popen", missing)
     r = svc_mod.AppService(data_dir=d, runs_dir=tmp_path / "runs", uploads_dir=tmp_path / "up").open_data_folder()
     assert r["opened"] is False and r["path"] == str(d.resolve())
+
+
+# ---------------------------------------------------------------------------------------------------- model list (package)
+DEEP = ("nhits", "nbeats", "lstm", "rnn", "gru", "deepar", "deepar_gluonts", "feed_forward", "wavenet", "chronos")
+
+
+def test_cpp_only_lists_only_models_an_available_engine_offers(tmp_path, monkeypatch):
+    """Owner's decision (29 Nov 2026): in the package a model that no available engine offers is not listed at all (the ten
+    Python-only deep/foundation models, CatBoost without its CLI); a source installation lists every model."""
+    from tsfstudio.app import models_info as MI
+    from tsfstudio.app.service import AppService
+    monkeypatch.setenv("TSFSTUDIO_CPP_ONLY", "1")
+    svc = AppService(data_dir=tmp_path, runs_dir=tmp_path / "runs", uploads_dir=tmp_path / "up")
+    models = svc.models()["models"]
+    ids = {m["id"] for m in models}
+    assert all(any(e["available"] for e in m["engines"].values()) for m in models)
+    assert not ids & set(DEEP) and "zero_model" not in ids
+    if CPP.catboost_paths() is None:
+        assert "catboost" not in ids
+    if CPP.load_lib() is not None:
+        assert {"ets", "theta", "croston_sba", "pooled_regression"} <= ids
+    learn = svc.learn()
+    assert {m["id"] for m in learn["models"]} == ids and learn["cpp_only"] is True
+    assert all(m["engines"] for m in learn["models"])
+    monkeypatch.setenv("TSFSTUDIO_CPP_ONLY", "0")
+    full = AppService(data_dir=tmp_path, runs_dir=tmp_path / "r2", uploads_dir=tmp_path / "u2").models()["models"]
+    assert len(full) == len(MI.MODELS) and set(DEEP) <= {m["id"] for m in full}
+
+
+# ---------------------------------------------------------------------------------------------------- bundled datasets
+SMALL_28 = {"m1_yearly", "m1_quarterly", "solar_weekly", "m3_other", "tourism_yearly", "cif_2016", "m3_yearly", "vehicle_trips",
+            "covid_deaths", "nn5_weekly", "tourism_quarterly", "hospital", "m3_quarterly", "m1_monthly", "electricity_weekly",
+            "car_parts", "sample", "fred_md", "tourism_monthly", "bitcoin", "traffic_weekly", "m3_monthly", "nn5_daily",
+            "m4_hourly", "m4_weekly", "m4_yearly", "rideshare", "kdd_cup"}
+
+
+def _fetch_mod():
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import fetch_datasets
+    finally:
+        sys.path.remove(str(ROOT / "tools"))
+    return fetch_datasets
+
+
+def test_package_datasets_are_the_28_of_at_most_10_mb():
+    fd = _fetch_mod()
+    es = fd.small_entries()
+    assert {e.id for e in es} == SMALL_28
+    assert sum(e.bytes for e in es) == pytest.approx(36.1e6, rel=0.01)
+    for e in es:                                  # every one has a download rule
+        assert e.source_url.startswith(("https://zenodo.org/records/", "https://github.com/rakshitha123/")), e.id
+
+
+def test_download_rules():
+    fd = _fetch_mod()
+    url, kind, _ = fd.download_urls("https://github.com/rakshitha123/TSForecasting/blob/master/tsf_data/sample.tsf", "sample.tsf")
+    assert url == "https://raw.githubusercontent.com/rakshitha123/TSForecasting/master/tsf_data/sample.tsf" and kind is None
+    url, kind, _ = fd.download_urls("https://github.com/MicheleCedolin/forecast-studio/releases/tag/data-m5", "m5_daily_dataset.tsf")
+    assert url == "https://github.com/MicheleCedolin/forecast-studio/releases/download/data-m5/m5_daily_dataset.tsf"
+    with pytest.raises(fd.FetchError):
+        fd.download_urls("https://example.org/x", "x.tsf")
+
+
+def test_fetch_extracts_checks_size_retries_and_skips_present(tmp_path, monkeypatch):
+    """Offline: Zenodo's answer is replaced by a local zip. The .tsf member is extracted and size-checked; a mismatch is
+    tried once more and then fails the fetch; a file already present with the right size is not downloaded."""
+    import zipfile
+    fd = _fetch_mod()
+    monkeypatch.setattr(fd, "WEB_DATA", tmp_path / "none")
+    e = C.load_catalog().get("m3_other")
+    good = tmp_path / "good.zip"
+    with zipfile.ZipFile(good, "w") as z:
+        z.writestr(e.file, b"x" * e.bytes)
+    bad = tmp_path / "bad.zip"
+    with zipfile.ZipFile(bad, "w") as z:
+        z.writestr(e.file, b"x" * (e.bytes - 1))
+    calls = []
+    src = {"zip": good}
+    monkeypatch.setattr(fd, "download_urls", lambda u, f: ("https://zenodo.org/fake.zip", "zip", None))
+    monkeypatch.setattr(fd, "_download", lambda url, dst, timeout=300: (calls.append(url), dst.write_bytes(src["zip"].read_bytes())))
+    dest = tmp_path / "dest"
+    assert fd.fetch(dest, [e], log=lambda *_: None, pause=0) == ["m3_other"]
+    assert (dest / e.file).stat().st_size == e.bytes and len(calls) == 1
+    fd.fetch(dest, [e], log=lambda *_: None, pause=0)                       # present: no second download
+    assert len(calls) == 1
+    (dest / e.file).unlink()
+    src["zip"] = bad
+    with pytest.raises(fd.FetchError, match="m3_other"):
+        fd.fetch(dest, [e], log=lambda *_: None, pause=0)
+    assert len(calls) == 3 and not (dest / e.file).exists()                # one retry, nothing half-written left
+
+
+def test_make_dist_bundles_28_datasets(tmp_path, monkeypatch):
+    """make_dist.bundle_datasets: web/data's nine are copied, the rest come through the fetcher's cache (stubbed here)."""
+    sys.path.insert(0, str(ROOT / "packaging"))
+    try:
+        import make_dist
+    finally:
+        sys.path.remove(str(ROOT / "packaging"))
+    fd = _fetch_mod()
+    fetched = []
+
+    def fake_fetch(dest, entries, **kw):
+        dest.mkdir(parents=True, exist_ok=True)
+        for e in entries:
+            (dest / e.file).write_bytes(b"x" * e.bytes)
+            fetched.append(e.id)
+        return [e.id for e in entries]
+    monkeypatch.setattr(fd, "fetch", fake_fetch)
+    monkeypatch.setattr(make_dist, "_fetch_module", lambda: fd)
+    ids = make_dist.bundle_datasets(tmp_path / "data" / "tsf", tmp_path / "cache")
+    assert set(ids) == SMALL_28 and len(fetched) == 19 and "nn5_weekly" not in fetched
+    rep = C.check_bundle(data_dir=tmp_path / "data" / "tsf")
+    assert set(rep["ok"]) == SMALL_28 and not rep["size_mismatch"]
