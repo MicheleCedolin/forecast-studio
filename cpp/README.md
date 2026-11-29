@@ -13,7 +13,7 @@ Linux (clusters): `bash cpp/build.sh` builds `src/tsfstudio/native/tsfcore.so` w
 batch runs and for the agreement checks on Linux.
 
 The DLL is copied to `src/tsfstudio/native/tsfcore.dll` (not in git). It links the GCC runtime statically and depends only on
-Windows system DLLs. GitHub Actions builds it with MSVC (`-Generator ""`) for the release package.
+Windows system DLLs. GitHub Actions builds it with MinGW-w64 GCC from MSYS2 for the release package (MSVC cannot compile catch22's C99 complex arithmetic, and the R agreements were measured with GCC).
 
 ## Platforms and "bit-identical"
 
