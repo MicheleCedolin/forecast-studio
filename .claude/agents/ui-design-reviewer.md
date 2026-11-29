@@ -27,5 +27,5 @@ Read the static files and server routes. If you can run the app (`python -m tsfs
 in `docs/APP.md`) and have a browser tool, take screenshots of each step. Otherwise review from code and say so.
 
 ## Output
-Write `docs/UI_REVIEW.md`: a summary, then findings ranked **High / Medium / Low**, each with location (file:line),
+Write `docs/reports/UI_REVIEW_<date>.md`: a summary, then findings ranked **High / Medium / Low**, each with location (file:line),
 what is wrong, why it matters for the user, and a concrete fix. End with the 5 changes you would make first.

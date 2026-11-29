@@ -116,7 +116,8 @@ Every port is compared with its reference implementation on real data, and the c
 | `cpp/README.md` | tsfcore: build, every ported method and its check |
 | `docs/HPC.md`, `docs/HPC_SPEED.md` | cluster set-up, batch runs, speed study |
 | `docs/DOCKER_WINDOWS.md` | Docker on Windows (R engine) |
-| `docs/RESEARCH_MODELS_METRICS.md`, `docs/UI_REVIEW*.md` | research notes on methods and measures; reviews of the interface |
+| `docs/RESEARCH_MODELS_METRICS.md` | research notes on methods and measures |
+| `docs/reports/` | dated reports: interface reviews, HPC speed test, WASM check, golden comparison tables |
 
 ## Repository layout
 
