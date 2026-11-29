@@ -1,4 +1,4 @@
-"""2026-11-22 eklemeleri: M3/M4 kıyas yöntemleri (drift, naive2, comb_shd, dotm, scum), ek metrikler, sıralama modülü."""
+"""Additions of 2026-11-22: M3/M4 benchmark methods (drift, naive2, comb_shd, dotm, scum), further metrics, the ranking module."""
 import numpy as np
 import pandas as pd
 import pytest
@@ -16,7 +16,7 @@ def seasonal_series(L=96, m=12, seed=0):
     return 100 + 0.5 * t + 20 * np.sin(2 * np.pi * t / m) + rng.normal(0, 1, L)
 
 
-# ------------------------------------------------------------------ yerleşik kıyaslar
+# ------------------------------------------------------------------ built-in benchmarks
 def test_drift_hand_example():
     np.testing.assert_allclose(M.drift(np.array([1.0, 3.0, 5.0]), 3), [7.0, 9.0, 11.0])
     np.testing.assert_allclose(M.drift(np.array([4.0]), 2), [4.0, 4.0])
@@ -34,10 +34,10 @@ def test_m4_seasonality_test_and_naive2():
     assert M.m4_seasonality_test(y, 12)
     f = M.naive2(y, 24, 12)
     assert f.shape == (24,) and np.isfinite(f).all()
-    np.testing.assert_allclose(f[:12], f[12:])                     # yeniden mevsimselleştirilmiş naif: dönemlik tekrar
-    assert np.ptp(f) > 10                                          # mevsim deseni geri konmuş
+    np.testing.assert_allclose(f[:12], f[12:])                     # reseasonalised naive: repeats every period
+    assert np.ptp(f) > 10                                          # the seasonal pattern is put back
     rng = np.random.default_rng(3)
-    w = 50 + np.cumsum(rng.normal(size=80))                        # mevsimsiz rastgele yürüyüş -> düz naif
+    w = 50 + np.cumsum(rng.normal(size=80))                        # non-seasonal random walk -> flat naive
     assert not M.m4_seasonality_test(w, 12)
     np.testing.assert_allclose(M.naive2(w, 5, 12), np.full(5, w[-1]))
     assert not M.m4_seasonality_test(y[:30], 12)                   # n < 3m
@@ -53,7 +53,7 @@ def test_holt_recovers_a_line_and_damped_flattens():
     y = 5.0 + 2.0 * np.arange(40)
     np.testing.assert_allclose(M.holt_forecast(y, 5), 5.0 + 2.0 * np.arange(40, 45), rtol=1e-4)
     fd = M.holt_forecast(y, 50, damped=True)
-    assert np.all(np.diff(fd) > 0) and np.diff(fd)[-1] < np.diff(fd)[0]   # artıyor ama sönümleniyor
+    assert np.all(np.diff(fd) > 0) and np.diff(fd)[-1] < np.diff(fd)[0]   # increasing but damped
 
 
 def test_comb_shd_shape_and_level():
@@ -70,7 +70,7 @@ def test_new_native_methods_through_engine(method):
     assert res.forecasts.shape == (4, 6) and np.isfinite(res.forecasts).all() and not res.fallbacks
 
 
-# ------------------------------------------------------------------ statsforecast tabanlı
+# ------------------------------------------------------------------ on statsforecast
 def _need_sf():
     if not S.sf_available():
         pytest.skip("statsforecast is not installed")
@@ -111,7 +111,7 @@ A = np.array([[1.0, 5.0, 0.0], [0.0, 2.0, 4.0]])
 
 def test_extra_metrics_hand_computed():
     np.testing.assert_allclose(MT.mse(F, A), [(1 + 1 + 0) / 3, (1 + 1 + 9) / 3])
-    np.testing.assert_allclose(MT.mape(F, A), [100 * (1 + 0.2) / 2, 100 * (0.5 + 0.75) / 2])      # a=0 noktaları dışarıda
+    np.testing.assert_allclose(MT.mape(F, A), [100 * (1 + 0.2) / 2, 100 * (0.5 + 0.75) / 2])      # points with a=0 left out
     np.testing.assert_allclose(MT.maape(F, A), [(np.arctan(1) + np.arctan(0.2) + 0) / 3,
                                                 (np.pi / 2 + np.arctan(0.5) + np.arctan(0.75)) / 3])
     np.testing.assert_allclose(MT.medae(F, A), [1.0, 1.0])
@@ -124,7 +124,7 @@ def test_extra_metrics_hand_computed():
 
 
 def test_rmsse_hand_computed_and_zero_scale():
-    train = [np.array([1.0, 2.0, 4.0]), np.array([3.0, 3.0, 3.0])]       # ölçek: mean([1, 4]) = 2.5 ; 0
+    train = [np.array([1.0, 2.0, 4.0]), np.array([3.0, 3.0, 3.0])]       # scale: mean([1, 4]) = 2.5 ; 0
     out = MT.rmsse(F, A, train)
     assert np.isclose(out[0], np.sqrt((2 / 3) / 2.5)) and np.isnan(out[1])
 
@@ -141,7 +141,7 @@ def test_ui_registry_covers_all_metrics():
     assert set(MT.ALL_METRICS) <= set(MI.METRICS_INFO)
 
 
-# ------------------------------------------------------------------ sıralama modülü
+# ------------------------------------------------------------------ ranking module
 def test_mean_ranks_and_friedman_match_scipy():
     from scipy import stats
     rng = np.random.default_rng(0)

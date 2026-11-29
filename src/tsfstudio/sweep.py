@@ -54,7 +54,7 @@ import pandas as pd
 from . import __version__
 from . import catalog as C
 from .estimate import format_duration
-from .metrics import ALL_METRICS, DEFAULT_METRICS
+from .metrics import DEFAULT_METRICS
 from .seasonality import seasonality_for
 from .tsf.reader import TSFDataset, read_tsf, read_tsf_header
 

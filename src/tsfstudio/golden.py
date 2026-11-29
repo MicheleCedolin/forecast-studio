@@ -1,9 +1,10 @@
-"""Altın karşılaştırma: bir motorun tahminleri, kullanıcının KENDİ R çıktılarıyla (NN5) ne kadar örtüşüyor?
+"""Golden comparison: how closely do an engine's forecasts match the study's OWN R outputs (NN5)?
 
-İki düzeyde raporlanır:
-  * tahmin düzeyi : bağıl fark (ortanca / %95 / maks.), >1e-3 fark eden seri sayısı;
-  * karar düzeyi  : ortalama SMAPE ve MASE (motor vs R) ve yüzde değişim — yani fark doğruluk ölçülerini ne kadar oynatıyor.
-Veri: `tests/golden/<ad>/` (tools/make_nn5_fixture.py üretir). Kendi çıktılarınızı eklemek için aynı klasör yapısını kullanın.
+Reported at two levels:
+  * forecasts : relative difference (median / 95 % / max), number of series differing by more than 1e-3;
+  * decisions : mean SMAPE and MASE (engine vs R) and their percentage change, i.e. how much the difference moves the
+                accuracy measures.
+Data: `tests/golden/<name>/` (written by tools/make_nn5_fixture.py). Add your own outputs with the same folder layout.
 """
 from __future__ import annotations
 
@@ -66,9 +67,9 @@ def load_case(name: str, root: Path | None = None) -> GoldenCase:
 
 def compare(engine: Engine, case: GoldenCase, methods: list[str] | None = None, workers: int = 1,
             progress=None, limit: int | None = None) -> pd.DataFrame:
-    """Motorun desteklediği ve R referansı olan her yöntem için bir satır.
+    """One row for every method the engine supports that has an R reference.
 
-    `limit`: yalnızca ilk N seri (hızlı deneme/süre ölçümü; yavaş yöntemleri tam koşudan önce yoklamak için)."""
+    `limit`: the first N series only (a quick trial / timing, to probe slow methods before a full run)."""
     if limit:
         k = int(limit)
         case = GoldenCase(case.name, case.meta, case.train[:k], case.actuals[:k], {m: f[:k] for m, f in case.forecasts.items()})

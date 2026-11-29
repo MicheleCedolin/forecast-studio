@@ -1,9 +1,9 @@
-"""R motoru: orijinal R modellerini `Rscript` ile çalıştırır.
+"""R engine: runs the R models with `Rscript`.
 
-İş protokolü (Python <-> R), temp bir klasörde:
-  yazılır  : job.json, series.bin (little-endian float64, seriler art arda)
-  okunur   : forecasts.bin (float64, SÜTUN-ana), summary.json, progress.json, error.txt
-Hiçbir `rm`/`os.system` kullanılmaz; klasör Python tarafından temizlenir (Windows/Linux uyumlu).
+Job protocol (Python <-> R), in a temporary folder:
+  written : job.json, series.bin (little-endian float64, series back to back)
+  read    : forecasts.bin (float64, COLUMN-major), summary.json, progress.json, error.txt
+No `rm`/`os.system` is used; Python removes the folder (works on Windows and Linux).
 """
 from __future__ import annotations
 
@@ -197,7 +197,7 @@ class REngine(Engine):
         arr = np.fromfile(fpath, dtype="<f8")
         if arr.size != n * h:
             raise EngineError(f"The forecast file does not have the expected size: {arr.size} != {n}x{h}")
-        forecasts = arr.reshape((n, h), order="F")       # R: as.vector(matrix) sütun-ana
+        forecasts = arr.reshape((n, h), order="F")       # R: as.vector(matrix) is column-major
         summary = json.loads((job_dir / "summary.json").read_text(encoding="utf-8")) if (job_dir / "summary.json").is_file() else {}
         notes = []
         fb = summary.get("fallbacks") or []

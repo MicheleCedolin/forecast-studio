@@ -1,14 +1,15 @@
-"""Koşucu: veri kümesi + yapılandırma -> bölme -> motor -> metrikler -> çıktı dosyaları + manifest.
+"""Runner: dataset + configuration -> split -> engine -> measures -> output files + manifest.
 
-Akış (tamamı otomatik; kullanıcı yalnızca veri kümesi ve model seçer):
-  1. `prepare`   : eksik değer politikası, eğitim/test bölmesi (son `horizon` gözlem test), çok kısa serilerin dışlanması.
-  2. `preflight` : bellek/süre tahmini (global modellerde bellek yetersizse koşu başlamadan durdurulur).
-  3. motor       : R (orijinal) ya da başka bir motor.
-  4. metrikler   : `metrics.compute_error_table` + özet.
-  5. çıktılar    : forecasts.csv/xlsx, test_actuals.csv, metrics.xlsx, fallbacks.csv, manifest.json.
+Flow (fully automatic; the user only chooses the data and the method):
+  1. `prepare`   : missing-value policy, train/test split (the last `horizon` observations are the test), exclusion of
+                   series that are too short.
+  2. `preflight` : memory/run-time estimate (for global models the run stops before it starts when memory is short).
+  3. engine      : C++, Python or R.
+  4. measures    : `metrics.compute_error_table` + summary.
+  5. outputs     : forecasts.csv/xlsx, test_actuals.csv, metrics.xlsx, fallbacks.csv, manifest.json.
 
-Yeniden üretilebilirlik: manifest; yapılandırma, veri kümesi SHA-256, tohum, motor/paket sürümleri, atlanan seriler,
-yedek (fallback) sayıları ve uyarıları kaydeder.
+Reproducibility: the manifest records the configuration, the dataset's SHA-256, the seed, engine/package versions,
+skipped series, fallback counts and warnings.
 """
 from __future__ import annotations
 
@@ -41,7 +42,7 @@ ProgressFn = Callable[[str, int, int], None]
 
 
 class RunError(RuntimeError):
-    """Koşu başlamadan ya da sırasında kullanıcıya anlatılabilir hata."""
+    """An error before or during a run that can be explained to the user."""
 
 
 @dataclass
@@ -49,25 +50,26 @@ class RunConfig:
     engine: str = "r"
     task: str = "local"                      # "local" | "global"
     method: str = "ets"
-    horizon: int | None = None               # None -> katalog/başlık
-    lag: int | None = None                   # yalnızca global
+    horizon: int | None = None               # None -> catalogue/header
+    lag: int | None = None                   # global only
     seasonality: tuple[float, ...] | None = None   # None -> frekanstan
     integer_conversion: bool | None = None   # None -> katalog girdisi (yoksa False)
-    missing_policy: str = "error"            # eğitim kısmındaki eksikler için
+    missing_policy: str = "error"            # for missing values in the training part
     params: dict = field(default_factory=dict)
     seed: int = 1
     workers: int = 1
-    max_series: int | None = None            # hızlı deneme için ilk N seri
+    max_series: int | None = None            # first N series, for a quick trial
     metrics: tuple[str, ...] = DEFAULT_METRICS
     mase_digits: int | None = None
     output_dir: str | Path | None = None
-    force: bool = False                      # bellek engelini aşar (önerilmez)
+    force: bool = False                      # overrides the memory check (not recommended)
     write_xlsx: bool = True
     origins: int = 1                         # rolling origin: number of forecast origins (1 = last H only)
     origin_step: int | None = None           # observations between origins (None -> horizon: windows do not overlap)
     intervals: tuple[int, ...] = ()          # prediction-interval levels in percent (e.g. (80, 95)); () = none
     mode: str = "test"                       # "test": hold out the last H observations and score the forecast;
                                              # "future": fit on every observation and forecast H steps beyond the data
+    xreg_path: str | None = None             # external regressors (tsfstudio.xreg); None -> <data stem>.xreg.csv if present
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -89,6 +91,29 @@ class Prepared:
     excluded: list[dict]
     missing_info: dict
     warnings: list[str]
+    xreg: list[np.ndarray] | None = None     # per series (len(train) + horizon) x k, for the methods in xreg.XREG_METHODS
+    xreg_info: dict | None = None            # names, source file and its SHA-256 (recorded in the manifest)
+
+
+def _attach_xreg(prep: "Prepared", dataset: TSFDataset, cfg: RunConfig) -> "Prepared":
+    """Builds the regressor matrices of the kept series for a method that takes external regressors (tsfstudio.xreg)."""
+    from . import xreg as XR
+    if cfg.method not in XR.XREG_METHODS:
+        if cfg.xreg_path:
+            prep.warnings.append(f"A regressor file was given, but the method '{cfg.method}' does not use external regressors; it was ignored.")
+        return prep
+    path = Path(cfg.xreg_path) if cfg.xreg_path else XR.sidecar_for(dataset.source)
+    if path is None or not path.is_file():
+        stem = Path(dataset.source).stem if dataset.source else "<data>"
+        raise RunError(f"The method '{cfg.method}' needs external regressors: put a file {stem}{XR.SIDECAR_SUFFIX} next to the "
+                       "data file (columns date, optional series_name, one column per regressor) or give its path.")
+    try:
+        table = XR.read_xreg(path, dataset.frequency)
+        prep.xreg = XR.design(table, dataset, prep.names, [len(t) for t in prep.train], prep.horizon)
+    except XR.XregError as exc:
+        raise RunError(str(exc)) from None
+    prep.xreg_info = {"names": list(table.names), "source": str(path), "sha256": _sha256(path)}
+    return prep
 
 
 @dataclass
@@ -182,9 +207,9 @@ def prepare(dataset: TSFDataset, cfg: RunConfig, entry: DatasetEntry | None = No
         warnings.append(f"{len(excluded)} series excluded (details in manifest.json -> split.excluded).")
     if test_missing:
         warnings.append(f"There are {test_missing} missing values in the test part; the measures exclude these pairs.")
-    return Prepared(kept_names, train, np.vstack(test_rows), H, seas, integer, excluded,
-                    {"policy": cfg.missing_policy, "series_with_missing": series_with_missing,
-                     "imputed_values": imputed, "test_missing_values": test_missing}, warnings)
+    return _attach_xreg(Prepared(kept_names, train, np.vstack(test_rows), H, seas, integer, excluded,
+                                 {"policy": cfg.missing_policy, "series_with_missing": series_with_missing,
+                                  "imputed_values": imputed, "test_missing_values": test_missing}, warnings), dataset, cfg)
 
 
 def prepare_future(dataset: TSFDataset, cfg: RunConfig, entry: DatasetEntry | None = None) -> Prepared:
@@ -235,9 +260,9 @@ def prepare_future(dataset: TSFDataset, cfg: RunConfig, entry: DatasetEntry | No
                         "when rounded. To see the rate forecast, turn rounding off.")
     if excluded:
         warnings.append(f"{len(excluded)} series excluded (details in manifest.json -> split.excluded).")
-    return Prepared(kept, train, np.full((len(train), H), np.nan), H, seas, integer, excluded,
-                    {"policy": cfg.missing_policy, "series_with_missing": series_with_missing, "imputed_values": imputed,
-                     "test_missing_values": 0}, warnings)
+    return _attach_xreg(Prepared(kept, train, np.full((len(train), H), np.nan), H, seas, integer, excluded,
+                                 {"policy": cfg.missing_policy, "series_with_missing": series_with_missing, "imputed_values": imputed,
+                                  "test_missing_values": 0}, warnings), dataset, cfg)
 
 
 def prepare_origins(dataset: TSFDataset, cfg: RunConfig, entry: DatasetEntry | None = None) -> tuple[Prepared, int, int]:
@@ -260,12 +285,13 @@ def prepare_origins(dataset: TSFDataset, cfg: RunConfig, entry: DatasetEntry | N
 
 # ------------------------------------------------------------------------------------------------
 def build_job(prep: Prepared, cfg: RunConfig, entry: DatasetEntry | None = None) -> EngineJob:
-    """Hazırlanmış veriden motor işi üretir (lag: yapılandırma > katalog)."""
+    """Builds the engine job from the prepared data (lag: configuration > catalogue)."""
     lag = cfg.lag
     if cfg.task == "global" and lag is None and entry is not None:
         lag = entry.lag
     job = EngineJob(task=cfg.task, method=cfg.method, train=prep.train, horizon=prep.horizon, seasonality=prep.seasonality,
-                    integer_conversion=prep.integer_conversion, lag=lag, params=cfg.params, seed=cfg.seed, workers=cfg.workers)
+                    integer_conversion=prep.integer_conversion, lag=lag, params=cfg.params, seed=cfg.seed, workers=cfg.workers,
+                    xreg=prep.xreg, xreg_names=tuple((prep.xreg_info or {}).get("names", ())))
     try:
         job.validate()
     except Exception as exc:  # noqa: BLE001
@@ -320,7 +346,7 @@ def _write_outputs(run_dir: Path, prep: Prepared, forecasts: np.ndarray, fallbac
     fb.to_csv(run_dir / "fallbacks.csv", index=False)
     out["fallbacks_csv"] = "fallbacks.csv"
 
-    # Excel'siz okunabilir metrik çıktıları (arayüz ve betikler için; xlsx kapalı olsa da yazılır)
+    # metric outputs readable without Excel (for the interface and scripts; written even when xlsx is off)
     summary.to_csv(run_dir / "summary.csv", index=False)
     out["summary_csv"] = "summary.csv"
     per_series.reset_index().to_csv(run_dir / "errors_per_series.csv", index=False)
@@ -387,7 +413,7 @@ def _new_run_dir(cfg: RunConfig, label: str) -> tuple[str, Path]:
     base = Path(cfg.output_dir) if cfg.output_dir else Path(os.environ.get("TSFSTUDIO_RUNS_DIR", "runs"))
     run_dir = base / run_id
     k = 1
-    while True:                                   # aynı saniyedeki iki koşu birbirinin çıktısını ezmesin
+    while True:                                   # two runs in the same second must not overwrite each other's output
         try:
             run_dir.mkdir(parents=True, exist_ok=False)
             return run_id, run_dir
@@ -532,6 +558,7 @@ def _run_future(dataset: TSFDataset, cfg: RunConfig, entry: DatasetEntry | None,
                   "origin_cuts": [0]},
         "future": {"first_step_dates": None if dates is None else [d[0] for d in dates[:3]], "bounds_moved_to_forecast": moved if levels else None},
         "missing": prep.missing_info,
+        "xreg": prep.xreg_info,
         "engine": {"name": eng.name, "versions": res.versions, "elapsed_sec": elapsed},
         "fallbacks": {"count": len(res.fallbacks), "fraction": frac_fb, "na_replaced": res.na_replaced},
         "estimates": {"memory": None if pre.memory is None else asdict(pre.memory),
@@ -673,6 +700,7 @@ def run(dataset: TSFDataset, cfg: RunConfig, *, entry: DatasetEntry | None = Non
                   "interval_levels": list(levels), "interval_method": "split conformal, one calibration window" if levels else None,
                   "origin_cuts": [c for c, *_ in origin_rows]},
         "missing": prep.missing_info,
+        "xreg": prep.xreg_info,
         "engine": {"name": eng.name, "versions": res.versions, "elapsed_sec": res.elapsed_sec},
         "fallbacks": {"count": len(res.fallbacks), "fraction": frac_fb, "na_replaced": res.na_replaced},
         "estimates": {

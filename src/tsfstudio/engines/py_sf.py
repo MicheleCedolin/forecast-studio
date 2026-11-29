@@ -1,16 +1,16 @@
-"""statsforecast tabanlı yerel modeller: ets, arima, tbats, dhr_arima (R `forecast` paketinin Python karşılıkları).
+"""Local models on statsforecast: ets, arima, tbats, dhr_arima (Python counterparts of the R `forecast` package).
 
-DİKKAT — bu modüldeki adaptörler statsforecast API'sine göre yazılmıştır ve geliştirme ortamında (statsforecast
-kurulu değil) ÇALIŞTIRILAMADI. Doğrulama kullanıcının makinesinde `python -m tsfstudio doctor` ve
-`python -m tsfstudio golden` ile yapılır. Hata durumunda seri başına R'daki gibi SNaive'e düşülür ve sayılır.
+The adapters follow the statsforecast API; they are checked with `python -m tsfstudio doctor` and
+`python -m tsfstudio golden` (docs/VALIDATION.md). When a model fails, that series falls back to SNaive, as in R, and
+the fallback is counted.
 
-R davranışını yakalamak için bilinçli eşlemeler (kaynak: R `forecast` belgeleri):
-  * ets   : R `ets()` frekans > 24 ise mevsimselliği yok sayar (uyarı verir) -> season_length = 1.
-  * arima : R `auto.arima(lambda = 0)` (log dönüşümü, y > 0 gerekir) -> olmadı `auto.arima()` -> olmadı mevsimsiz.
-            R varsayılanları: allowdrift = TRUE, approximation = (n > 150 veya frekans > 12), stepwise = TRUE.
-  * dhr_arima: Fourier terimleri (K = 1; orijinal kod) dış regresör, mevsimsiz auto.arima.
-statsforecast'ın sürümler arasında değişebilen anahtar kelimeleri `make_model` ile imzaya göre süzülür; atılan
-anahtarlar `DROPPED` içinde toplanır (doctor bunları raporlar) — sessizce yok sayılmaz.
+Deliberate mappings that reproduce R's behaviour (source: the R `forecast` documentation):
+  * ets   : R `ets()` ignores seasonality when the frequency is > 24 (with a warning) -> season_length = 1.
+  * arima : R `auto.arima(lambda = 0)` (log transform, needs y > 0) -> else `auto.arima()` -> else non-seasonal.
+            R defaults: allowdrift = TRUE, approximation = (n > 150 or frequency > 12), stepwise = TRUE.
+  * dhr_arima: Fourier terms (K = 1, as in the original code) as external regressors, non-seasonal auto.arima.
+statsforecast keyword arguments that change between versions are filtered against the signature by `make_model`;
+dropped keys are collected in `DROPPED` (reported by doctor), never ignored silently.
 """
 from __future__ import annotations
 
@@ -20,10 +20,10 @@ from typing import Sequence
 
 import numpy as np
 
-from .py_models import fourier_terms, snaive  # noqa: F401  (snaive: yedek)
+from .py_models import fourier_terms, snaive  # noqa: F401  (snaive: fallback)
 
 DROPPED: set[str] = set()
-ARIMA_MAX_SEASON_DEFAULT = 200      # bunun üstünde mevsimli ARIMA pratik değil; mevsimsize düşülür (R'da da sınırlar var)
+ARIMA_MAX_SEASON_DEFAULT = 200      # above this a seasonal ARIMA is impractical; falls back to non-seasonal (R has limits too)
 
 
 def sf_available() -> bool:
@@ -51,10 +51,10 @@ def has_model(name: str) -> bool:
 
 
 def make_model(cls, _strict: bool = False, **kw):
-    """Yalnızca sınıfın kabul ettiği anahtar kelimelerle örnek üretir; atılanlar DROPPED'a yazılır.
+    """Instantiates the class with only the keyword arguments it accepts; the dropped ones are written to DROPPED.
 
-    `_strict=True` (kullanıcı parametresi taşıyan yeni modeller): tanınmayan anahtar SESSİZCE atılmaz, hata verilir —
-    aksi hâlde kullanıcının seçtiği değer yok sayılıp kütüphane varsayılanıyla çalışılırdı."""
+    `_strict=True` (newer models that carry user parameters): an unknown key is not dropped silently but raises,
+    otherwise the user's value would be ignored and the library default used instead."""
     try:
         params = set(inspect.signature(cls.__init__).parameters)
     except (TypeError, ValueError):
@@ -80,8 +80,8 @@ def _mean(out) -> np.ndarray:
 
 # ------------------------------------------------------------------------------------------------
 class AdapterNote(UserWarning):
-    """Adaptörün kullanıcıya bildirmesi gereken sessiz uyarlama (ör. mevsimselliğin atılması). Motor bunları yakalayıp
-    `EngineResult.notes` içinde sayar; ekrana basılmaz."""
+    """A silent adaptation the user must be told about (e.g. seasonality dropped). The engine catches these and counts
+    them in `EngineResult.notes`; they are not printed."""
 
 
 def note(msg: str) -> None:
@@ -144,7 +144,7 @@ def _arima(y: np.ndarray, h: int, season_length: int, n_for_approx: int, freq: i
 
 
 def forecast_arima(y: np.ndarray, h: int, m: int, max_season: int = ARIMA_MAX_SEASON_DEFAULT) -> np.ndarray:
-    """R zinciri: log (lambda=0) -> ham -> mevsimsiz. Her adım başarısız olursa bir sonrakine geçilir."""
+    """R's chain: log (lambda=0) -> raw -> non-seasonal. When a step fails, the next one is tried."""
     sl = m if m <= max_season else 1
     errors: list[str] = []
     if float(np.min(y)) > 0:
@@ -164,11 +164,11 @@ def forecast_arima(y: np.ndarray, h: int, m: int, max_season: int = ARIMA_MAX_SE
 
 
 def forecast_dhr_arima(y: np.ndarray, h: int, periods: Sequence[float], K=1) -> np.ndarray:
-    """Dinamik harmonik regresyon: Fourier terimleri dış regresör, mevsimsiz auto.arima.
+    """Dynamic harmonic regression: Fourier terms as external regressors, non-seasonal auto.arima.
 
-    Orijinal R çağrısı skaler K = 1 kullanır. Çok mevsimli `msts`'te R'ın `fourier()` işlevi sürüme göre hata verip
-    seriyi sessizce SNaive'e düşürebilir; burada skaler K her periyoda uygulanır (hata yerine terim üretilir).
-    Bu bilinçli bir farktır (docs/CHANGES_R.md).
+    The original R call uses a scalar K = 1. On a multi-seasonal `msts`, R's `fourier()` can fail depending on the
+    version and send the series silently to SNaive; here the scalar K is applied to every period (terms instead of an
+    error). A deliberate difference (docs/CHANGES_R.md).
     """
     from statsforecast.models import AutoARIMA
     n = len(y)
@@ -178,12 +178,42 @@ def forecast_dhr_arima(y: np.ndarray, h: int, periods: Sequence[float], K=1) -> 
     return _mean(mdl.forecast(y=y, h=h, X=X, X_future=Xf))
 
 
+def forecast_arima_xreg(y: np.ndarray, h: int, m: int, xreg: np.ndarray, max_season: int = ARIMA_MAX_SEASON_DEFAULT) -> np.ndarray:
+    """Regression with ARIMA errors on the user's external regressors (R: auto.arima(y, xreg = X), forecast(xreg = X_f)),
+    statsforecast AutoARIMA with X / X_future. `xreg` holds the training rows followed by the h rows of the horizon.
+
+    Regressors that are constant over the training part carry no information for the fit and make the regression
+    singular; they are left out (with a note). Chain: seasonal ARIMA errors, then non-seasonal when that fails. No log
+    transform (R's default lambda = NULL)."""
+    from statsforecast.models import AutoARIMA
+    n = len(y)
+    X = np.asarray(xreg, dtype=np.float64)
+    if X.shape[0] != n + h:
+        raise ValueError(f"the regressor matrix has {X.shape[0]} rows, expected {n + h}")
+    keep = np.ptp(X[:n], axis=0) > 0
+    if not keep.all():
+        note(f"arima_xreg: {int((~keep).sum())} regressor(s) constant over the training part were left out.")
+    if not keep.any():
+        raise ValueError("every regressor is constant over the training part")
+    Xtr, Xf = X[:n, keep], X[n:, keep]
+    sl = m if m <= max_season else 1
+    errors: list[str] = []
+    for season in ((sl, 1) if sl > 1 else (1,)):
+        try:
+            mdl = make_model(AutoARIMA, season_length=season, allowdrift=True, stepwise=True,
+                             approximation=bool(n > 150 or m > 12))
+            return _mean(mdl.forecast(y=y, h=h, X=Xtr, X_future=Xf))
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"season {season}: {exc}")
+    raise RuntimeError("; ".join(errors))
+
+
 def forecast_tbats(y: np.ndarray, h: int, periods: Sequence[float]) -> np.ndarray:
     """statsforecast `AutoTBATS(season_length: int | list[int], use_boxcox=None, use_trend=None, use_damped_trend=None,
-    use_arma_errors=True)`. Varsayılanlar R `tbats()` ile aynı (Box-Cox/trend/sönümlü trend denenir, ARMA hataları açık,
-    AIC ile seçim). Belgeye göre dönemler TAM SAYIDIR; R'ın gerçek değerli dönemleri (ör. 365.25) en yakın tam sayıya
-    yuvarlanır — bilinçli bir fark (docs/CHANGES_R.md); altın karşılaştırma etkisini ölçer.
-    (Not: ilk sürümde parametre yanlışlıkla `seasonal_periods` diye gönderilip süzüldü ve her seri yedeğe düştü.)"""
+    use_arma_errors=True)`. The defaults are R `tbats()`'s (Box-Cox, trend and damped trend are tried, ARMA errors on,
+    selection by AIC). Per the documentation the periods are INTEGERS; R's real-valued periods (e.g. 365.25) are rounded
+    to the nearest integer, a deliberate difference (docs/CHANGES_R.md) whose effect the golden comparison measures.
+    (Note: the first version passed the parameter as `seasonal_periods`, it was filtered out and every series fell back.)"""
     from statsforecast.models import AutoTBATS
     sl = [max(int(round(float(p))), 1) for p in periods]
     mdl = make_model(AutoTBATS, season_length=sl if len(sl) > 1 else sl[0])
@@ -191,16 +221,16 @@ def forecast_tbats(y: np.ndarray, h: int, periods: Sequence[float]) -> np.ndarra
 
 
 # ------------------------------------------------------------------------------------------------
-# Aşama C3: ek hazır statsforecast modelleri (kullanıcı kararı 2026-11-04: "A + B").
-#   A) aralıklı talep : croston_classic, croston_sba, croston_optimized, tsb, adida, imapa
+# Phase C3: further ready-made statsforecast models (owner's decision 2026-11-04: "A + B").
+#   A) intermittent demand: croston_classic, croston_sba, croston_optimized, tsb, adida, imapa
 #   B) ek klasik      : auto_theta, auto_ces, holt_winters, mstl, auto_mfles
-# Bunlar R modellerinin çevirisi DEĞİLDİR; statsforecast'ın kendi modelleridir. R karşılığı yoktur, `golden` ile
-# sınanamaz; doğrulama `doctor` (çalışır mı, sonlu mu, yedek var mı) ve kullanıcının kendi verisindeki sonuçlarıdır.
-# İmzalar resmi belgeden doğrulandı: CrostonClassic/CrostonOptimized/ADIDA(alias, prediction_intervals),
+# These are NOT translations of R models but statsforecast's own. Without an R counterpart they cannot be checked by
+# `golden`; the checks are `doctor` (runs, finite, fallbacks) and the results on the user's own data.
+# Signatures checked against the official documentation: CrostonClassic/CrostonOptimized/ADIDA(alias, prediction_intervals),
 # AutoTheta(season_length, decomposition_type, model), AutoCES(season_length, model), HoltWinters(season_length, error_type),
 # AutoMFLES(test_size [ZORUNLU], season_length, n_windows, config, step_size, metric). CrostonSBA, TSB(alpha_d, alpha_p),
-# IMAPA ve MSTL(season_length, trend_forecaster) imzaları belge sayfasında bulunamadı (başka kaynaklardan teyit edildi);
-# imza uyuşmazlığında `make_model` anahtarı sessizce atmaz, "tanımıyor" hatası verir ve seri yedeğe düşer (nedeni yazılır).
+# The IMAPA and MSTL(season_length, trend_forecaster) signatures were not on the documentation page (confirmed elsewhere);
+# on a signature mismatch `make_model` does not drop the key silently but raises, and the series falls back (with the reason).
 # ------------------------------------------------------------------------------------------------
 SPECS: dict[str, dict] = {
     "croston_classic":   {"cls": "CrostonClassic", "group": "intermittent", "params": {}},
@@ -210,7 +240,7 @@ SPECS: dict[str, dict] = {
     "adida":             {"cls": "ADIDA", "group": "intermittent", "params": {}},
     "imapa":             {"cls": "IMAPA", "group": "intermittent", "params": {}},
     "auto_theta":        {"cls": "AutoTheta", "group": "classical", "params": {"decomposition_type": "multiplicative"}},
-    # 2026-11-22: DOTM (Fiorucci vd. 2016), M4'te güçlü kıyas ve SCUM bileşeni. İmza 2.1.1'de doğrulandı:
+    # 2026-11-22: DOTM (Fiorucci et al. 2016), a strong M4 benchmark and a SCUM component. Signature checked on 2.1.1:
     # DynamicOptimizedTheta(season_length=1, decomposition_type='multiplicative', alias, prediction_intervals).
     "dotm":              {"cls": "DynamicOptimizedTheta", "group": "classical", "params": {"decomposition_type": "multiplicative"}},
     # 2026-11-25: the three other Theta variants on their own (signatures as DynamicOptimizedTheta, verified in 2.1.1;
@@ -236,7 +266,7 @@ INTERMITTENT = tuple(k for k, v in SPECS.items() if v["group"] == "intermittent"
 
 
 def missing_requirements(method: str) -> list[str]:
-    """Yöntemin gerektirdiği ama kurulu olmayan Python paketleri (pip adlarıyla)."""
+    """Python packages the method needs that are not installed (pip names)."""
     import importlib.util
 
     def found(mod: str) -> bool:
@@ -249,7 +279,7 @@ def missing_requirements(method: str) -> list[str]:
 
 
 def usable_season(n: int, m: int, max_season: int | None = None, name: str = "") -> int:
-    """Tek dönemli modeller için kullanılacak mevsim uzunluğu; kullanılamıyorsa 1 (ve neden bildirilir)."""
+    """Season length for single-period models; 1 when it cannot be used (and the reason is reported)."""
     m = int(m)
     if m <= 1:
         return 1
@@ -263,7 +293,7 @@ def usable_season(n: int, m: int, max_season: int | None = None, name: str = "")
 
 
 def valid_periods(n: int, periods: Sequence[float]) -> list[int]:
-    """Çok mevsimli modeller için geçerli tam sayı dönemler: >= 2 ve en az iki dönem uzunluğunda veri."""
+    """Valid integer periods for multi-seasonal models: >= 2, with data at least two periods long."""
     out = sorted({int(round(float(p))) for p in periods})
     return [p for p in out if p >= 2 and 2 * p <= n]
 
@@ -276,7 +306,7 @@ def _alpha(P: dict, key: str) -> float:
 
 
 def forecast_spec(method: str, y: np.ndarray, h: int, m: int, periods: Sequence[float], params: dict | None) -> np.ndarray:
-    """SPECS içindeki bir yöntem için tahmin. `params` yalnızca yöntemin kendi anahtarlarını kullanır (başkaları yok sayılır)."""
+    """Forecast for a method in SPECS. Only the method's own keys of `params` are used (others are ignored)."""
     import statsforecast.models as SM
 
     spec = SPECS[method]
@@ -286,7 +316,7 @@ def forecast_spec(method: str, y: np.ndarray, h: int, m: int, periods: Sequence[
     kw: dict = {}
 
     if method in INTERMITTENT:
-        if not np.any(y):                       # hep sıfır: matematiksel olarak tahmin 0; kütüphane 0/0 üretebilir
+        if not np.any(y):                       # all zero: the forecast is 0; the library could produce 0/0
             return np.zeros(h)
         if method == "tsb":
             kw = {"alpha_d": _alpha(P, "alpha_d"), "alpha_p": _alpha(P, "alpha_p")}
@@ -521,9 +551,9 @@ def forecast_mapa(y: np.ndarray, h: int, periods: Sequence[float]) -> np.ndarray
 
 
 # ------------------------------------------------------------------------------------------------
-# SCUM (Petropoulos & Svetunkov, 2020, IJF 36(1)): ETS, CES, ARIMA ve DOTM tahminlerinin nokta nokta MEDYANI.
-# M4'te en iyi istatistiksel kıyaslardan biri. Bileşenlerden biri hata verirse kalanların medyanı alınır ve bildirilir;
-# ikiden az bileşen kalırsa hata (seri yedeğe düşer). Bileşenler bu motordaki ayarlarıyla çağrılır.
+# SCUM (Petropoulos & Svetunkov, 2020, IJF 36(1)): the point-wise MEDIAN of the ETS, CES, ARIMA and DOTM forecasts.
+# One of the best statistical benchmarks of M4. When a component fails, the median of the others is taken and reported;
+# with fewer than two components left it is an error (the series falls back). Components use this engine's settings.
 # ------------------------------------------------------------------------------------------------
 SCUM_COMPONENTS = ("ets", "auto_ces", "arima", "dotm")
 

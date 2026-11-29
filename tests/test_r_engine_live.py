@@ -1,10 +1,10 @@
-"""Gerçek R ile uçtan uca testler. `Rscript` yoksa atlanır; Docker imajında çalıştırılır:
+"""End-to-end tests with real R. Skipped without `Rscript`; run in the Docker image:
     docker compose run --rm studio pytest tests/test_r_engine_live.py -q
 
-1) Tüm yöntemler küçük sentetik veride çalışır ve doğru biçimde sonuç verir.
-2) NN5 haftalık altın karşılaştırma: R işçisinin tahmini, kullanıcının kendi R çıktısı ile aynı olmalı.
-   Deterministik modeller (ses, ets, theta, arima, pooled_regression) sıkı toleransla, tbats / dhr_arima daha gevşek
-   toleransla karşılaştırılır (paket sürümü farkı); sapma raporlanır.
+1) Every method runs on small synthetic data and returns results of the right shape.
+2) NN5 weekly golden comparison: the R worker's forecasts must equal the study's own R outputs.
+   Deterministic models (ses, ets, theta, arima, pooled_regression) are compared with a tight tolerance, tbats /
+   dhr_arima with a looser one (package version differences); the deviation is reported.
 """
 import shutil
 from pathlib import Path
@@ -14,7 +14,7 @@ import pytest
 
 from tsfstudio.engines import EngineJob, REngine
 
-pytestmark = pytest.mark.skipif(shutil.which("Rscript") is None, reason="Rscript yok (testler Docker imajında çalışır)")
+pytestmark = pytest.mark.skipif(shutil.which("Rscript") is None, reason="no Rscript (these tests run in the Docker image)")
 
 G = Path(__file__).parent / "golden" / "nn5_weekly"
 
@@ -66,7 +66,7 @@ def test_nn5_weekly_matches_user_r_forecasts(engine, method, rtol):
     ref = np.loadtxt(G / f"forecasts_{method}.csv", delimiter=",")
     res = engine.run(EngineJob(task="local", method=method, train=list(train), horizon=8, seasonality=(365.25 / 7,)))
     rel = np.max(np.abs(res.forecasts - ref) / np.maximum(np.abs(ref), 1e-9))
-    print(f"[altın] {method}: en büyük bağıl fark {rel:.2e}; yedek={len(res.fallbacks)}; R={res.versions.get('R')}")
+    print(f"[golden] {method}: largest relative difference {rel:.2e}; fallbacks={len(res.fallbacks)}; R={res.versions.get('R')}")
     np.testing.assert_allclose(res.forecasts, ref, rtol=rtol)
 
 

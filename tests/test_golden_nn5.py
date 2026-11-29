@@ -1,7 +1,7 @@
-"""Altın test: tsfstudio.metrics, kullanıcının gerçek R hata çıktılarını (NN5 haftalık, 111 seri) yeniden üretir.
+"""Golden test: tsfstudio.metrics reproduces the study's real R error outputs (NN5 weekly, 111 series).
 
-Kaynak: kullanıcının R kodu ile ürettiği `R Errors/nn5_weekly_<model>_errors.xlsx` (smape, msmape, mase, mae, rmse).
-Gerçek veri: test seti 8 adım; eğitim 105 hafta; mevsimsellik = 365.25/7 -> MASE gecikmesi 52.
+Source: `R Errors/nn5_weekly_<model>_errors.xlsx` written by the study's R code (smape, msmape, mase, mae, rmse).
+Real data: test set 8 steps; training 105 weeks; seasonality = 365.25/7 -> MASE lag 52.
 """
 from pathlib import Path
 

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tsfstudio"
 version = "0.1.1"
-description = "Forecast Studio: TSF veri kümeleri üzerinde tahmin modellerini seçip çalıştıran ve hata/analiz çıktısı üreten uygulama"
+description = "Forecast Studio: run statistical, machine-learning and deep forecasting methods on time-series collections and report the same error measures for each"
 requires-python = ">=3.10"
 dependencies = [
   "numpy>=1.26",
@@ -17,13 +17,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Python motorunun isteğe bağlı yöntemleri: statsforecast modelleri ve global CatBoost. scikit-learn: statsforecast'ın MFLES
-# modeli (auto_mfles) onu gerektirir ama kendi bağımlılıklarında bildirmez (kullanıcı makinesinde ImportError ile görüldü).
+# Optional methods of the Python engine: statsforecast models and the global CatBoost / LightGBM. scikit-learn: statsforecast's
+# MFLES model (auto_mfles) needs it but does not declare it (seen as an ImportError on a user's machine).
 pyengine = ["statsforecast>=2.0", "catboost>=1.2", "lightgbm>=4.0", "scikit-learn>=1.3"]
-# Derin modeller (Python motoru: nhits, nbeats, lstm, rnn, gru, deepar, deepar_gluonts, feed_forward, wavenet, chronos).
-# CPU PyTorch için: pip install torch --index-url https://download.pytorch.org/whl/cpu
+# Deep models (Python engine: nhits, nbeats, lstm, rnn, gru, deepar, deepar_gluonts, feed_forward, wavenet, chronos).
+# CPU-only PyTorch: pip install torch --index-url https://download.pytorch.org/whl/cpu
 deep = ["torch>=2.2", "neuralforecast>=3.0", "gluonts[torch]>=0.16", "chronos-forecasting>=2.0"]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.6"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -33,4 +33,23 @@ tsfstudio = ["data/*.yaml", "r/*.R", "r/lib/*.R", "app/static/*", "app/static/fo
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# src/ on the path, so the tests also run in an environment where the package is not installed (pip install -e .).
+pythonpath = ["src"]
 addopts = "-q"
+
+[tool.coverage.run]
+source = ["tsfstudio"]
+omit = ["*/tsfstudio/engines/py_deep.py", "*/tsfstudio/engines/py_gluonts.py"]   # need the optional deep extras
+
+# A first, deliberately small rule set: errors that break code at run time (syntax errors, undefined names, misused
+# comparisons). Style rules can be added later, one at a time, when the code base has been brought in line.
+[tool.ruff]
+line-length = 130
+target-version = "py310"
+extend-exclude = ["reference", "third_party", "build", "dist", ".venv-build"]
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82", "F401", "F541", "E713"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/tsfstudio/**/__init__.py" = ["F401"]   # re-exports

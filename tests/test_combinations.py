@@ -2,7 +2,6 @@
 import numpy as np
 import pytest
 
-from tsfstudio.engines import cpp_engine
 from tsfstudio.engines.base import EngineJob
 from tsfstudio.engines.registry import get_engine
 

@@ -1,9 +1,9 @@
-"""Python referans (baseline) motoru: naive ve mevsimsel naive.
+"""Python reference (baseline) engine: naive and seasonal naive.
 
-Her ortamda çalışır (R/torch gerekmez); koşucu, manifest ve metrik hattının testi ile "model yok" referansı içindir.
-Dikkat: Burada SNaive, ilk mevsimsel periyodu (min(mevsimsellik), tamsayıya kesilmiş) kullanır. R motorundaki
-`snaive(msts)` ise msts nesnesinin frekansını (floor(max(periyot))) kullanır; çok-mevsimli veride sonuçlar
-farklıdır. Karşılaştırma için R motoru referanstır.
+Runs everywhere (needs neither R nor torch); it serves the tests of the runner, the manifest and the metric pipeline,
+and as a "no model" reference. Note: SNaive here uses the first seasonal period (min(seasonality), truncated to an
+integer), whereas the R engine's `snaive(msts)` uses the msts frequency (floor(max(period))); on multi-seasonal data
+the results differ. For comparisons the R engine is the reference.
 """
 from __future__ import annotations
 

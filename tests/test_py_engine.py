@@ -1,4 +1,4 @@
-"""PythonEngine: orkestrasyon, yedek sayımı, çok süreçli çalışma, iptal, statsforecast adaptörleri (sahte modülle)."""
+"""PythonEngine: orchestration, fallback counting, multiprocessing, cancellation, statsforecast adapters (with a fake module)."""
 import sys
 import threading
 import types
@@ -22,7 +22,7 @@ def job(method="ses", task="local", **kw):
     return EngineJob(**base)
 
 
-# ------------------------------------------------------------------ yerleşik yöntemler
+# ------------------------------------------------------------------ built-in methods
 @pytest.mark.parametrize("method", ["naive", "snaive", "ses", "theta"])
 def test_native_local_methods(method):
     res = PythonEngine().run(job(method))
@@ -74,7 +74,7 @@ def test_parallel_workers_give_identical_results():
     np.testing.assert_allclose(a.forecasts, b.forecasts)
 
 
-# ------------------------------------------------------------------ yedek (fallback) semantiği
+# ------------------------------------------------------------------ fallback semantics
 def test_model_error_falls_back_to_snaive_and_is_counted(monkeypatch):
     real = py_engine.forecast_one
 
@@ -87,7 +87,7 @@ def test_model_error_falls_back_to_snaive_and_is_counted(monkeypatch):
     train = [np.arange(50.0) + 10 * i for i in range(6)]       # y[0] = 0,10,...,50 -> son iki seri (50) hata verir
     res = PythonEngine().run(EngineJob(task="local", method="ses", train=train, horizon=3, seasonality=(7.0,)))
     assert [d["index"] for d in res.fallbacks] == [5] and "uydurma hata" in res.fallbacks[0]["message"]
-    np.testing.assert_array_equal(res.forecasts[5], train[5][-7:][:3])      # SNaive (m=7): son mevsimin ilk 3 değeri
+    np.testing.assert_array_equal(res.forecasts[5], train[5][-7:][:3])      # SNaive (m=7): first 3 values of the last season
     assert any("fallback" in n for n in res.notes) and res.na_replaced == 0
 
 
@@ -98,7 +98,7 @@ def test_nonfinite_model_output_is_a_fallback_not_zero(monkeypatch):
     assert np.isfinite(res.forecasts).all()
 
 
-# ------------------------------------------------------------------ statsforecast adaptörleri (sahte modül)
+# ------------------------------------------------------------------ statsforecast adapters (fake module)
 @pytest.fixture
 def fake_sf(monkeypatch):
     calls = []
@@ -109,7 +109,7 @@ def fake_sf(monkeypatch):
         def forecast(self, y, h, X=None, X_future=None, **_):
             calls.append((type(self).__name__, self.kw, X, X_future, np.asarray(y)))
             if self.kw.get("fail"):
-                raise RuntimeError("fit başarısız")
+                raise RuntimeError("fit failed")
             return {"mean": np.full(h, float(np.mean(y)))}
 
     class AutoETS(_Base):
@@ -121,12 +121,12 @@ def fake_sf(monkeypatch):
                              approximation=approximation, fail=fail)
 
     class AutoTBATS(_Base):
-        # Gerçek imza (nixtlaverse belgesi): season_length ZORUNLU; int ya da int listesi.
+        # Real signature (nixtlaverse documentation): season_length REQUIRED; an int or a list of ints.
         def __init__(self, season_length, use_boxcox=None, bc_lower_bound=0.0, bc_upper_bound=1.0, use_trend=None,
                      use_damped_trend=None, use_arma_errors=True, alias="AutoTBATS"):
             super().__init__(season_length=season_length, use_boxcox=use_boxcox, use_arma_errors=use_arma_errors)
 
-    # --- C3 sınıfları: __init__ imzaları resmi belgeden (nixtlaverse) ya da teyit edilmiş kaynaklardan
+    # --- C3 classes: __init__ signatures from the official documentation (nixtlaverse) or confirmed sources
     def _simple(name):
         def __init__(self, alias=name, prediction_intervals=None): _Base.__init__(self)
         return type(name, (_Base,), {"__init__": __init__})
@@ -186,10 +186,10 @@ def test_ets_ignores_seasonality_above_24_like_r(fake_sf):
 def test_arima_chain_log_then_raw_then_nonseasonal(fake_sf):
     y = np.arange(1.0, 40.0)
     f = py_sf.forecast_arima(y, 2, 7)
-    assert np.allclose(f, np.exp(np.mean(np.log(y))))                        # 1. adım: log dönüşümü + exp geri dönüşümü
+    assert np.allclose(f, np.exp(np.mean(np.log(y))))                        # step 1: log transform + exp back-transform
     assert fake_sf[0][1]["allowdrift"] is True and fake_sf[0][1]["approximation"] is False   # n=39, m=7
     fake_sf.clear()
-    y0 = np.arange(0.0, 40.0)                                                 # sıfır içerir -> log adımı atlanır
+    y0 = np.arange(0.0, 40.0)                                                 # contains zero -> the log step is skipped
     py_sf.forecast_arima(y0, 2, 7)
     assert len(fake_sf) == 1 and fake_sf[0][4].min() == 0.0
     fake_sf.clear()
@@ -216,16 +216,16 @@ def test_dhr_arima_passes_fourier_regressors(fake_sf):
     name, kw, X, Xf, _ = fake_sf[0]
     assert kw["season_length"] == 1 and X.shape == (50, 2) and Xf.shape == (4, 2)
     fake_sf.clear()
-    py_sf.forecast_dhr_arima(y, 4, (7.0, 52.0), K=1)       # çok mevsimli: skaler K her periyoda uygulanır
+    py_sf.forecast_dhr_arima(y, 4, (7.0, 52.0), K=1)       # multi-seasonal: the scalar K applies to every period
     assert fake_sf[0][2].shape == (50, 4)
 
 
 def test_tbats_gets_all_periods_and_unknown_kwargs_are_reported(fake_sf):
     py_sf.forecast_tbats(np.arange(1.0, 30.0), 2, (24.0, 168.0))
-    assert fake_sf[0][1]["season_length"] == [24, 168]                       # çok mevsimli: tam sayı listesi
+    assert fake_sf[0][1]["season_length"] == [24, 168]                       # multi-seasonal: a list of integers
     py_sf.forecast_tbats(np.arange(1.0, 30.0), 2, (52.1786,))
-    assert fake_sf[1][1]["season_length"] == 52                              # tek dönem: tam sayıya yuvarlanır
-    assert not any(k.startswith("AutoTBATS.") for k in py_sf.DROPPED)        # hiçbir anahtar sessizce atılmadı
+    assert fake_sf[1][1]["season_length"] == 52                              # one period: rounded to an integer
+    assert not any(k.startswith("AutoTBATS.") for k in py_sf.DROPPED)        # no key was dropped silently
     py_sf.make_model(sys.modules["statsforecast.models"].AutoETS, season_length=1, bogus_option=3)
     assert "AutoETS.bogus_option" in py_sf.DROPPED
 
@@ -239,9 +239,9 @@ def test_engine_end_to_end_with_fake_statsforecast_and_failing_series(fake_sf, m
     assert len(res.fallbacks) == 2 and "kaboom" in res.fallbacks[0]["message"] and np.isfinite(res.forecasts).all()
 
 
-# ------------------------------------------------------------------ Windows benzeri 'spawn' ile çok süreçli çalışma
+# ------------------------------------------------------------------ multiprocessing with Windows-like 'spawn'
 def test_cli_run_with_spawn_workers_in_subprocess(tmp_path):
-    """Windows'ta çok süreç 'spawn' kullanır: ana modül yeniden içe aktarılır. __main__ koruması ve seçilebilirlik sınanır."""
+    """Multiprocessing uses 'spawn' on Windows: the main module is re-imported. Tests the __main__ guard and picklability."""
     import os
     import subprocess
     from pathlib import Path
@@ -256,16 +256,16 @@ def test_cli_run_with_spawn_workers_in_subprocess(tmp_path):
     cp = subprocess.run([sys.executable, "-m", "tsfstudio", "run", "--file", str(p), "--engine", "python", "--method", "theta",
                          "--workers", "2", "--out", str(tmp_path / "out")], env=env, capture_output=True, text=True, timeout=180)
     assert cp.returncode == 0, cp.stdout[-800:] + cp.stderr[-800:]
-    assert "Done ->" in cp.stdout and cp.stdout.count("Done ->") == 1      # işçiler komutu yeniden çalıştırmadı
+    assert "Done ->" in cp.stdout and cp.stdout.count("Done ->") == 1      # the workers did not rerun the command
 
 
 def test_required_kwarg_dropped_by_version_gives_clear_error(fake_sf):
-    """Gerçek hata: gerekli parametre adı sürümde farklıysa 'anahtar tanınmıyor' demeli, sadece 'eksik argüman' değil."""
+    """Real bug: when a required parameter's name differs in a version, the message must say 'unknown key', not just 'missing argument'."""
     with pytest.raises(TypeError, match="does not recognise"):
         py_sf.make_model(sys.modules["statsforecast.models"].AutoTBATS, seasonal_periods=[7])
 
 
-# ------------------------------------------------------------------ uyarı yakalama ve yedek nedeni görünürlüğü
+# ------------------------------------------------------------------ catching warnings, visible fallback reasons
 def test_library_convergence_warnings_are_counted_not_printed(fake_sf, monkeypatch, capsys):
     import warnings
 
@@ -279,7 +279,7 @@ def test_library_convergence_warnings_are_counted_not_printed(fake_sf, monkeypat
     res = PythonEngine().run(job("ets", train=series(3, 100)))
     assert not res.fallbacks
     assert any("3 series" in n and "convergence" in n for n in res.notes)
-    assert "convergence" not in capsys.readouterr().err                 # ekranı doldurmaz
+    assert "convergence" not in capsys.readouterr().err                 # does not flood the console
 
 
 def test_fallback_reason_is_in_notes_with_exception_type(fake_sf, monkeypatch):
@@ -291,7 +291,7 @@ def test_fallback_reason_is_in_notes_with_exception_type(fake_sf, monkeypatch):
 
 
 def test_golden_reports_fallback_reason_instead_of_hiding_it(fake_sf, monkeypatch):
-    """Gerçek olay: TBATS 111/111 yedeğe düştü ama tabloda yalnızca 'fallbacks' sayısı görünüyordu."""
+    """Real incident: TBATS fell back on 111/111 series but the table showed only the 'fallbacks' count."""
     from tsfstudio.golden import compare, load_case
     import statsforecast.models as m
     monkeypatch.setattr(m.AutoETS, "forecast", lambda self, **k: (_ for _ in ()).throw(RuntimeError("ets yok")))
@@ -301,7 +301,7 @@ def test_golden_reports_fallback_reason_instead_of_hiding_it(fake_sf, monkeypatc
 
 
 def test_cli_does_not_crash_on_cp1252_pipe(tmp_path):
-    """Gerçek olay: `golden ... | Tee-Object` -> stdout cp1252 -> 'Yazıldı' UnicodeEncodeError ile çöküyordu."""
+    """Real incident: `golden ... | Tee-Object` -> stdout cp1252 -> a non-ASCII message crashed with UnicodeEncodeError."""
     import os
     import subprocess
     from pathlib import Path
@@ -321,7 +321,7 @@ def test_tbats_runs_through_the_statsforecast_adapter(fake_sf):
 
 
 
-# ------------------------------------------------------------------ C3: aralıklı talep (A) ve ek klasik (B) modeller
+# ------------------------------------------------------------------ C3: intermittent demand (A) and further classical (B) models
 NEW_A = ("croston_classic", "croston_sba", "croston_optimized", "tsb", "adida", "imapa")
 NEW_B = ("auto_theta", "auto_ces", "holt_winters", "mstl", "auto_mfles")
 
@@ -399,9 +399,9 @@ def test_mstl_periods_are_rounded_filtered_and_required(fake_sf):
     y = np.arange(1.0, 736.0)
     py_engine.forecast_one("mstl", y, 3, (7.0, 365.25), {})
     assert fake_sf[-1][1]["season_length"] == [7, 365]
-    py_engine.forecast_one("mstl", np.arange(1.0, 401.0), 3, (7.0, 365.25), {})        # 2*365 > 400 -> yalnızca 7
+    py_engine.forecast_one("mstl", np.arange(1.0, 401.0), 3, (7.0, 365.25), {})        # 2*365 > 400 -> 7 only
     assert fake_sf[-1][1]["season_length"] == 7
-    res = PythonEngine().run(job("mstl", train=[np.arange(1.0, 50.0)], seasonality=(1.0,)))      # yıllık: dönem yok
+    res = PythonEngine().run(job("mstl", train=[np.arange(1.0, 50.0)], seasonality=(1.0,)))      # yearly: no period
     assert len(res.fallbacks) == 1 and "no valid seasonal period" in res.fallbacks[0]["message"]
 
 
@@ -420,7 +420,7 @@ def test_adapter_notes_are_counted_in_engine_notes_not_printed(fake_sf, capsys):
 def test_signature_mismatch_in_new_model_is_a_clear_fallback_reason(fake_sf, monkeypatch):
     import statsforecast.models as m
 
-    class OldTSB:                       # kütüphane sürümü alpha_d/alpha_p tanımıyor
+    class OldTSB:                       # this library version does not know alpha_d/alpha_p
         def __init__(self, alias="TSB"): pass
 
     monkeypatch.setattr(m, "TSB", OldTSB)
@@ -429,7 +429,7 @@ def test_signature_mismatch_in_new_model_is_a_clear_fallback_reason(fake_sf, mon
 
 
 def test_auto_mfles_hidden_until_scikit_learn_is_installed_and_hint_is_given(fake_sf, monkeypatch):
-    """Gerçek olay: kullanıcı makinesinde 'MFLES requires scikit-learn' ImportError'ı seriyi yedeğe düşürdü."""
+    """Real incident: on a user's machine the 'MFLES requires scikit-learn' ImportError sent the series to the fallback."""
     import importlib.util
 
     real = importlib.util.find_spec
