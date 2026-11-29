@@ -30,8 +30,8 @@ Command line (same commands as `python -m tsfstudio`):
   ForecastStudio.exe run --file data\tsf\m1_monthly_dataset.tsf --method ets
   ForecastStudio.exe engines
 
-Engines: this package contains the C++ engine only (all its local methods, pooled regression, CatBoost and
-LightGBM). The Python engine (statsforecast, deep learning) and the R engine work from a source installation:
+Engines: this package contains the C++ engine only (all its local methods, pooled regression and LightGBM;
+CatBoost is left out to keep the package small). The Python engine (statsforecast, deep learning) and the R engine work from a source installation:
 see the README on GitHub (Installation). The R engine is also used here if R is installed on this computer
 (Rscript on PATH).
 [TR] Bu paket yalnizca C++ motorunu icerir. Python ve R motorlari icin kaynak kurulumu gerekir (GitHub README).

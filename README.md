@@ -22,7 +22,7 @@ machine; `src/tsfstudio/app/models_info.py` holds every method's engines, parame
   You choose data and methods, see an estimate and a pre-run check, follow progress, and compare results, charts and
   history. Windows users can use the self-contained package from the
   [releases page](https://github.com/MicheleCedolin/forecast-studio/releases) and need no Python installation.
-  The package contains the **C++ engine only** (with CatBoost and LightGBM) and nine small datasets; the Python
+  The package contains the **C++ engine only** (with LightGBM; CatBoost needs a source installation) and nine small datasets; the Python
   and R engines need a source installation (below).
 - **Browser page (`web/`):** tsfcore compiled to WebAssembly. The page runs the C++ methods (without CatBoost and
   LightGBM) on the example datasets or on a `.tsf` file of the user's, and the data never leaves the device.

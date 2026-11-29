@@ -4,11 +4,11 @@
 `dist\ForecastStudio\` holds the exe and an `_internal` folder.
 
 **The package contains the C++ engine only** (owner's decision, 29 Nov 2026): `tsfcore.dll` with all its local methods,
-pooled regression, CatBoost (the CatBoost command-line program and `catboostmodel.dll`, in `tsfstudio\native\catboost`)
-and LightGBM (LightGBM's C library `lib_lightgbm.dll` on its own, in `tsfstudio\native\lightgbm`, without the lightgbm
+pooled regression and LightGBM (LightGBM's C library `lib_lightgbm.dll` on its own, in `tsfstudio\native\lightgbm`, without the lightgbm
 Python package). The Python engine's libraries (statsforecast, the CatBoost/LightGBM Python packages, numba, llvmlite,
 scikit-learn, deep learning) are excluded in `forecast_studio.spec`; the Python engine's code stays in the repository.
-In the package the interface offers the C++ engine (and R, if R is installed on that computer) and `run` uses
+CatBoost is not included (its command-line program alone is 317 MB, mostly GPU code); it works from a source
+installation. In the package the interface offers the C++ engine (and R, if R is installed on that computer) and `run` uses
 `--engine cpp` by default. A source installation behaves the same way with `TSFSTUDIO_CPP_ONLY=1`.
 
 **Python and R engines:** install from source (`README.md`, Installation): `pip install -e .` plus

@@ -3,8 +3,8 @@
 #
 # Owner's decision (29 Nov 2026): the package ships the C++ engine only. The Python engine's code stays in the repository
 # (and works from a source installation), but its libraries (statsforecast, CatBoost/LightGBM Python packages, numba,
-# scikit-learn, deep learning) are NOT bundled: they are excluded below. The C++ engine is complete: tsfcore.dll, the
-# CatBoost CLI + model library, and LightGBM's C library (lib_lightgbm.dll), copied on its own where the C++ engine looks
+# scikit-learn, deep learning) are NOT bundled: they are excluded below. The C++ engine ships tsfcore.dll and LightGBM's
+# C library (lib_lightgbm.dll; CatBoost is left out, see below), copied on its own where the C++ engine looks
 # for it (tsfstudio/native/lightgbm, see cpp_engine.lightgbm_lib_path), without the lightgbm Python package.
 import importlib.util
 import os
@@ -27,10 +27,8 @@ hiddenimports += collect_submodules("tsfstudio")
 # Native C++ library for the "cpp" engine (built by cpp/build.ps1).
 for f in (PKG / "native").glob("tsfcore.*"):
     binaries.append((str(f), "tsfstudio/native"))
-# CatBoost CLI and model library for the C++ engine's catboost (downloaded by the workflow into third_party/catboost);
-# without them the C++ engine simply does not offer catboost.
-for f in (PKG.parents[1] / "third_party" / "catboost").glob("catboost*"):
-    binaries.append((str(f), "tsfstudio/native/catboost"))
+# No CatBoost (owner's decision, 29 Nov 2026): the CatBoost CLI is 317 MB, mostly GPU code; the C++ engine then does
+# not offer catboost. A source installation can still use it (Python engine, or the C++ engine with third_party/catboost).
 
 
 def lightgbm_dll() -> Path | None:
