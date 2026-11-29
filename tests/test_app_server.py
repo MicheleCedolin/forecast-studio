@@ -75,7 +75,7 @@ def _wait(C, job_id, timeout=60):
     raise AssertionError("job did not finish in time")
 
 
-CFG = {"dataset": "upload:demo", "engine": "python", "method": "ses", "metrics": ["SMAPE", "MASE", "MAE"]}
+CFG = {"dataset": "upload:demo", "engine": "cpp", "method": "ses", "metrics": ["SMAPE", "MASE", "MAE"]}
 
 
 # ------------------------------------------------------------------------------------------------ güvenlik
@@ -161,15 +161,18 @@ def test_estimate_and_param_validation(app):
     assert app.call("estimate", {"config": {**CFG, "method": "yok"}})[0] == 400
     assert app.call("estimate", {"config": {**CFG, "horizon": 0}})[0] == 400
     assert app.call("estimate", {"config": {**CFG, "metrics": ["SAHTE"]}})[0] == 400
-    assert app.call("estimate", {"config": {**CFG, "engine": "r", "method": "auto_mfles"}})[0] == 400   # no R counterpart
+    assert app.call("estimate", {"config": {**CFG, "engine": "r"}})[0] == 400            # this edition: the C++ engine only
+    assert app.call("estimate", {"config": {**CFG, "engine": "python"}})[0] == 400
 
 
 def test_params_are_written_explicitly_and_nested():
     from tsfstudio.app import models_info as MI
-    out = AppService._params(MI.MODELS["catboost"], "python", {"catboost.depth": 4, "max_obs": 50})
-    assert out["catboost"]["depth"] == 4 and out["max_obs"] == 50
+    out = AppService._params(MI.MODELS["lightgbm"], "cpp", {"lightgbm.num_leaves": 15, "max_obs": 50})
+    assert out["lightgbm"]["num_leaves"] == 15 and out["max_obs"] == 50
     with pytest.raises(Exception):
-        AppService._params(MI.MODELS["catboost"], "python", {"catboost.depth": 999})
+        AppService._params(MI.MODELS["lightgbm"], "cpp", {"lightgbm.num_leaves": 99999})
+    with pytest.raises(Exception):                                  # the C++ catboost takes CatBoost's defaults only
+        AppService._params(MI.MODELS["catboost"], "cpp", {"catboost.depth": 4})
 
 
 # ------------------------------------------------------------------------------------------------ koşu
@@ -209,14 +212,21 @@ def test_full_run_results_and_downloads(app):
 
 
 def test_single_concurrent_job_and_cancel(app, monkeypatch):
-    from tsfstudio.engines import py_engine
-    real = py_engine.forecast_one
+    # The C++ engine forecasts all series in one call; a slow stand-in reports progress per series and honours Cancel.
+    from tsfstudio.engines import EngineCancelled, EngineResult
+    from tsfstudio.engines.cpp_engine import CppEngine
 
-    def slow(*a, **k):
-        time.sleep(0.03)
-        return real(*a, **k)
+    def slow(self, job, progress=None, cancel=None):
+        n = len(job.train)
+        for i in range(n):
+            if cancel is not None and cancel.is_set():
+                raise EngineCancelled("cancelled")
+            time.sleep(0.03)
+            if progress:
+                progress("forecasting", i + 1, n)
+        return EngineResult(forecasts=np.zeros((n, job.horizon)), elapsed_sec=0.0, versions={})
 
-    monkeypatch.setattr(py_engine, "forecast_one", slow)
+    monkeypatch.setattr(CppEngine, "run", slow)
     _make_tsf(app.service.uploads_dir / "buyuk.tsf", n=400, name="buyuk")
     st, j = app.call("run", {"config": {**CFG, "dataset": "upload:buyuk"}})
     assert st == 200
@@ -265,7 +275,7 @@ def test_integer_rounding_diagnostic_flags_zero_forecasts(app):
               attr_rows=[(f"Z{i}",) for i in range(20)], values=vals, frequency="monthly", horizon=6, missing=False, equal_length=True)
     out = {}
     for ic in ("on", "off"):
-        cfg = {"dataset": "upload:seyrek", "engine": "python", "method": "ses", "integer_conversion": ic}
+        cfg = {"dataset": "upload:seyrek", "engine": "cpp", "method": "ses", "integer_conversion": ic}
         j = _wait(app, app.call("run", {"config": cfg})[1]["id"])
         assert j["status"] == "done"
         out[ic] = app.call("runs/" + j["run_id"])[1]["diagnostics"]

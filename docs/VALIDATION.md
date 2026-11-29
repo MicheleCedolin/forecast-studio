@@ -1,128 +1,83 @@
 # Validation
 
-## 1. Metrics — against the user's real R outputs (done)
-For NN5 weekly (111 series, training 105, horizon 8) and NN5 daily (111 series, training 735, horizon 56), the user's R error
-files (`smape, msmape, mase, mae, rmse`; per series) against `tsfstudio.metrics`:
+Every computation of Forecast Studio is compared with a reference implementation on real data, and the comparisons
+are tests (`tests/`, run on every push by `.github/workflows/tests.yml` on Ubuntu 24.04). In this edition the
+references are **stored outputs** in `tests/golden/`: R's (the study's own R runs and R `forecast` 9.0.2 / R 4.6.2)
+and the Python engine's (statsforecast 2.1.1, LightGBM 4.7.0, CatBoost 1.2.10, the numpy ports of R's code). No R
+or Python forecasting library is needed to run the checks.
+
+The live comparisons (the `golden` command, `tests/test_r_engine_live.py`, `tests/test_golden_python.py`,
+`tools/compare_engines.py`) and the R scripts that produced the R fixtures (`tools/r_reference/`) are kept with the
+Python and R engines in the `python-edition` branch, together with the earlier version of this document, which also
+records how the Python and R engines compared with the study's R results.
+
+## 1. Measures — against the user's real R outputs
+For NN5 weekly (111 series, training 105, horizon 8) and NN5 daily (111 series, training 735, horizon 56), the user's
+R error files (`smape, msmape, mase, mae, rmse`; per series) against `tsfstudio.metrics`:
 
 * 11 models × 5 metrics × 111 series: largest relative difference **≈5×10⁻¹⁵** (machine precision).
-* `MAE, RMSE, WAPE, NRMSE_mean, NRMSE_range` and `sMAPE` (×100) in the extended summary file, over 23 model/data pairs: **≈5×10⁻¹⁶**.
+* `MAE, RMSE, WAPE, NRMSE_mean, NRMSE_range` and `sMAPE` (×100) in the extended summary file, over 23 model/data pairs:
+  **≈5×10⁻¹⁶**.
 * MASE lag: weekly 52 (from 365.25/7), daily 7.
 
-Automated test: `tests/test_golden_nn5.py` (`tests/golden/nn5_weekly/`, 412 KB at the time; later R reference fixtures have been added to the same folder). Regeneration: `tools/make_nn5_fixture.py`.
+Automated test: `tests/test_golden_nn5.py` (`tests/golden/nn5_weekly/` and `nn5_daily/`: training data, actuals, the study's R
+forecasts and R error files). `tests/test_metrics.py` checks every measure on hand-computed examples.
 
-## 1b. Python engine — against the user's R forecasts (done, in this environment)
-`python -m tsfstudio golden` / `tests/test_golden_python.py` (NN5 weekly h=8 and daily h=56, 111 series):
+## 2. C++ engine — against stored R output
+`tests/test_cpp_engine.py` runs each method of tsfcore and compares it series by series with R:
 
-| Data | Method | median rel. diff. | series differing by >1e-3 | ΔSMAPE (rel.) | ΔMASE (rel.) |
-|---|---|---|---|---|---|
-| weekly | pooled_regression (lag 65) | 1×10⁻¹⁵ | 0/111 | 0 | 0 |
-| weekly | ses | 4×10⁻⁶ | 6/111 | +0.27% | +0.36% |
-| weekly | theta | 4×10⁻⁶ | 5/111 | +0.06% | +0.08% |
-| daily | pooled_regression (lag 9) | 0 | 0/111 | 0 | 0 |
-| daily | ses | 1.5×10⁻⁵ | 6/111 | +0.18% | +0.18% |
-| daily | theta | 8×10⁻⁶ | 4/111 | −0.32% | −0.39% |
+| Fixture | Content | Methods checked |
+|---|---|---|
+| `tests/golden/nn5_*/forecasts_*` | the study's R forecasts | ets, arima, dhr_arima, tbats, pooled_regression |
+| `tests/golden/nn5_*/r_m4_*` | the official M4 benchmark code in R | naive2, comb_shd (`tests/test_golden_m4_benchmarks.py` too) |
+| `tests/golden/nn5_*/r_stlf_*`, `r_bagged_ets*`, `r_ets_*`, `r_dhr_k3` | R `forecast` 9.0.2 | stl_ets, stl_arima, bagged_ets (default and n_boot / seed), holt_ets, holt_winters (A and M), dhr_arima K = 3 |
+| `tests/golden/r_small/` | `ets()` on 60 series of 3–12 observations | R's small-sample branch (ets, holt_ets) |
+| `tests/golden/r_temporal/` | thief 0.3 and MAPA 2.1.0 | thief, mapa |
+| `tests/golden/r_loess/` | `loess()`, `bld.mbb.bootstrap()`, `baggedETS()` on non-seasonal series | the loess port, the bootstrap, non-seasonal bagged_ets |
+| `tests/golden/r_svd/` | `svd(xreg)` of R | the LAPACK port behind dhr_arima's Fourier regressors |
 
-Cause of the deviation: in **all** deviating SES series, Python's best α is at the lower bound (1×10⁻⁴), while R's stopped at a higher SSE
-(0.2–41% higher on 6 weekly series); that is, R's Nelder-Mead does not find the boundary optimum. This is tested by
-`test_ses_deviations_occur_only_at_alpha_lower_bound`. Run time: < 0.5 s each for 111 series (7–11 s in your R log).
+Auto ETS, auto ARIMA and TBATS select the same model as R on all NN5 series; most forecasts agree to 1e-10 or better.
+`cpp/README.md` lists every method, the data and the remaining differences.
 
-At the time of these runs the statsforecast-based methods **could not be run** in the development environment; the adapter logic (R chain,
-frequency rules, Fourier regressors, fallback counting) is tested with a fake statsforecast module. The real validation is done with `golden` on the user's machine (1c).
+**Naive2 and Comb S-H-D** (R 4.6.2, forecast 9.0.2, the official M4 benchmark code: SeasonalityTest, `decompose`,
+`naive`, `ses`, `holt`, `holt(damped = TRUE)`): the seasonality test agrees with R on 222/222 series and Naive2 is
+identical to machine precision. Comb S-H-D fits Holt by least squares; its in-sample error is lower than or equal to
+R's on every one of the 444 fits (R's Nelder-Mead stops before the optimum, by up to 7.8%), so the check is at
+decision level: mean SMAPE and MASE within 1% of R's.
 
-### 1c. statsforecast — on the user's Windows machine, NN5 weekly (h=8, 111 series, Python 3.12, single core)
-Source: the user's `golden` output (2026-11-03). The fallback (SNaive) count is 0 in every row, **except TBATS**.
+## 3. C++ engine — against stored outputs of the Python engine
+The statsforecast ports (theta family, CES, MSTL, MFLES and its Lasso, intermittent demand, simple benchmarks), the
+LightGBM and CatBoost bridges and the numpy ports of R's code (STL, the R random number generator and moving-block
+bootstrap, SES / Theta, Holt) were checked against the Python engine. Its outputs are stored in
+`tests/golden/python_engine/`:
 
-| Method | median rel. diff. | series differing by >1e-3 | ΔSMAPE (rel.) | ΔMASE (rel.) | time (Python / R log) |
-|---|---|---|---|---|---|
-| ses | 4.4×10⁻⁶ | 6/111 | +0.27% | +0.36% | 0.25 s / 8 s |
-| theta | 4.0×10⁻⁶ | 5/111 | +0.06% | +0.08% | 0.29 s / 9 s |
-| pooled_regression | 1.4×10⁻¹⁵ | 0/111 | ≈0 | ≈0 | 0.03 s |
-| ets (`AutoETS`) | 4.7×10⁻⁵ | 21/111 | −1.55% | −1.38% | 0.9 s / 11 s |
-| arima (`AutoARIMA`) | 2.4×10⁻³ | 70/111 | −0.07% | −0.33% | 25 s / 41 s |
-| dhr_arima | 4.2×10⁻³ | 96/111 | −0.11% | −0.40% | 50 s / 42 s |
-| tbats | **INVALID** | – | – | – | 111/111 series fell back |
+* `reference.npz`: arrays compared with a tolerance (SES / Theta forecasts, theta-family, CES and MFLES forecasts, the
+  MSTL decomposition, Lasso fits, intermittent-demand forecasts, forecasts with non-default settings, Holt's best
+  in-sample error, pooled regression with collinear lags, CatBoost);
+* `reference_hashes.json`: the SHA-256 of results that must be identical bit for bit (simple benchmarks, STL
+  decompositions, bootstrap samples, LightGBM forecasts and the LightGBM version they were made with);
+* `make_reference.py`: the script that wrote both, run once in the `python-edition` branch (commit f851842).
 
-Reading: (i) the SES/Theta/pooled regression results on Windows + Python 3.12 are **the same** as the numbers in the development environment (platform-independent).
-(ii) The ETS/ARIMA/DHR-ARIMA forecasts differ from R *at the series level* (differences in model selection/optimisation: the `statsforecast` ARIMA gave many
-"possible convergence problem: minimize gave code 2" warnings), but the *aggregate accuracy measures* move by less than 1.6%, and the sign always favours
-Python. This means "equivalent in accuracy", not "exact reproduction"; a paper should state the engine name and version.
-For series-level equivalence a paired test (e.g. Wilcoxon on the per-series SMAPE difference) is recommended; it has not been done yet.
-(iii) The TBATS row was a **bug**: the `AutoTBATS` signature expects `season_length`, the adapter sent `seasonal_periods`, the key was filtered out and every series
-fell back (SMAPE 0.164 = SNaive). Fixed (`season_length`, integer periods); golden now writes the reason when the fallback count is > 0.
-A check after the fix, on 8 NN5 weekly series, found a median forecast difference of 3.1% from R's `tbats()`. TBATS was therefore removed from the Python
-engine on 2026-11-03 and offered again on 2026-11-25 as statsforecast's model, with this difference stated in the interface
-(`src/tsfstudio/engines/py_engine.py`, `src/tsfstudio/app/models_info.py`). For R's TBATS use the R engine or the C++ engine, whose port of
-`forecast::tbats` equals the study's R forecasts to rounding (`cpp/README.md`). The daily-set results (`docs/reports/golden/golden_result.csv`) have not been examined yet.
+Inputs drawn from a random generator are rebuilt in the test by the same code. The LightGBM checks run only when the
+lightgbm package of the reference version (4.7.0) provides `lib_lightgbm`; the CatBoost check only when the CatBoost
+programs are in `third_party/catboost`. CI installs neither, so these are skipped there.
 
-### 1d. Naive2 and Comb S-H-D against R (done 2026-11-22, Windows, R 4.6.2, forecast 9.0.2)
-Reference: `tools/r_reference/m4_benchmarks.R`, which follows the official M4 benchmark code (SeasonalityTest, `decompose`,
-`naive`, `ses`, `holt`, `holt(damped = TRUE)`). Comparison: `tools/r_reference/compare_m4_benchmarks.py`. Golden test:
-`tests/test_golden_m4_benchmarks.py` (fixtures `r_m4_naive2`, `r_m4_comb` in `tests/golden/nn5_*`).
+## 4. Series features
+`tests/test_features.py` compares catch22 with the study's Rcatch22 values (`tests/golden/catch22/`, including the
+study's FFT variant) and `tests/test_tsfeat.py` the tsfeatures port with the study's stored R `tsfeatures` values (`tests/golden/tsfeatures/`).
 
-| Data | Method | median rel. diff. | >1e-3 series | ΔSMAPE (rel.) | ΔMASE (rel.) |
-|---|---|---|---|---|---|
-| weekly (m 52, h 8; no series seasonal) | naive2 | 0 | 0/111 | 0 | 0 |
-| weekly | comb_shd | 1.3×10⁻³ | 70/111 | −0.03% | −0.05% |
-| daily (m 7, h 56; all 111 seasonal) | naive2 | 8×10⁻¹⁶ | 0/111 | 0 | 0 |
-| daily | comb_shd | 5.5×10⁻⁴ | 55/111 | −0.31% | −0.35% |
+## 5. Platform-specific tolerance: thief / mapa against the Windows-R reference
+`test_temporal_aggregation_reproduces_r` keeps its 1e-12 bound for every series on Windows, where `tests/golden/r_temporal`
+was made. On other platforms one quarterly series (row 3) only has to be within 1e-5; the observed differences on
+Linux/glibc are 1.4e-6 (thief) and 1.2e-6 (mapa). The series' ETS(M,N,A) fit has alpha and gamma near their lower
+bounds; for some Nelder-Mead trial points R_cpolyroot's root of modulus 1 lands on the admissibility cut-off of
+1 + 1e-10, so whether the point is accepted depends on the last bit of the C library's `hypot()`. With a Windows-like
+`hypot` the series matches to 1.3e-15. The evidence is in the comment above `TEMPORAL_LIBM_SENSITIVE` in
+`tests/test_cpp_engine.py`. All other series keep 1e-12 on every platform. More generally, bit-identity claims hold on
+the platforms they were measured on (Windows with GCC/WinLibs, Ubuntu 24.04 with GCC 13); `cpp/README.md` explains why.
 
-- The seasonality test agrees with R on 222/222 series.
-- **A first version of the Holt fit was wrong.** It optimised the initial level and trend numerically next to the smoothing
-  parameters, with a hard penalty for beta > alpha. It stopped early (on one series exactly at its starting point). Daily Holt
-  was 15% worse in SMAPE than R and Comb 5% worse. It was rewritten: for fixed (alpha, beta, phi) the initial state is solved
-  in closed form, and beta is searched as alpha·u with u in [0, 1].
-- After the fix, Python's in-sample MSE is lower than or equal to R's on every one of the 444 fits (111 series × 2 datasets ×
-  Holt and damped Holt). It is up to 7.8% lower, because R's Nelder-Mead stops before the optimum. This is the same
-  situation as SES in 1b. The remaining forecast differences are therefore R optimiser artefacts, not a different model.
-
-## 2. R engine — against the user's R forecasts (done: Windows, local R, weekly set)
-Environment: R 4.6.2 (ucrt, installed in the user folder), `forecast` 9.0.2, `jsonlite` 2.0.0; `python -m tsfstudio golden --engine r`
-(NN5 weekly, h=8, 111 series, 0 fallbacks). Reference: the user's own R outputs (probably from an older `forecast` version).
-
-| Method | median rel. diff. | max. rel. diff. | series differing by >1e-3 | ΔSMAPE | time |
-|---|---|---|---|---|---|
-| ses | 1×10⁻¹⁵ | 5×10⁻¹⁵ | 0/111 | ≈0 | 0.3 s |
-| ets | 1×10⁻¹⁵ | 4×10⁻¹⁵ | 0/111 | ≈0 | 1.8 s |
-| theta | 1×10⁻¹⁵ | 5×10⁻¹⁵ | 0/111 | ≈0 | 0.5 s |
-| arima | 3×10⁻¹⁵ | 1.6×10⁻⁶ | 0/111 | −5×10⁻⁶ % | 14 s |
-| dhr_arima | 4×10⁻¹⁴ | 5×10⁻⁸ | 0/111 | −6×10⁻⁸ % | 10 s |
-| pooled_regression (lag 65) | 3×10⁻¹⁵ | 8×10⁻¹⁵ | 0/111 | ≈0 | 0.2 s |
-
-Reading: despite the package-version difference, the original R path reproduces the user's R results at machine precision (10⁻⁶–10⁻⁸ for arima/dhr_arima,
-i.e. at the level of the optimiser tolerance). This is the main evidence for the claim of exact reproducibility.
-Daily set (NN5 daily, h=56, 111 series, 0 fallbacks): ses/ets/theta max. rel. diff. ≤ 5×10⁻¹⁵, pooled_regression (lag 9) 9×10⁻¹⁴, ΔSMAPE/ΔMASE ≈ 0
-(ets 55 s; the same command was run twice and the outputs were identical to the last digit: deterministic). R-engine runs of tbats (weekly/daily) and of daily arima have not been done yet. The CatBoost package is not installed in R (optional).
-`tests/test_r_engine_live.py` makes the same comparison automatically. Tolerances: ses/ets/theta/pooled regression `1e-6`, arima `1e-4`,
-tbats and dhr_arima `1e-3`.
-
-Windows note: `parallel::mclapply` does not support multiple cores on Windows; the R worker is reduced to a single core on Windows (multi-core with PSOCK
-does not exist yet).
-
-## 2b. C3 models (intermittent demand + further classical models) — validation status
-They have no R counterpart in the original study, so a golden comparison with the study's R outputs is not possible. Originally they were checked only by:
-(i) unit tests with a fake statsforecast whose signatures follow the documentation (key passing, seasonality rules, error/fallback behaviour, note collection);
-(ii) signatures: CrostonClassic/Optimized, ADIDA, AutoTheta, AutoCES, HoltWinters, AutoMFLES from the official documentation; CrostonSBA, TSB, IMAPA, MSTL from
-other sources (the documentation page was truncated). They have since been run with the real library (statsforecast 2.1.1): the C++ ports were
-compared with the Python engine's forecasts on NN5 weekly/daily and synthetic series (`cpp/README.md`, rows 4, 4a–4f). Since 2026-11-25 the R engine
-also offers R library counterparts of several of them (`src/tsfstudio/r/lib/extra_models.R`); how far their forecasts differ is stated in
-`src/tsfstudio/app/models_info.py` (`R_NOTES`).
-
-## 2c. Platform-specific tolerance: C++ thief / mapa against the Windows-R reference
-`tests/test_cpp_engine.py::test_temporal_aggregation_reproduces_r` keeps its 1e-12 bound for every series on Windows, where
-`tests/golden/r_temporal` was made. On other platforms, one quarterly series (row 3) only has to be within 1e-5. The observed differences
-on Linux/glibc are 1.4e-6 (thief) and 1.2e-6 (mapa). The reason: the series' ETS(M,N,A) fit has alpha and gamma near their lower bounds.
-For some Nelder-Mead trial points, R_cpolyroot's root of modulus 1 lands on the admissibility cut-off of 1 + 1e-10, so whether the point is
-accepted depends on the last bit of the C library's `hypot()`. With a Windows-like `hypot` the series matches to 1.3e-15. The evidence is
-in the comment above `TEMPORAL_LIBM_SENSITIVE` in that file. All other series, monthly and quarterly, keep 1e-12 on every platform.
-
-## 3. Verified here (in an environment without R)
-The job protocol (column-major reading, fallback/NA counters, progress, error and crash messages, cancellation) with an `Rscript` mock; the runner, missing-value
-policies, splitting, manifest, memory and run-time estimator are tested with the reference engine. R itself, PyTorch and Docker cannot be run in this environment
-(network and permission limits) — so section 2 and `doctor` are required steps on your machine.
-
-## 4. Not yet known / open
-* The `rocker/r-ver:4.5.1` tag exists on Docker Hub (amd64 + arm64); the date of the CRAN snapshot and the `forecast` version appear in the `doctor` output once the image is built.
-* The CatBoost R package `catboost-R-linux-x86_64-1.2.10.tgz` exists in the GitHub release (verified); whether the installation succeeds is shown in the build log.
-* The run-time priors come from a single run on a single machine (rough guide).
-* Of the further metrics in the user's files (`MSE, MAPE, RMSLE, MedAE, MdAPE, NRMSE_IQR, MASE summary`), `MSE`, `MAPE`, `RMSLE` and `MedAE` were added to the module on
-  2026-11-22 (`EXTRA_METRICS` in `src/tsfstudio/metrics.py`; see `docs/METRICS.md`); `MdAPE` and `NRMSE_IQR` are not. Whether the "MASE summary" of those files corresponds to the Mean/Median of MASE in `metrics.summarize` has not been checked.
+## 6. Open
+* The run-time priors of the estimate come from a single run on a single machine (rough guide).
+* Of the further metrics in the user's files (`MSE, MAPE, RMSLE, MedAE, MdAPE, NRMSE_IQR, MASE summary`), `MSE`,
+  `MAPE`, `RMSLE` and `MedAE` are in the module (`EXTRA_METRICS` in `src/tsfstudio/metrics.py`; see `docs/METRICS.md`);
+  `MdAPE` and `NRMSE_IQR` are not.

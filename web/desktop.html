@@ -51,12 +51,11 @@
       <tr><th></th><th>Browser (phone, tablet, computer)</th><th>Desktop (Windows)</th></tr>
       <tr><td>Installation</td><td>None, open the link</td><td>Download and unzip one file</td></tr>
       <tr><td>Methods</td><td>44 local and intermittent-demand methods</td><td>48 in the Windows package: the same 44 plus 4 global models
-        (pooled regression and three LightGBM variants). A source installation adds CatBoost, deep learning models and Chronos-Bolt</td></tr>
-      <tr><td>Engines</td><td>C++ (checked against R and Python)</td><td>C++ in the Windows package (and R, if it is installed on the
-        computer); from a source installation also Python (statsforecast, LightGBM, CatBoost)</td></tr>
+        (pooled regression and three LightGBM variants). A source installation can add CatBoost</td></tr>
+      <tr><td>Engine</td><td>C++ (checked against R and statsforecast)</td><td>The same C++ engine, on every core of the computer</td></tr>
       <tr><td>Model settings</td><td>Defaults</td><td>Adjustable</td></tr>
       <tr><td>Data and results</td><td>.tsf, Excel and CSV files of a few MB; CSV results</td><td>Large .tsf and Excel files; Excel results,
-        past runs, ranking reliability</td></tr>
+        past runs, comparison of several methods with rankings</td></tr>
     </table></div>
   </section>
 
@@ -73,52 +72,23 @@
       <li>The program is not signed, so Windows may say it is from an unknown publisher: choose <b>More info</b>, then <b>Run anyway</b>.</li>
       <li>To stop, press <b>Quit application</b> in the interface or Ctrl+C in the console.</li>
     </ol>
-    <p>Without anything else this gives every method except N-HiTS, N-BEATS and Chronos-Bolt, with the C++ and Python engines.</p>
+    <p>This gives every method except CatBoost, whose program alone would triple the size of the package.</p>
   </section>
 
   <section>
-    <h2>2 R, for the R engine <span class="tag">optional</span></h2>
-    <p>Install R only if you want results from the original R code (the <code>forecast</code> package by Hyndman and colleagues)
-      rather than its C++ and Python counterparts. Thirty-nine methods can run on the R engine.</p>
+    <h2>2 From the source code <span class="tag">optional</span></h2>
+    <p>The same application runs from its source code on Windows, macOS and Linux (Python 3.10 or newer, a C++ compiler and CMake):</p>
     <ol>
-      <li>Download R for Windows from <a href="https://cran.r-project.org/bin/windows/base/" target="_blank" rel="noopener">CRAN</a> and install it.</li>
-      <li>Open R and install the two packages the engine uses:
-        <pre><code>install.packages(c("forecast", "jsonlite"))</code></pre>
-        Some methods need one more package (temporal hierarchies, MAPA, complex exponential smoothing, the intermittent-demand
-        methods, the Theta variants); without it the method is not offered on the R engine:
-        <pre><code>install.packages(c("thief", "MAPA", "smooth", "tsintermittent", "forecTheta"))</code></pre></li>
-      <li>Tell Forecast Studio where R is. Open PowerShell and run, with your own R version and folder:
-        <pre><code>setx TSFSTUDIO_RSCRIPT "C:\Program Files\R\R-4.6.2\bin\Rscript.exe"</code></pre>
-        If you installed R without administrator rights, the folder is <code>%LOCALAPPDATA%\Programs\R\R-…\bin</code>.
-        Restart Forecast Studio afterwards.</li>
-      <li>Check: in the Forecast Studio folder, <code>ForecastStudio.exe engines</code> should list the R engine as available.</li>
-    </ol>
-    <p class="note">CatBoost on the R engine also needs the catboost R package, which is not on CRAN. Install the same version
-      the other engines use (1.2.10, about 90 MB) from the CatBoost release, in R:</p>
-    <pre><code>install.packages("https://github.com/catboost/catboost/releases/download/v1.2.10/catboost-R-windows-x86_64-1.2.10.tgz",
-                 repos = NULL, type = "source", INSTALL_opts = c("--no-multiarch", "--no-test-load"))</code></pre>
-    <p class="note">More in the <a href="https://catboost.ai/docs/en/installation/r-installation-binary-installation" target="_blank" rel="noopener">CatBoost installation guide</a>.
-      CatBoost also runs on the C++ and Python engines without it, with the same forecasts.</p>
-  </section>
-
-  <section>
-    <h2>3 Python, for the deep learning models <span class="tag">optional</span></h2>
-    <p>N-HiTS, N-BEATS and Chronos-Bolt need PyTorch, which would make the package several gigabytes, so they are not in the zip.
-      To use them, run Forecast Studio from its source code:</p>
-    <ol>
-      <li>Install Python 3.12 from <a href="https://www.python.org/downloads/windows/" target="_blank" rel="noopener">python.org</a>
-        (newer versions may lack ready-made packages).</li>
       <li>Download the source code: <a href="https://github.com/MicheleCedolin/forecast-studio" target="_blank" rel="noopener">GitHub</a>,
         <b>Code</b>, <b>Download ZIP</b>, and unzip it outside OneDrive.</li>
-      <li>In PowerShell, in that folder:
-        <pre><code>powershell -ExecutionPolicy Bypass -File scripts\windows\setup_native.ps1
-.venv\Scripts\python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-.venv\Scripts\python.exe -m pip install -e ".[deep]"</code></pre></li>
-      <li>Start it with <code>ForecastStudio.bat</code>.</li>
+      <li>Windows, in PowerShell in that folder: <pre><code>powershell -ExecutionPolicy Bypass -File scripts\windows\setup_native.ps1</code></pre>
+        then start it with <code>ForecastStudio.bat</code>.</li>
+      <li>macOS and Linux: <pre><code>pip install -e ".[lightgbm]"
+bash cpp/build.sh
+python -m tsfstudio app</code></pre></li>
     </ol>
-    <p class="note">Chronos-Bolt downloads its pretrained weights from Hugging Face the first time it runs.
-      On macOS and Linux there is no ready-made package; the same source installation works there with
-      <code>pip install -e ".[pyengine,deep]"</code> and <code>python -m tsfstudio app</code>.</p>
+    <p class="note">CatBoost runs from a source installation once its programs are in <code>third_party/catboost</code>; the
+      README of the C++ core (<code>cpp/README.md</code>) says where to get them.</p>
   </section>
 
   <section>

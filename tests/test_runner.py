@@ -1,4 +1,5 @@
-"""Koşucu, tahminci ve manifest testleri (gerçek R gerekmez: referans motor kullanılır)."""
+"""Runner, estimator and manifest tests. Most use a small numpy engine defined here (naive / seasonal naive), so they
+do not need the native library; the registry tests check the C++ engine."""
 import json
 import threading
 from pathlib import Path
@@ -7,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tsfstudio.engines import EngineJob, PythonBaselineEngine
+from tsfstudio.engines import Engine, EngineJob, EngineResult
 from tsfstudio.engines.registry import ENGINES, engine_status, get_engine
 from tsfstudio.estimate import (
     available_memory_bytes, estimate_global_memory, format_duration, global_rows, preflight, runtime_prior)
@@ -15,6 +16,32 @@ from tsfstudio.metrics import smape
 from tsfstudio.runner import RunConfig, RunError, prepare, run
 from tsfstudio.tsf.reader import TSFDataset, TSFHeader, read_tsf
 from tsfstudio.tsf.writer import write_tsf
+
+
+class ToyEngine(Engine):
+    """naive and seasonal naive in numpy (the seasonal period is the first one, as an integer)."""
+    name = "toy"
+    LOCAL_METHODS = ("naive", "snaive")
+    GLOBAL_METHODS = ()
+
+    def available(self):
+        return True, f"numpy {np.__version__}"
+
+    def run(self, job, progress=None, cancel=None):
+        job.validate()
+        if not self.supports(job.task, job.method):
+            raise ValueError(f"The toy engine does not support '{job.task}/{job.method}'.")
+        m = int(min(job.seasonality)) if job.method == "snaive" else 1
+        out = np.full((len(job.train), job.horizon), np.nan)
+        for i, y in enumerate(job.train):
+            h = job.horizons[i] if job.horizons is not None else job.horizon
+            mm = m if len(y) >= m else 1
+            out[i, :h] = y[len(y) - mm + (np.arange(h) % mm)]
+        if job.integer_conversion:
+            out = np.round(out)
+        if progress:
+            progress("forecasting", len(job.train), len(job.train))
+        return EngineResult(forecasts=out, elapsed_sec=0.0, versions={"numpy": np.__version__})
 
 
 def make_ds(tmp_path, series, frequency="weekly", horizon=4, name="toy"):
@@ -78,14 +105,14 @@ def test_horizon_override_and_missing_horizon(tmp_path):
 def test_run_end_to_end_writes_outputs_and_manifest(tmp_path):
     ds = make_ds(tmp_path, [saw(60, 7), saw(70, 7, level=50)], frequency="daily", horizon=7)
     seen = []
-    res = run(ds, RunConfig(engine="python-baseline", method="snaive", output_dir=tmp_path / "out"),
-              dataset_id="toy", progress=lambda s, d, t: seen.append(s))
+    res = run(ds, RunConfig(engine="cpp", method="snaive", output_dir=tmp_path / "out"),
+              dataset_id="toy", progress=lambda s, d, t: seen.append(s), engine=ToyEngine())
     d = res.run_dir
     for f in ("forecasts.csv", "forecasts.xlsx", "test_actuals.csv", "metrics.xlsx", "fallbacks.csv", "manifest.json"):
         assert (d / f).is_file(), f
     m = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
     assert m["dataset"]["sha256"] and len(m["dataset"]["sha256"]) == 64
-    assert m["config"]["effective_horizon"] == 7 and m["engine"]["name"] == "python-baseline"
+    assert m["config"]["effective_horizon"] == 7 and m["engine"]["name"] == "toy"
     assert m["software"]["tsfstudio"] and m["fallbacks"]["count"] == 0
     # mevsimsel veri + SNaive (periyot 7, gürültüsüz) => SMAPE ~ 0
     assert res.forecasts.shape == (2, 7) and np.nanmax(res.per_series["SMAPE"]) < 1e-9
@@ -99,7 +126,7 @@ def test_run_end_to_end_writes_outputs_and_manifest(tmp_path):
 def test_run_metrics_agree_with_direct_computation(tmp_path):
     rng = np.random.default_rng(0)
     ds = make_ds(tmp_path, [saw(60) + rng.normal(0, .5, 60) for _ in range(5)], frequency="daily", horizon=7)
-    res = run(ds, RunConfig(engine="python-baseline", method="naive", output_dir=tmp_path / "o"))
+    res = run(ds, RunConfig(method="naive", output_dir=tmp_path / "o"), engine=ToyEngine())
     np.testing.assert_allclose(res.per_series["SMAPE"].to_numpy(), smape(res.forecasts, res.test))
 
 
@@ -108,19 +135,22 @@ def test_run_unknown_or_unsupported_engine_method(tmp_path):
     with pytest.raises(ValueError, match="Unknown engine"):
         get_engine("yok")
     with pytest.raises(RunError, match="does not support"):
-        run(ds, RunConfig(engine="python-baseline", method="ets", output_dir=tmp_path / "o"))
-
-
-def test_run_unavailable_engine_gives_clear_error(tmp_path, monkeypatch):
-    monkeypatch.delenv("TSFSTUDIO_RSCRIPT", raising=False)
-    monkeypatch.setenv("PATH", str(tmp_path))
-    ds = make_ds(tmp_path, [saw(40)])
-    with pytest.raises(RunError, match="is not available"):
+        run(ds, RunConfig(method="ets", output_dir=tmp_path / "o"), engine=ToyEngine())
+    with pytest.raises(ValueError, match="Unknown engine"):
         run(ds, RunConfig(engine="r", method="ets", output_dir=tmp_path / "o"))
 
 
+def test_run_unavailable_engine_gives_clear_error(tmp_path, monkeypatch):
+    from tsfstudio.engines import cpp_engine as CE
+    monkeypatch.setattr(CE, "_LIB", None)
+    monkeypatch.setattr(CE, "_LIB_ERR", "native library not found: tsfcore.so (test)")
+    ds = make_ds(tmp_path, [saw(40)])
+    with pytest.raises(RunError, match="is not available"):
+        run(ds, RunConfig(engine="cpp", method="ets", output_dir=tmp_path / "o"))
+
+
 def test_global_requires_lag(tmp_path):
-    class FakeGlobal(PythonBaselineEngine):
+    class FakeGlobal(ToyEngine):
         GLOBAL_METHODS = ("pooled_regression",)
     ds = make_ds(tmp_path, [saw(40)])
     with pytest.raises(RunError, match="lag"):
@@ -128,7 +158,7 @@ def test_global_requires_lag(tmp_path):
 
 
 def test_cancel_propagates(tmp_path):
-    class Slow(PythonBaselineEngine):
+    class Slow(ToyEngine):
         def run(self, job, progress=None, cancel=None):
             from tsfstudio.engines import EngineCancelled
             raise EngineCancelled("iptal")
@@ -139,9 +169,9 @@ def test_cancel_propagates(tmp_path):
 
 
 def test_registry_lists_engines():
-    assert {"r", "python-baseline"} <= set(ENGINES)
+    assert set(ENGINES) == {"cpp"}
     st = engine_status()
-    assert st["python-baseline"][0] is True
+    assert set(st) == {"cpp"} and isinstance(st["cpp"][0], bool)
 
 
 # ------------------------------------------------------------------------------ estimate
@@ -186,7 +216,7 @@ def test_preflight_local_warns_on_long_run():
 
 
 def test_preflight_probe_scales_linearly():
-    class Timed(PythonBaselineEngine):
+    class Timed(ToyEngine):
         def run(self, job, progress=None, cancel=None):
             res = super().run(job, progress, cancel)
             res.elapsed_sec = 0.5 * len(job.train)               # seri başına 0,5 sn
@@ -222,9 +252,9 @@ def test_same_second_runs_get_distinct_directories(tmp_path, monkeypatch):
 
     monkeypatch.setattr(R, "_run_id", lambda label, cfg: "ayni__python-naive__20260101-000000")
     ds = make_ds(tmp_path, [saw(40), saw(40)], horizon=4)
-    cfg = RunConfig(engine="python-baseline", method="naive", output_dir=tmp_path / "runs")
-    a = run(ds, cfg, engine=get_engine("python-baseline"))
-    b = run(ds, cfg, engine=get_engine("python-baseline"))
+    cfg = RunConfig(method="naive", output_dir=tmp_path / "runs")
+    a = run(ds, cfg, engine=ToyEngine())
+    b = run(ds, cfg, engine=ToyEngine())
     assert a.run_dir != b.run_dir and a.run_dir.is_dir() and b.run_dir.is_dir()
     assert b.run_dir.name == "ayni__python-naive__20260101-000000-2"
     assert (a.run_dir / "manifest.json").is_file() and (b.run_dir / "manifest.json").is_file()

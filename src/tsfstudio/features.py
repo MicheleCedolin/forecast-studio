@@ -134,7 +134,7 @@ def _boxcox_lambda(x: np.ndarray, m: float) -> float:
             lib._bc_ready = True
         xc = np.ascontiguousarray(x, dtype=np.float64)
         return float(lib.tsf_boxcox_lambda(cpp_engine._ptr(xc, ctypes.c_double), xc.size, -1.0, 2.0, m))
-    from .engines.r_boot import box_cox_lambda
+    from .rstats import box_cox_lambda
     try:
         return box_cox_lambda(x, -1.0, 2.0, m)
     except (ValueError, ZeroDivisionError, OverflowError):

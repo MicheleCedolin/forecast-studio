@@ -1,7 +1,7 @@
 // Series characteristics and their principal components, as the desktop application computes them
 // (src/tsfstudio/features.py): the basic descriptive features, catch22 and the tsfeatures set (both in tsfcore) and a
-// PCA on the standardised features. Used by worker.js; tools/validate_web_features.py and tools/validate_tsfeat.py run
-// it under Node and compare it with Python.
+// PCA on the standardised features. Used by worker.js. (The research edition's tools/validate_web_features.py and
+// tools/validate_tsfeat.py, branch python-edition, run it under Node and compare it with Python.)
 (function (root) {
   "use strict";
   const BASIC = ["length", "mean", "sd", "cv", "min", "max", "zero_share", "adi", "cv2", "boxcox_lambda"];

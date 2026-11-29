@@ -1,8 +1,8 @@
 """Hata metrikleri.
 
 Tanımlar kullanıcının R kodundan (utils/error_calculator_original.R ve error_calculator.R) birebir
-alınmıştır; yalnızca aşağıdaki NOKTALARDA bilinçli olarak farklıdır (hepsi `reference/` altındaki
-orijinallerde hataya ya da hizasızlığa yol açıyordu):
+alınmıştır; yalnızca aşağıdaki NOKTALARDA bilinçli olarak farklıdır (hepsi orijinal R kodunda — python-edition
+dalının `reference/` klasöründe — hataya ya da hizasızlığa yol açıyordu):
 
   1. Tanımsız değer (0/0, sıfır ölçek, boş test) seri başına NaN olarak KALIR; MASE'te seriler
      atılıp vektör kısaltılmaz. Böylece tüm metrik sütunları seri adıyla hizalı kalır.
@@ -33,7 +33,7 @@ from .seasonality import primary_period
 ORIGINAL_METRICS = ("SMAPE", "mSMAPE", "MASE", "MAE", "RMSE")
 DEFAULT_METRICS = ORIGINAL_METRICS + ("WAPE", "nRMSE_Mean", "nRMSE_Range")  # error_calculator.R ile aynı küme
 # 2026-11-22: isteğe bağlı ek metrikler (varsayılan kümeyi DEĞİŞTİRMEZ; R çıktısıyla karşılaştırma bozulmasın diye).
-# Tanımlar ve kaynaklar: docs/METRICS.md ve docs/RESEARCH_MODELS_METRICS.md.
+# Tanımlar ve kaynaklar: docs/METRICS.md.
 EXTRA_METRICS = ("RMSSE", "MSE", "MAPE", "MAAPE", "MedAE", "RMSLE", "ME", "PBias")
 ALL_METRICS = DEFAULT_METRICS + EXTRA_METRICS
 _TRAIN_METRICS = ("MASE", "RMSSE")                     # örnek-içi ölçek gerektirenler
