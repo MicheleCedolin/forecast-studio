@@ -17,7 +17,9 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Pinned: the bit-for-bit checks of tsfcore against R and statsforecast hold with Ubuntu 24.04's GCC 13 / glibc 2.39
+    # (where they were validated). On ubuntu-latest (GCC 15, newer glibc libm) 19 of them differ at 1e-12 to 1e-9.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
