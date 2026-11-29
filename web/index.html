@@ -149,6 +149,20 @@
     section { padding: 24px 0 26px; }
     .learn dl { grid-template-columns: 1fr; } .learn dt { margin-top: 6px; }
   }
+  /* online source (shared/livedata.js picker) */
+  #liveBox { margin-top: 10px; padding: 4px 0 2px 14px; border-left: 3px solid var(--rule); }
+  .live label, .live legend { font-family: var(--sans); font-size: 14.5px; color: var(--ink-2); margin-bottom: 4px; padding: 0; }
+  .live-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 16px; margin-top: 8px; }
+  .live-f.wide, .live-grid > .live-hint { grid-column: 1 / -1; }
+  .live-f[hidden] { display: none; }
+  .live input[type=text], .live input[type=url], .live input[type=date], .live input[type=number] { width: 100%; padding: 7px 9px; font: 15.5px var(--sans);
+    color: var(--ink); background: var(--white); border: 1px solid var(--field-border); border-radius: 2px; }
+  .live-checks { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .live-checks label { display: inline-flex; align-items: center; gap: 4px; margin: 0 14px 6px 0; color: var(--ink); cursor: pointer; }
+  .live-hint { margin: 0; font: 14px var(--sans); color: var(--pencil); }
+  .live-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+  .live-status { margin: 10px 0 0; font: 14.5px var(--sans); color: var(--ink-2); overflow-wrap: anywhere; }
+  .live-err { color: var(--pen); }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -172,6 +186,11 @@
       <select id="example"><option value="">loading…</option></select>
       <label for="file" style="margin-top:12px">or your own file: Excel (.xlsx), CSV or Monash .tsf</label>
       <input id="file" type="file" accept=".tsf,.csv,.tsv,.txt,.xlsx,.xlsm,text/plain,text/csv,text/tab-separated-values,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      <div id="liveRow" hidden>
+        <label for="liveOpen" style="margin-top:12px">or live data from an open source (needs an internet connection)</label>
+        <button id="liveOpen" class="btn ghost small" type="button" aria-expanded="false" aria-controls="liveBox">Online source</button>
+        <div id="liveBox" hidden></div>
+      </div>
       <div id="convBox" hidden>
         <p id="convInfo" class="note"></p>
         <label for="convFreq">Frequency of the data</label>
@@ -347,6 +366,7 @@
 <!-- __BUILD__ is replaced by the commit id when the page is published, so a browser never mixes files of two versions -->
 <script src="shared/format.js?v=__BUILD__"></script>
 <script src="convert.js?v=__BUILD__"></script>
+<script src="shared/livedata.js?v=__BUILD__"></script>
 <script src="app.js?v=__BUILD__"></script>
 </body>
 </html>

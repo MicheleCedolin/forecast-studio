@@ -1,4 +1,4 @@
-"""Shared interface files of the two editions (UI review 28 Nov 2026, H4): tokens.css and format.js.
+"""Shared interface files of the two editions (UI review 28 Nov 2026, H4): tokens.css, format.js and livedata.js (online sources).
 
 The canonical copies are in src/tsfstudio/app/static/shared/; tools/sync_shared_ui.py copies them to web/shared/ and
 generates format.js's metric table from models_info. These tests fail when someone edits one copy only or changes a
@@ -26,7 +26,7 @@ def _tool():
     return mod
 
 
-@pytest.mark.parametrize("name", ["tokens.css", "format.js"])
+@pytest.mark.parametrize("name", ["tokens.css", "format.js", "livedata.js"])
 def test_web_copy_is_identical(name):
     assert (DST / name).is_file(), f"web/shared/{name} is missing: run python tools/sync_shared_ui.py"
     assert (DST / name).read_bytes() == (SRC / name).read_bytes(), \

@@ -43,6 +43,12 @@ STATS_MAX_BYTES = 60_000_000    # dizin yoksa tam özet yalnızca bundan küçü
 MAX_UPLOAD = 400_000_000
 UPLOAD_PREFIX = "upload:"
 QUICK_COUNT_BYTES = 30_000_000   # the data list counts the series of files up to this size (UI review L9)
+MAX_LIVE_TSF = 60_000_000        # a .tsf made from an online source (POST /api/upload_live)
+# App settings, kept in <runs folder>/_settings.json so they follow the runs folder (owner's decision 29 Nov 2026: one model,
+# one run by default; the multi-model comparison is an add-on the user turns on).
+SETTINGS_FILE = "_settings.json"
+DEFAULT_SETTINGS = {"comparison_addon": False}
+SOURCE_SUFFIX = ".source.json"   # sidecar of an upload fetched from an online source: where it came from and when
 # One line per output file, shown next to the download links and written to the zip's README (UI review M8 / 22 Nov L11).
 FILE_NOTES = {
     "forecasts_csv": "Point forecasts: one row per series, columns h1 … hH.",
@@ -165,6 +171,7 @@ class AppService:
                 "uploads_dir": str(self.uploads_dir.resolve()),
                 "engines": {k: {"available": v["available"], "message": v["message"]} for k, v in eng.items()},
                 "busy": cur is not None,
+                "settings": self.settings(),
                 # The running job itself, so a reloaded page can show its progress and Cancel again (UI review H2).
                 "job": cur.view() if cur is not None else None}
 
@@ -182,6 +189,39 @@ class AppService:
                     {"value": "locf", "label": "Carry last value forward (LOCF)", "help": "A missing value is filled with the previous observation."},
                     {"value": "interpolate", "label": "Linear interpolation", "help": "Missing values are filled linearly between neighbouring observations."},
                     {"value": "zero", "label": "Fill with zero", "help": "Missing values are treated as 0 (only meaningful when missing means no demand)."}]}
+
+    # ============================================================================================ settings
+    def _settings_path(self) -> Path:
+        return self.runs_dir / SETTINGS_FILE
+
+    def settings(self) -> dict:
+        """The app settings; anything missing or unreadable falls back to the defaults (the add-on is off)."""
+        out = dict(DEFAULT_SETTINGS)
+        try:
+            saved = json.loads(self._settings_path().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return out
+        if isinstance(saved, dict):
+            for k, v in saved.items():
+                if k in DEFAULT_SETTINGS and isinstance(v, type(DEFAULT_SETTINGS[k])):
+                    out[k] = v
+        return out
+
+    def save_settings(self, payload: dict) -> dict:
+        if not isinstance(payload, dict):
+            raise AppError("Settings must be an object.")
+        cur = self.settings()
+        for k, v in payload.items():
+            if k not in DEFAULT_SETTINGS:
+                raise AppError(f"Unknown setting: {k}")
+            if not isinstance(v, type(DEFAULT_SETTINGS[k])):
+                raise AppError(f"Setting {k} must be {type(DEFAULT_SETTINGS[k]).__name__}.")
+            cur[k] = v
+        self.runs_dir.mkdir(parents=True, exist_ok=True)
+        tmp = self._settings_path().with_suffix(".tmp")
+        tmp.write_text(json.dumps(cur, indent=2), encoding="utf-8")
+        os.replace(tmp, self._settings_path())
+        return cur
 
     # ============================================================================================ veri kümeleri
     def _upload_path(self, ds_id: str) -> Path:
@@ -280,7 +320,8 @@ class AppService:
             items.append({"id": f"{UPLOAD_PREFIX}{p.stem}", "kind": "upload", "title": h.relation or p.stem, "bundle": "user", "file": p.name,
                           "bytes": p.stat().st_size, "status": "user", "frequency": h.frequency, "n_series": None, "len_median": None,
                           "horizon": h.horizon, "lag": None, "lag_origin": None, "integer_conversion": False,
-                          "local_methods": [], "global_methods": []})
+                          "local_methods": [], "global_methods": [],
+                          "online": (self.uploads_dir / f"{p.stem}{SOURCE_SUFFIX}").is_file()})
         return {"items": items, "missing": sum(1 for i in items if i["status"] == "missing")}
 
     @staticmethod
@@ -351,7 +392,8 @@ class AppService:
                         "zero_share": zero_share, "profile": self.demand_profile(ds.values),
                         "series": [{"name": names[i], "n": int(len(ds.values[i])), "y": self._downsample(ds.values[i])}
                                    for i in range(min(SPARK_SERIES, ds.n_series))]},
-            "consistency": ds.consistency_warnings()})
+            "consistency": ds.consistency_warnings(),
+            "data_source": None if entry else self.data_source(ds_id)})
 
     # ============================================================================================ yapılandırma
     def parse_config(self, payload: dict) -> tuple[RunConfig, C.DatasetEntry | None, str]:
@@ -554,7 +596,20 @@ class AppService:
             if pre.long_running:
                 raise RunError("Long run: the estimated time exceeds 15 minutes. Read the time estimate, tick the confirmation box and start again.")
         res = run(ds, cfg, entry=entry, dataset_id=ds_id, engine=get_engine(cfg.engine), progress=progress, cancel=job.cancel)
+        self._record_data_source(res.run_dir, ds_id)
         return res.run_dir.name
+
+    def _record_data_source(self, run_dir: Path, ds_id: str) -> None:
+        """A run on data fetched from an online source: manifest.json gets "data_source" (source, request URLs, UTC fetch
+        time), so the run says where its data came from (reproducibility)."""
+        src = self.data_source(ds_id)
+        if not src:
+            return
+        mf = run_dir / "manifest.json"
+        m = json.loads(mf.read_text(encoding="utf-8"))
+        m["data_source"] = src
+        m.get("outputs", {}).pop("manifest", None)
+        mf.write_text(json.dumps(m, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
 
     def _log_error(self, job: Job) -> None:
         try:
@@ -1248,6 +1303,71 @@ class AppService:
             return {"ok": True, "id": f"{UPLOAD_PREFIX}{target.stem}", "report": rep.text(), "errors": [], "warnings": rep.warnings,
                     "info": clean(rep.info)}
         return {"ok": False, "errors": ["Only .tsf and .xlsx files can be uploaded."], "warnings": []}
+
+    # ---- live data from open sources (owner's decision 29 Nov 2026)
+    LIVE_KEYS = ("id", "title", "urls", "fetched_utc", "params", "licence", "notes")
+
+    def data_source(self, ds_id: str) -> dict | None:
+        """The sidecar of an upload made from an online source, or None."""
+        if not isinstance(ds_id, str) or not ds_id.startswith(UPLOAD_PREFIX):
+            return None
+        name = ds_id[len(UPLOAD_PREFIX):]
+        if not re.fullmatch(r"[A-Za-z0-9_.\-]+", name or ""):
+            return None
+        p = self.uploads_dir / f"{name}{SOURCE_SUFFIX}"
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def upload_live(self, payload: dict) -> dict:
+        """A .tsf made in the page from an online source (shared/livedata.js) goes through the normal upload path; its
+        source (id, request URLs, UTC fetch time, parameters, notes) is kept next to it and later copied into every
+        run's manifest.json as "data_source"."""
+        import hashlib
+        import tempfile
+        if not isinstance(payload, dict):
+            raise AppError("Invalid request.")
+        text, src, name = payload.get("text"), payload.get("source"), payload.get("name") or "live_data.tsf"
+        if not isinstance(text, str) or not text.strip():
+            raise AppError("The data is empty.")
+        raw = text.encode("utf-8")
+        if len(raw) > MAX_LIVE_TSF:
+            raise AppError(f"The data is too large (at most {MAX_LIVE_TSF // 1_000_000} MB).", 413)
+        if not isinstance(src, dict):
+            raise AppError("The data source is missing.")
+        source = {k: src.get(k) for k in self.LIVE_KEYS}
+        if not isinstance(source["id"], str) or not isinstance(source["urls"], list) or not source["urls"] \
+                or not all(isinstance(u, str) and re.match(r"https?://", u) for u in source["urls"]):
+            raise AppError("The data source must name the source and its request URL(s).")
+        if len(json.dumps(source, default=str)) > 200_000:
+            raise AppError("The data source description is too large.")
+        source["sha256"] = hashlib.sha256(raw).hexdigest()
+        stem = Path(str(name)).stem or "live_data"
+        fd, tmp = tempfile.mkstemp(suffix=".tsf", prefix="tsfs_live_")
+        tmp_path = Path(tmp)
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(raw)
+            res = self.upload(f"{stem}.tsf", tmp_path)
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        if res.get("ok"):
+            up = res["id"][len(UPLOAD_PREFIX):]
+            source["file"] = f"{up}.tsf"
+            (self.uploads_dir / f"{up}{SOURCE_SUFFIX}").write_text(json.dumps(source, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+            res["data_source"] = source
+        return res
+
+    @staticmethod
+    def fetch_csv(url: str) -> dict:
+        """Server-side fetch of a public CSV address (fallback when the browser may not read it: CORS); see netfetch.py."""
+        from .netfetch import FetchError, fetch_text
+        try:
+            return fetch_text(url)
+        except FetchError as exc:
+            raise AppError(str(exc), exc.status) from None
 
     @staticmethod
     def template_xlsx() -> bytes:

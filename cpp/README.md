@@ -15,6 +15,16 @@ batch runs and for the agreement checks on Linux.
 The DLL is copied to `src/tsfstudio/native/tsfcore.dll` (not in git). It links the GCC runtime statically and depends only on
 Windows system DLLs. GitHub Actions builds it with MSVC (`-Generator ""`) for the release package.
 
+## Platforms and "bit-identical"
+
+Exact agreements below ("bit for bit", ≤ 1e-12) were measured on Windows (GCC/WinLibs, x87 64-bit precision as in R)
+and on Ubuntu 24.04 (GCC 13, glibc 2.39), the platform of the CI job. tsfcore uses the system's maths library (exp,
+log, pow, hypot, …), whose last bit differs between glibc releases and from Emscripten's musl: on a newer Linux
+(GCC 15, newer glibc) 19 bit-identity checks differ at 1e-12 to 1e-9, the browser build differs from the native one by
+≤ 1.5e-11 for most methods and up to 3e-3 for nnetar (docs/reports/WASM_CHECK_2026-11-28.md), and one quarterly
+thief/mapa series differs by 1.4e-6 under glibc (docs/VALIDATION.md 2c). Model selection and accuracy are unaffected
+at that level; claims of identity should name the platform.
+
 ## Status
 | Phase | Methods | Check against Python (tests/test_cpp_engine.py) |
 |---|---|---|
