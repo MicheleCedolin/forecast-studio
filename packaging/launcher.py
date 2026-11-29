@@ -7,6 +7,7 @@ Data, runs and uploads live next to the executable (data\\tsf, runs, uploads) un
 """
 from __future__ import annotations
 
+import faulthandler
 import multiprocessing
 import os
 import sys
@@ -20,6 +21,7 @@ def _base_dir() -> Path:
 
 
 def main() -> int:
+    faulthandler.enable()          # a crash in a native library (tsfcore, LightGBM) prints a traceback instead of nothing
     base = _base_dir()
     for var, sub in (("TSFSTUDIO_DATA_DIR", "data/tsf"), ("TSFSTUDIO_RUNS_DIR", "runs"), ("TSFSTUDIO_UPLOADS_DIR", "uploads")):
         if not os.environ.get(var):
