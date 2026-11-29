@@ -238,9 +238,12 @@ def _cmd_sweep_task(a) -> int:
 
 
 def _cmd_engines(a) -> int:
-    from .engines.registry import engine_status
+    from .engines.registry import cpp_only, engine_status
     for name, (ok, msg) in engine_status().items():
         print(f"{name:16s} {'AVAILABLE' if ok else 'MISSING':15s} {msg}")
+    if cpp_only():
+        print("\nThis is the C++-engine-only installation (Windows package): use --engine cpp. The Python engine's "
+              "libraries are not included; it works from a source installation (see the README).")
     return 0
 
 
@@ -571,6 +574,8 @@ def main(argv: list[str] | None = None) -> int:
     _safe_streams()
     p = argparse.ArgumentParser(prog="tsfstudio", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
+    from .engines.registry import cpp_only
+    default_engine = "cpp" if cpp_only() else "python"
     for name, fn, helptext in (("data-check", _cmd_data_check, "package status"), ("index", _cmd_index, "data summary"), ("hash", _cmd_hash, "SHA-256")):
         sp = sub.add_parser(name, help=helptext)
         sp.add_argument("--data-dir", default=None, help="default: $TSFSTUDIO_DATA_DIR or data/tsf")
@@ -645,7 +650,8 @@ def main(argv: list[str] | None = None) -> int:
         g.add_argument("--dataset", help="catalogue id (e.g. nn5_weekly)")
         g.add_argument("--file", type=Path, help="direct path to a .tsf file")
         sp.add_argument("--data-dir", default=None)
-        sp.add_argument("--engine", default="python", help="python | r | python-baseline")
+        sp.add_argument("--engine", default=default_engine,
+                        help="cpp | python | r | python-baseline (default: python; cpp in the Windows package, which has only the C++ engine)")
         sp.add_argument("--task", choices=("local", "global"), default="local")
         sp.add_argument("--method", required=True)
         sp.add_argument("--horizon", type=int, default=None)

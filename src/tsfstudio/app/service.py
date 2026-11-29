@@ -13,6 +13,8 @@ import math
 import os
 import platform
 import re
+import subprocess
+import sys
 import threading
 import time
 import traceback
@@ -28,7 +30,7 @@ import pandas as pd
 from .. import __version__
 from .. import catalog as C
 from ..engines.base import EngineCancelled, EngineError
-from ..engines.registry import get_engine
+from ..engines.registry import cpp_only, get_engine
 from ..estimate import available_memory_bytes, preflight
 from ..metrics import ALL_METRICS, DEFAULT_METRICS
 from ..runner import MISSING_POLICIES, RunConfig, RunError, build_job, prepare, prepare_future, prepare_origins, run
@@ -67,6 +69,13 @@ FILE_NOTES = {
     "summary_by_origin_csv": "Rolling origin: the summary table of every origin.",
     "manifest": "Everything needed to reproduce the run: settings, data file SHA-256, seed, engine and package versions, warnings.",
 }
+
+
+# Owner's decision (29 Nov 2026): the standalone Windows package ships the C++ engine only. In a frozen build (or with
+# TSFSTUDIO_CPP_ONLY=1, which makes a source installation behave like the package) the Python engine is reported as not part
+# of this installation, so the Model step offers the C++ engine (and R, if this computer has it) and nothing that cannot work.
+CPP_ONLY_NOTE = ("Not part of the Windows package, which contains the C++ engine only. The Python engine (statsforecast, "
+                 "CatBoost, LightGBM, deep learning) works from a source installation: see the README.")
 
 
 class AppError(Exception):
@@ -151,12 +160,17 @@ class AppService:
                 return self._engine_cache[1]
         out = {}
         for name in ("python", "r", "cpp"):
-            eng = get_engine(name)
+            if name == "python" and cpp_only():
+                out[name] = {"available": False, "message": CPP_ONLY_NOTE, "methods": None}
+                continue
+            # A missing optional library makes an engine (or some of its methods) unavailable, never the page fail.
             try:
+                eng = get_engine(name)
                 ok, msg = eng.available()
+                methods = eng.methods() if ok else None
             except Exception as exc:  # noqa: BLE001
-                ok, msg = False, f"{type(exc).__name__}: {exc}"
-            out[name] = {"available": bool(ok), "message": msg, "methods": eng.methods() if ok else None}
+                ok, msg, methods = False, f"{type(exc).__name__}: {exc}", None
+            out[name] = {"available": bool(ok), "message": msg, "methods": methods}
         with self._lock:
             self._engine_cache = (time.time(), out)
         return out
@@ -167,6 +181,7 @@ class AppService:
         cur = self.current_job()
         return {"version": __version__, "python": platform.python_version(), "platform": platform.platform(),
                 "cpu": os.cpu_count(), "free_memory_gb": None if not mem else round(mem / 1024 ** 3, 2),
+                "cpp_only": cpp_only(),
                 "data_dir": str(self.data_dir.resolve()), "runs_dir": str(self.runs_dir.resolve()),
                 "uploads_dir": str(self.uploads_dir.resolve()),
                 "engines": {k: {"available": v["available"], "message": v["message"]} for k, v in eng.items()},
@@ -307,7 +322,8 @@ class AppService:
             st = C.availability(e, self.data_dir)
             s = idx.get(e.id) or self._quick_stats(e, st)
             items.append({
-                "id": e.id, "kind": "catalog", "title": e.domain, "bundle": e.bundle, "file": e.file, "bytes": e.bytes, "status": st,
+                "id": e.id, "kind": "catalog", "title": e.domain, "file": e.file, "bytes": e.bytes, "status": st,
+                "source_url": e.source_url, "source_note": e.source_note,
                 "frequency": s.get("frequency"), "n_series": s.get("n_series"), "len_median": s.get("len_median"),
                 "horizon": e.horizon_override if e.horizon_override is not None else s.get("horizon"),
                 "lag": e.lag, "lag_origin": e.lag_origin, "integer_conversion": e.integer_conversion,
@@ -317,12 +333,34 @@ class AppService:
                 h = read_tsf_header(p)
             except Exception:  # noqa: BLE001
                 continue
-            items.append({"id": f"{UPLOAD_PREFIX}{p.stem}", "kind": "upload", "title": h.relation or p.stem, "bundle": "user", "file": p.name,
+            items.append({"id": f"{UPLOAD_PREFIX}{p.stem}", "kind": "upload", "title": h.relation or p.stem, "file": p.name,
                           "bytes": p.stat().st_size, "status": "user", "frequency": h.frequency, "n_series": None, "len_median": None,
                           "horizon": h.horizon, "lag": None, "lag_origin": None, "integer_conversion": False,
                           "local_methods": [], "global_methods": [],
                           "online": (self.uploads_dir / f"{p.stem}{SOURCE_SUFFIX}").is_file()})
-        return {"items": items, "missing": sum(1 for i in items if i["status"] == "missing")}
+        return {"items": items, "missing": sum(1 for i in items if i["status"] == "missing"),
+                "data_dir": str(self.data_dir.resolve())}
+
+    def open_data_folder(self) -> dict:
+        """Opens the data folder in the file manager of this computer (the app runs locally); creates it if needed.
+        The answer always carries the path, so the page can show it when no file manager could be started."""
+        d = self.data_dir.resolve()
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise AppError(f"The data folder could not be created: {d} ({exc})") from exc
+        opened = False
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(str(d))  # type: ignore[attr-defined]  # noqa: S606
+                opened = True
+            else:
+                tool = "open" if sys.platform == "darwin" else "xdg-open"
+                subprocess.Popen([tool, str(d)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # noqa: S603
+                opened = True
+        except (OSError, AttributeError):
+            opened = False
+        return {"path": str(d), "opened": opened}
 
     @staticmethod
     def demand_profile(values: list[np.ndarray]) -> dict:
@@ -857,7 +895,7 @@ class AppService:
             if rest not in df.columns:
                 raise AppError(f"Unknown feature: {rest}")
             col = df[rest]
-            if col.dtype == object:
+            if not pd.api.types.is_numeric_dtype(col):       # object (pandas 2) or the string dtype (pandas 3)
                 return {"kind": "cat", "label": rest, "values": [None if pd.isna(v) else str(v) for v in col]}
             return {"kind": "num", "label": rest, "values": col.to_numpy(float).tolist()}
         if kind == "run":

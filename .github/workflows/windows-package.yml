@@ -32,17 +32,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r packaging/requirements-build.txt
 
-      - name: Download CatBoost 1.2.10 (CLI and model library for the C++ engine's catboost) and verify SHA-256
-        run: |
-          New-Item -ItemType Directory -Force third_party/catboost | Out-Null
-          $base = "https://github.com/catboost/catboost/releases/download/v1.2.10"
-          $files = @{ "catboost.exe" = @("catboost-1.2.10.exe", "8aef27b977fd0b887c2ad2ddcdd3b6c722f8c650af16b2613804a906e292e558");
-                      "catboostmodel.dll" = @("catboostmodel.dll", "668d8867940a0832accaad6004e249f11ecc48eb63eb1d65551cfdd37c1939ad") }
-          foreach ($k in $files.Keys) {
-            Invoke-WebRequest "$base/$($files[$k][0])" -OutFile "third_party/catboost/$k" -UseBasicParsing
-            $h = (Get-FileHash "third_party/catboost/$k" -Algorithm SHA256).Hash.ToLower()
-            if ($h -ne $files[$k][1]) { throw "SHA-256 mismatch for $k" }
-          }
+      # No CatBoost in the package (owner's decision, 29 Nov 2026): its command-line program is 317 MB, two thirds of
+      # the package, mostly GPU code the app never uses. The C++ engine then simply does not offer catboost.
 
       # MinGW-w64 GCC, as on the development machine (WinLibs): the R agreements in cpp/README.md were measured with it
       # (x87 64-bit precision guard), and MSVC cannot compile catch22's C99 complex arithmetic (double _Complex).
@@ -68,13 +59,76 @@ jobs:
         working-directory: packaging
         run: pyinstaller forecast_studio.spec --noconfirm --distpath ../dist --workpath ../build
 
-      - name: Smoke test the executable
+      # Owner's decision (29 Nov 2026): the package ships the C++ engine only. The Python engine's libraries are installed
+      # above for the quick tests, but must not end up in the bundle (forecast_studio.spec excludes them).
+      - name: Check the bundle has no Python-engine libraries; list the largest files and folders
+        run: |
+          $root = (Resolve-Path dist/ForecastStudio).Path
+          $forbidden = @("statsforecast", "numba", "llvmlite", "sklearn", "scikit_learn", "catboost", "lightgbm", "coreforecast",
+                         "utilsforecast", "statsmodels", "pyarrow", "polars", "fugue", "torch", "neuralforecast", "gluonts")
+          $found = @()
+          foreach ($d in Get-ChildItem $root -Recurse -Directory) {
+            $n = $d.Name.ToLower()
+            # tsfstudio\native\lightgbm holds the C++ engine's own LightGBM library (allowed)
+            if ($d.Parent.Name -eq "native") { continue }
+            foreach ($f in $forbidden) { if ($n -eq $f -or $n -like "$f-*.dist-info") { $found += $d.FullName } }
+          }
+          function SizeOf($item) { if ($item.PSIsContainer) { (Get-ChildItem $item.FullName -Recurse -File | Measure-Object Length -Sum).Sum } else { $item.Length } }
+          $total = (Get-ChildItem $root -Recurse -File | Measure-Object Length -Sum).Sum
+          "Bundle size: {0:N1} MB" -f ($total / 1MB)
+          "15 largest files:"
+          Get-ChildItem $root -Recurse -File | Sort-Object Length -Descending | Select-Object -First 15 |
+            ForEach-Object { "{0,10:N1} MB  {1}" -f ($_.Length / 1MB), $_.FullName.Substring($root.Length + 1) }
+          "15 largest folders (under _internal):"
+          $internal = Join-Path $root "_internal"
+          Get-ChildItem $internal -Directory | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Size = (SizeOf $_) } } |
+            Sort-Object Size -Descending | Select-Object -First 15 |
+            ForEach-Object { "{0,10:N1} MB  _internal\{1}" -f ($_.Size / 1MB), $_.Name }
+          if (-not (Test-Path (Join-Path $internal "tsfstudio/native/lightgbm/lib_lightgbm.dll"))) { throw "lib_lightgbm.dll is missing from tsfstudio/native/lightgbm" }
+          if ($found.Count -gt 0) { $found | ForEach-Object { "FORBIDDEN: $_" }; throw "Python-engine libraries found in the bundle" }
+
+      # Diagnosis of the C++ lightgbm crash in the frozen build (access violation, 29 Nov). Never fails the job by itself.
+      - name: LightGBM diagnosis (non-fatal)
+        continue-on-error: true
+        env:
+          PYTHONPATH: src
+        run: |
+          $int = (Resolve-Path dist/ForecastStudio/_internal).Path
+          "C/C++ runtime DLLs in _internal:"
+          Get-ChildItem $int -Recurse -Include msvcp*.dll,vcruntime*.dll,vcomp*.dll,concrt*.dll,libgomp*.dll,libwinpthread*.dll |
+            ForEach-Object { "  {0}  {1}" -f $_.FullName.Substring($int.Length + 1), $_.VersionInfo.FileVersion }
+          $wheel = python -c "import lightgbm, pathlib; print(next(pathlib.Path(lightgbm.__file__).parent.rglob('lib_lightgbm.dll')))"
+          $code = "import numpy as np; from tsfstudio.engines import cpp_engine as C; r=np.random.default_rng(0); t=[r.normal(100,10,120) for _ in range(111)]; print('ok', C.lightgbm(t, 65, 8).shape)"
+          "A) source Python, tsfcore loads the bundled lib_lightgbm.dll itself (no lightgbm import):"
+          $env:TSFSTUDIO_LIGHTGBM_LIB = "$int\tsfstudio\native\lightgbm\lib_lightgbm.dll"
+          python -X faulthandler -c $code; "  exit code $LASTEXITCODE"
+          "B) source Python, lightgbm package imported first:"
+          python -X faulthandler -c "import lightgbm; $code"; "  exit code $LASTEXITCODE"
+          "C) frozen exe with the wheel's lib_lightgbm.dll:"
+          $env:TSFSTUDIO_LIGHTGBM_LIB = $wheel
+          dist/ForecastStudio/ForecastStudio.exe run --engine cpp --dataset nn5_weekly --task global --method lightgbm --out "$env:RUNNER_TEMP/diag"; "  exit code $LASTEXITCODE"
+          Remove-Item Env:TSFSTUDIO_LIGHTGBM_LIB
+
+      - name: Smoke test the executable (C++ engine)
         run: |
           python packaging/make_dist.py --dist dist/ForecastStudio --version "${{ github.event.release.tag_name || 'dev' }}" --out dist
-          dist/ForecastStudio/ForecastStudio.exe run --file dist/ForecastStudio/examples/nn5_weekly.tsf --method theta --out "$env:RUNNER_TEMP/smoke"
-          if ($LASTEXITCODE -ne 0) { throw "smoke run failed" }
+          dist/ForecastStudio/ForecastStudio.exe engines
+          if ($LASTEXITCODE -ne 0) { throw "engines failed" }
+          dist/ForecastStudio/ForecastStudio.exe data-check
+          foreach ($m in @("theta", "ets")) {
+            dist/ForecastStudio/ForecastStudio.exe run --engine cpp --dataset nn5_weekly --method $m --out "$env:RUNNER_TEMP/smoke"
+            if ($LASTEXITCODE -ne 0) { throw "smoke run ($m) failed" }
+          }
+          dist/ForecastStudio/ForecastStudio.exe run --engine cpp --dataset nn5_weekly --task global --method lightgbm --out "$env:RUNNER_TEMP/smoke"
+          $rc = $LASTEXITCODE
+          if ($rc -ne 0) {
+            "exit code {0} (0x{1:X8}); DLLs next to lib_lightgbm.dll:" -f $rc, $rc
+            Get-ChildItem dist/ForecastStudio/_internal/tsfstudio/native/lightgbm | ForEach-Object { "  " + $_.Name }
+            "vcomp140.dll in System32: " + (Test-Path "$env:WINDIR/System32/vcomp140.dll")
+            throw "smoke run (C++ lightgbm) failed"
+          }
 
-      - name: Package (README, example data, zip)
+      - name: Package (README, the nine small datasets, zip)
         run: python packaging/make_dist.py --dist dist/ForecastStudio --version "${{ github.event.release.tag_name || 'dev' }}" --out dist
 
       - name: Attach the zip to the release
