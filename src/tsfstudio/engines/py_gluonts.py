@@ -24,15 +24,25 @@ _FREQ_BY_PERIOD = ((1440, "1min"), (144, "10min"), (48, "30min"), (24, "1h"), (7
 METHODS = ("deepar_gluonts", "feed_forward", "wavenet")
 
 
+def _found(m: str) -> bool:
+    try:
+        return importlib.util.find_spec(m) is not None
+    except (ImportError, ValueError):            # a broken or half-installed package counts as missing
+        return False
+
+
 def available() -> bool:
-    return all(importlib.util.find_spec(m) is not None for m in ("torch", "gluonts", "lightning"))
+    return all(_found(m) for m in ("torch", "gluonts", "lightning"))
 
 
 def version() -> str | None:
-    if importlib.util.find_spec("gluonts") is None:
+    if not _found("gluonts"):
         return None
-    from importlib.metadata import version as v
-    return v("gluonts")
+    from importlib.metadata import PackageNotFoundError, version as v
+    try:
+        return v("gluonts")
+    except PackageNotFoundError:
+        return None
 
 
 def freq_for(seasonality) -> tuple[str, bool]:
