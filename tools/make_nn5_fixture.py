@@ -1,8 +1,8 @@
-"""Kullanıcının NN5 R çıktılarından küçük altın (golden) test setleri üretir.
+"""Builds small golden test sets from the study's NN5 R outputs.
 
-Girdi  : NN5 klasörü (NN5weekly ve NN5daily; txt tahminleri, *_dataset.txt, *_results.txt, "R Errors/*.xlsx")
-Çıktı  : tests/golden/nn5_weekly/ ve nn5_daily/  (train, actuals, forecasts_<model>, r_errors_<model>, meta.json)
-Kullanım: python tools/make_nn5_fixture.py <NN5 klasörü>
+Input  : the NN5 folder (NN5weekly and NN5daily; txt forecasts, *_dataset.txt, *_results.txt, "R Errors/*.xlsx")
+Output : tests/golden/nn5_weekly/ and nn5_daily/  (train, actuals, forecasts_<model>, r_errors_<model>, meta.json)
+Usage: python tools/make_nn5_fixture.py <NN5 folder>
 """
 import glob
 import gzip

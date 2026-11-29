@@ -1,20 +1,20 @@
-"""Python motoru: R modellerinin Python karşılıkları. R/Docker gerekmez.
+"""Python engine: Python counterparts of the R models. Needs neither R nor Docker.
 
-Yerleşik (yalnızca numpy/scipy; R algoritmasıyla birebir sınanmıştır, docs/VALIDATION.md):
+Built in (numpy/scipy only; checked against R's algorithm, docs/VALIDATION.md):
     naive, snaive, ses, theta        yerel
-    drift, naive2, comb_shd          yerel M3/M4 kıyasları (2026-11-22; R ile birebir sınanmadı, bkz. py_models)
-    pooled_regression                global (akış hâlinde QR; R `glm` ile aynı sonuç)
-İsteğe bağlı kütüphaneler:
-    statsforecast  -> ets, arima, dhr_arima          (kurulu değilse yöntem listesinde görünmez)
-                      + C3: croston_classic/sba/optimized, tsb, adida, imapa (aralıklı talep);
+    drift, naive2, comb_shd          local M3/M4 benchmarks (2026-11-22; see py_models and VALIDATION 1d)
+    pooled_regression                global (streaming QR; the same result as R `glm`)
+Optional libraries:
+    statsforecast  -> ets, arima, dhr_arima          (not listed when not installed)
+                      + C3: croston_classic/sba/optimized, tsb, adida, imapa (intermittent demand);
                             auto_theta, auto_ces, holt_winters, mstl, auto_mfles (ek klasik)
-    (tbats: kullanıcı kararıyla devre dışı, bkz. aşağıdaki not)
+    (tbats: see the note below)
     catboost       -> catboost                       (global)
     lightgbm       -> lightgbm                       (global)
 
-R ile aynı hata semantiği: bir serinin modeli hata verirse o seri `snaive` (R `msts` frekansıyla) tahmini alır ve
-bu SAYILIR (`fallbacks`). Fark: model NaN/Inf üretirse R bunu 0 yapar (`na_replaced`); burada da yedek tahmine düşülür
-(0 uydurmak yerine). Bu bilinçli bir farktır.
+The same failure semantics as R: when a series' model fails, the series gets the `snaive` forecast (with R's `msts`
+frequency) and this is COUNTED (`fallbacks`). Difference: when a model produces NaN/Inf, R sets it to 0
+(`na_replaced`); here the series falls back as well (instead of inventing 0). A deliberate difference.
 """
 from __future__ import annotations
 
@@ -36,24 +36,23 @@ from . import py_sf as S
 from .base import Engine, EngineCancelled, EngineError, EngineJob, EngineResult, ProgressFn
 
 NATIVE_LOCAL = ("naive", "snaive", "ses", "theta",
-                "drift", "naive2", "comb_shd")                 # 2026-11-22: M3/M4 kıyasları (py_models)
-# TBATS (2026-11-03, kullanıcı kararı): Python motorundan ÇIKARILDI. statsforecast `AutoTBATS`, R `tbats()` ile aynı modeli
-# bulmuyor (NN5 haftalık, 8 seri: ortanca tahmin farkı %3,1) ve amaç R'ı Python'a çevirmek değil. Orijinal R TBATS, R motorunda
-# kalır. Adaptör `py_sf.forecast_tbats` (düzeltilmiş imza) yeniden açmak için durur: SF_LOCAL'e "tbats": "AutoTBATS" ekleyip
-# `forecast_one`'a dalını geri koyun.
+                "drift", "naive2", "comb_shd")                 # 2026-11-22: M3/M4 benchmarks (py_models)
+# TBATS was taken out on 2026-11-03 (statsforecast `AutoTBATS` does not find R `tbats()`'s model; NN5 weekly, 8 series:
+# median forecast difference 3.1 %). The R and C++ engines give R's TBATS.
 # 2026-11-25 (user decision): TBATS is offered again, so that every method of the C++ engine also has its Python library
 # counterpart. It is statsforecast's model, not R's: the note in models_info says so.
 SF_LOCAL = {"ets": "AutoETS", "arima": "AutoARIMA", "dhr_arima": "AutoARIMA", "tbats": "AutoTBATS",
-            **{k: v["cls"] for k, v in S.SPECS.items()},      # C3: aralıklı talep + ek klasik modeller
-            "scum": "DynamicOptimizedTheta",                   # 2026-11-22: ETS/CES/ARIMA/DOTM medyanı
-            "stl_ets": "AutoETS", "stl_arima": "AutoARIMA",    # 2026-11-23: R stlf (R'ın STL ayarları)
-            "bagged_ets": "AutoETS",                           # 2026-11-23: R baggedETS (R'ın bootstrap'ı)
-            "thief": "AutoETS", "mapa": "AutoETS",             # 2026-11-23: zamansal birleştirme (thief, MAPA)
-            "comb_eat": "AutoARIMA", "comb_eat_median": "AutoARIMA"}   # 2026-11-23: ETS + ARIMA + Theta birleşimleri
+            **{k: v["cls"] for k, v in S.SPECS.items()},      # C3: intermittent demand + further classical models
+            "scum": "DynamicOptimizedTheta",                   # 2026-11-22: median of ETS/CES/ARIMA/DOTM
+            "stl_ets": "AutoETS", "stl_arima": "AutoARIMA",    # 2026-11-23: R stlf (R's STL settings)
+            "bagged_ets": "AutoETS",                           # 2026-11-23: R baggedETS (R's bootstrap)
+            "thief": "AutoETS", "mapa": "AutoETS",             # 2026-11-23: temporal aggregation (thief, MAPA)
+            "comb_eat": "AutoARIMA", "comb_eat_median": "AutoARIMA",   # 2026-11-23: ETS + ARIMA + Theta combinations
+            "arima_xreg": "AutoARIMA"}                         # 2026-11-29: regression with ARIMA errors (tsfstudio.xreg)
 
 
 # ------------------------------------------------------------------------------------------------
-# Seri başına tahmin (modül düzeyinde: çok süreçli çalışmada seçilebilir olmalı)
+# Forecast per series (module level: must be picklable for multiprocessing)
 # ------------------------------------------------------------------------------------------------
 def forecast_comb_eat(y: np.ndarray, h: int, m: int, params: dict, median: bool) -> np.ndarray:
     """Equal-weight mean (or pointwise median) of ETS, ARIMA and Theta, this engine's versions of each. A failing or
@@ -116,6 +115,11 @@ def forecast_one(method: str, y: np.ndarray, h: int, seasonality: tuple[float, .
         return S.forecast_arima(y, h, m, int(params.get("arima_max_season", S.ARIMA_MAX_SEASON_DEFAULT)))
     if method == "dhr_arima":
         return S.forecast_dhr_arima(y, h, seasonality, params.get("fourier_k", 1))
+    if method == "arima_xreg":
+        if params.get("_xreg") is None:
+            raise ValueError("arima_xreg needs external regressors (tsfstudio.xreg)")
+        x = np.asarray(params["_xreg"], dtype=np.float64)
+        return S.forecast_arima_xreg(y, h, m, x[: len(y) + h], int(params.get("arima_max_season", S.ARIMA_MAX_SEASON_DEFAULT)))
     if method == "tbats":
         return S.forecast_tbats(y, h, seasonality)
     if method in S.SPECS:
@@ -124,11 +128,11 @@ def forecast_one(method: str, y: np.ndarray, h: int, seasonality: tuple[float, .
 
 
 def _safe_forecast(method: str, y: np.ndarray, h: int, seasonality, params) -> tuple[np.ndarray, str | None, int, tuple]:
-    """(tahmin, yedek nedeni | None, uyarı bayrakları, adaptör notları). Bayraklar: 1 = yakınsama uyarısı, 2 = başka uyarı.
+    """(forecast, fallback reason | None, warning flags, adapter notes). Flags: 1 = convergence warning, 2 = other warning.
 
-    Kütüphane uyarıları (ör. statsforecast "possible convergence problem") seri başına yüzlerce satır basıp ekranı
-    doldurduğundan yakalanır, yutulmaz: sayılır ve motor notlarında raporlanır. Adaptör notları (`py_sf.AdapterNote`:
-    mevsimselliğin atılması gibi sessiz uyarlamalar) ayrıca toplanır."""
+    Library warnings (e.g. statsforecast's "possible convergence problem") print hundreds of lines per series, so
+    they are caught but not swallowed: they are counted and reported in the engine notes. Adapter notes
+    (`py_sf.AdapterNote`: silent adaptations such as dropping seasonality) are collected separately."""
     m = M.r_frequency(seasonality)
     flags = 0
     msg = None
@@ -167,7 +171,7 @@ def _run_chunk(items: list[tuple]) -> list[tuple[int, np.ndarray, str | None, in
 
 
 def _mp_context():
-    """Windows'ta (ve TSFSTUDIO_MP_START ile istenirse) 'spawn'; diğerlerinde platform varsayılanı."""
+    """'spawn' on Windows (or when TSFSTUDIO_MP_START asks for it); the platform default elsewhere."""
     method = os.environ.get("TSFSTUDIO_MP_START") or ("spawn" if platform.system() == "Windows" else None)
     return mp.get_context(method) if method else mp.get_context()
 
@@ -175,11 +179,11 @@ def _mp_context():
 # ------------------------------------------------------------------------------------------------
 class PythonEngine(Engine):
     name = "python"
-    LOCAL_METHODS = NATIVE_LOCAL + tuple(SF_LOCAL)          # üst küme; `methods()` kuruluma göre süzer
+    LOCAL_METHODS = NATIVE_LOCAL + tuple(SF_LOCAL)          # superset; `methods()` filters by what is installed
     GLOBAL_METHODS = ("pooled_regression", "catboost", "lightgbm", "lightgbm_feat", "lightgbm_direct", "nhits", "nbeats",
                       "lstm", "rnn", "gru", "deepar", "deepar_gluonts", "feed_forward", "wavenet", "chronos")
-    # Bellek: pooled_regression akış hâlinde (tasarım matrisi yok); catboost float32 matris + Pool kopyası;
-    # lightgbm float64 matris + kutulanmış Dataset (matrisin yaklaşık 1/8'i).
+    # Memory: pooled_regression streams (no design matrix); catboost a float32 matrix + its Pool copy;
+    # lightgbm a float64 matrix + the binned Dataset (about 1/8 of the matrix).
     MEMORY_FACTOR = {"pooled_regression": None, "catboost": 1.2, "lightgbm": 1.5, "lightgbm_feat": 2.0, "lightgbm_direct": 2.0, "nhits": None, "nbeats": None,
                      "lstm": None, "rnn": None, "gru": None, "deepar": None, "deepar_gluonts": None, "feed_forward": None, "wavenet": None, "chronos": None}
 
@@ -258,7 +262,9 @@ class PythonEngine(Engine):
         n, H = len(job.train), job.horizon
         hs = job.horizons if job.horizons is not None else [H] * n
         seas = tuple(float(s) for s in job.seasonality)
-        items = [(i, job.method, np.ascontiguousarray(job.train[i], dtype=np.float64), int(hs[i]), seas, job.params or {})
+        base = job.params or {}
+        items = [(i, job.method, np.ascontiguousarray(job.train[i], dtype=np.float64), int(hs[i]), seas,
+                  base if job.xreg is None else {**base, "_xreg": job.xreg[i]})
                  for i in range(n)]
         out = np.full((n, H), np.nan)
         fallbacks: list[dict] = []

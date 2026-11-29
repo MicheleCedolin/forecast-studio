@@ -1,9 +1,9 @@
-"""Paketlenmiş TSF veri kümeleri kataloğu.
+"""Catalogue of the TSF datasets.
 
-`data/catalog.yaml` kullanıcının R/Python deney betiklerinden çıkarılan varsayılanları (lag, ufuk,
-tamsayı dönüşümü, çalışmada kullanılan yöntemler) ve Drive'daki gerçek dosya adı/boyutlarını içerir.
-Frekans, seri sayısı gibi veri-bağımlı bilgiler UYDURULMAZ; dosyanın kendisinden okunur
-(`read_tsf_header` hızlı, `dataset_stats` tam geçiş).
+`data/catalog.yaml` holds the defaults taken from the study's R/Python experiment scripts (lag, horizon, integer
+conversion, methods used in the study) and the real file names and sizes. Data-dependent facts such as the
+frequency or the number of series are never invented; they are read from the file itself
+(`read_tsf_header` fast, `dataset_stats` a full pass).
 """
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ class DatasetEntry:
         return self.horizon_override if self.horizon_override is not None else header.horizon
 
     def recommended_local_methods(self, header: TSFHeader | None = None) -> tuple[str, ...]:
-        """Çalışmada kullanılan yerel yöntemler; yoksa kural: çoklu/uzun mevsimsellikte DHR-ARIMA, değilse ARIMA."""
+        """Local methods used in the study; otherwise the rule: DHR-ARIMA for multiple/long seasonality, else ARIMA."""
         if self.local_methods:
             return self.local_methods
         base = ["ses", "ets", "theta", "tbats"]
@@ -100,7 +100,7 @@ def _dir(data_dir: "str | os.PathLike | None") -> Path:
 # Yerel dosya durumu
 # ---------------------------------------------------------------------------------------------
 def availability(entry: DatasetEntry, data_dir: "str | os.PathLike | None" = None) -> str:
-    """'ok' | 'missing' | 'size_mismatch' (beklenen bayt sayısı ile karşılaştırma)."""
+    """'ok' | 'missing' | 'size_mismatch' (compared with the expected byte size)."""
     p = _dir(data_dir) / entry.file
     if not p.is_file():
         return "missing"
@@ -127,7 +127,7 @@ def read_entry_header(entry: DatasetEntry, data_dir: "str | os.PathLike | None" 
 
 
 # ---------------------------------------------------------------------------------------------
-# Veri özeti (tam geçiş; sonuç _index.json içinde önbelleğe alınır)
+# Data summary (a full pass; the result is cached in _index.json)
 # ---------------------------------------------------------------------------------------------
 def dataset_stats(ds: TSFDataset) -> dict:
     L = ds.lengths
@@ -154,7 +154,7 @@ def build_index(
     ids: list[str] | None = None,
     progress: Callable[[str, int, int], None] | None = None,
 ) -> dict:
-    """Mevcut dosyaların özetini çıkarıp `<data_dir>/_index.json` dosyasına yazar."""
+    """Summarises the files present and writes `<data_dir>/_index.json`."""
     data_dir = _dir(data_dir)
     cat = load_catalog()
     idx_path = data_dir / INDEX_FILENAME
