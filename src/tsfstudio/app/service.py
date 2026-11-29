@@ -190,9 +190,33 @@ class AppService:
                 # The running job itself, so a reloaded page can show its progress and Cancel again (UI review H2).
                 "job": cur.view() if cur is not None else None}
 
-    def models(self) -> dict:
+    def _model_list(self) -> list[dict]:
+        """The interface's model list. In the C++-only installation (the Windows package, or TSFSTUDIO_CPP_ONLY=1) a model
+        that no available engine offers is left out altogether (owner's decision, 29 Nov 2026: the deep/foundation models
+        and CatBoost cannot run there); a source installation lists every model and marks the unavailable ones."""
         eng = self.engines()
         cat = MI.build_catalog({k: (v["methods"] if v["available"] else None) for k, v in eng.items()})
+        if cpp_only():
+            cat = [m for m in cat if any(e["available"] for e in m["engines"].values())]
+        return cat
+
+    def learn(self) -> dict:
+        """The Learn view: explanations and references of the models an available engine offers, every measure and the
+        series features (the same builder as the browser edition's web/learn.json)."""
+        from .learn import build_learn
+        names = {"python": "Python", "r": "R", "cpp": "C++"}
+        avail = {m["id"]: [names[k] for k, e in m["engines"].items() if e["available"]] for m in self._model_list()}
+        avail = {k: v for k, v in avail.items() if v}
+
+        def extra(mid: str) -> dict:
+            info = MI.MODELS[mid]
+            return {"task": info["task"], "engines": avail[mid], "cost": info.get("cost", "")}
+        out = build_learn(avail, extra)
+        out["cpp_only"] = cpp_only()
+        return out
+
+    def models(self) -> dict:
+        cat = self._model_list()
         return {"groups": [{"id": g, "title": t, "text": x} for g, t, x in MI.GROUPS], "models": cat,
                 "metrics": MI.METRICS_INFO, "metric_defaults": list(DEFAULT_METRICS),
                 "metric_all": list(ALL_METRICS),

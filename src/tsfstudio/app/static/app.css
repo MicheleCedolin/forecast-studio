@@ -523,3 +523,32 @@ table.t.featsum td.lv { text-align: left; color: var(--ink-2); white-space: norm
 .live-status { margin: 10px 0 0; font-family: var(--sans); font-size: 14.5px; color: var(--ink-2); overflow-wrap: anywhere; }
 .live-err { color: var(--pen); }
 .dsrc code { font-size: 13px; overflow-wrap: anywhere; }
+
+/* ---- Learn view (owner's decision 29 Nov 2026; the browser edition's Learn tab, from GET /api/learn) */
+.learn .ljump { font-family: var(--sans); font-size: 14.5px; color: var(--pencil); margin: 4px 0 6px; }
+.learn h3 { scroll-margin-top: 70px; }
+.learn h4 { font-size: 17.5px; margin: 22px 0 2px; }
+.learn .lgroup > .hint { margin: 0 0 6px; max-width: 70ch; }
+.learn details.litem { border-top: 1px solid var(--rule-soft); padding: 7px 0; }
+.learn details.litem:last-child { border-bottom: 1px solid var(--rule-soft); }
+.learn details.litem > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.learn details.litem > summary .ln { font-weight: 700; color: var(--ink); }
+.learn details.litem > summary .lid { font-family: var(--sans); font-size: 13.5px; color: var(--pencil); }
+.learn details.litem > summary .leng { font-family: var(--sans); font-size: 12.5px; color: var(--ink-2); border: 1px solid var(--rule); border-radius: 2px; padding: 0 5px; margin-left: auto; }
+.learn details.litem > .lead { margin: 8px 0 4px; }
+.learn dl.ldl { margin: 8px 0 4px; display: grid; grid-template-columns: minmax(110px, max-content) minmax(0, 1fr); gap: 5px 16px; font-size: 16px; }
+.learn dl.ldl dt { color: var(--pencil); font-style: italic; }
+.learn dl.ldl dt.code { font-style: normal; font-family: var(--sans); font-size: 13.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.learn dl.ldl dd { margin: 0; }
+.learn .cites a { text-decoration: none; }
+.learn ol.lrefs { padding-left: 26px; font-size: 15px; line-height: 1.42; color: var(--ink-2); }
+.learn ol.lrefs li { margin-bottom: 7px; scroll-margin-top: 80px; }
+.learn ol.lrefs li.flash { background: var(--hl-soft); }
+.learn .tag { font-family: var(--sans); font-size: 12.5px; padding: 0 5px; border: 1px solid var(--rule); border-radius: 2px; white-space: nowrap; color: var(--pencil); margin-left: 6px; }
+.learn .tag.ok { border-color: var(--ok); color: var(--ok); }
+.learn [hidden] { display: none !important; }
+@media (max-width: 760px) {
+  .learn dl.ldl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .learn dl.ldl dt { margin-top: 6px; }
+  .learn details.litem > summary .leng { margin-left: 0; }
+}

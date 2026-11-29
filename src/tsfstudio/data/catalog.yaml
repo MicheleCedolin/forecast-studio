@@ -435,9 +435,9 @@ datasets:
   global_methods: []
   deep_methods: []
   wrmsse: false
-  source_url: null
-  source_note: Built in this project from the raw M5 competition CSV files (Kaggle, M5 Forecasting - Accuracy) with tools/m5/build_m5_tsf.py;
-    not in the Monash archive.
+  source_url: https://github.com/MicheleCedolin/forecast-studio/releases/tag/data-m5
+  source_note: Built from the M5 Kaggle data (M5 Forecasting - Accuracy) with tools/m5/build_m5_tsf.py; not in the Monash
+    archive. Download the .tsf from this release.
 - id: m5_item_store
   file: m5_daily_dataset.tsf
   bytes: 99129403
@@ -452,9 +452,9 @@ datasets:
   global_methods: []
   deep_methods: []
   wrmsse: true
-  source_url: null
-  source_note: Built in this project from the raw M5 competition CSV files (Kaggle, M5 Forecasting - Accuracy) with tools/m5/build_m5_tsf.py;
-    not in the Monash archive.
+  source_url: https://github.com/MicheleCedolin/forecast-studio/releases/tag/data-m5
+  source_note: Built from the M5 Kaggle data (M5 Forecasting - Accuracy) with tools/m5/build_m5_tsf.py; not in the Monash
+    archive. Download the .tsf from this release.
 - id: car_parts
   file: car_parts_dataset_without_missing_values.tsf
   bytes: 344870

@@ -9,20 +9,21 @@ Methods run on three engines:
 
 | Engine | What it is | Methods |
 |:--|:--|--:|
-| `cpp` | **tsfcore**, a C++17 library with a plain C interface (`cpp/`). Ports of R `forecast` (ETS, auto ARIMA, TBATS, BATS, STL, bagged ETS, thief, MAPA, …) and of statsforecast models, checked series by series against their reference (`cpp/README.md`). Multi-threaded. Also compiled to WebAssembly for the browser page. | 50 |
-| `python` | statsforecast, LightGBM, CatBoost, neuralforecast / GluonTS (N-HiTS, N-BEATS, DeepAR, LSTM, GRU, RNN, FFNN, WaveNet), Chronos, and built-in ports of R's ses / theta / pooled regression | 55 |
+| `cpp` | **tsfcore**, a C++17 library with a plain C interface (`cpp/`). Ports of R `forecast` (ETS, auto ARIMA, TBATS, BATS, STL, bagged ETS, thief, MAPA, …) and of statsforecast models, checked series by series against their reference (`cpp/README.md`). Multi-threaded. Also compiled to WebAssembly for the browser page. | 49 |
+| `python` | statsforecast, LightGBM, CatBoost, neuralforecast / GluonTS (N-HiTS, N-BEATS, DeepAR, LSTM, GRU, RNN, FFNN, WaveNet), Chronos, and built-in ports of R's ses / theta / pooled regression | 54 |
 | `r` | Rscript worker calling `forecast`, `thief`, `MAPA`, `smooth`, `tsintermittent` and `forecTheta` (`src/tsfstudio/r/`) | 39 |
 
-Together these are 60 methods (45 local, 15 global). `python -m tsfstudio engines` lists what is available on a
+Together these are 59 methods (44 local, 15 global). `python -m tsfstudio engines` lists what is available on a
 machine; `src/tsfstudio/app/models_info.py` holds every method's engines, parameters and references.
 
 ## Editions
 
 - **Desktop interface:** a local web interface served by Python, reachable from this computer only (`docs/APP.md`).
-  You choose data and methods, see an estimate and a pre-run check, follow progress, and compare results, charts and
-  history. Windows users can use the self-contained package from the
+  You choose data, look at its series features (catch22, tsfeatures, a 2-D/3-D map of principal components), choose a
+  method, see an estimate and a pre-run check, follow progress, and read results, charts and history; a Learn view
+  explains every model, measure and feature with its references. Windows users can use the self-contained package from the
   [releases page](https://github.com/MicheleCedolin/forecast-studio/releases) and need no Python installation.
-  The package contains the **C++ engine only** (with LightGBM; CatBoost needs a source installation) and nine small datasets; the Python
+  The package contains the **C++ engine only** (with LightGBM; CatBoost needs a source installation) and the 28 catalogue datasets of at most 10 MB; the Python
   and R engines need a source installation (below).
 - **Browser page (`web/`):** tsfcore compiled to WebAssembly. The page runs the C++ methods (without CatBoost and
   LightGBM) on the example datasets or on a `.tsf` file of the user's, and the data never leaves the device.
@@ -82,9 +83,12 @@ Windows: double-click `ForecastStudio.bat`, or use `scripts\windows\tsfs.ps1 <co
 Put the `.tsf` files in one folder, `data/tsf/`, or point `TSFSTUDIO_DATA_DIR` to another one. The catalogue
 `src/tsfstudio/data/catalog.yaml` gives each dataset's file name, byte size, lag, horizon and the methods used in the
 study, and where to download it (`source_url`: the dataset's own Zenodo record in the Monash archive, verified by file
-name and byte size; `source_note` says why the M5 files and `sample.tsf` have none); `make data-check` compares the
-folder with it. The files are those of the Monash archive (Godahewa et al., 2021) plus two M5 files. `web/data/` holds
-nine small examples for the browser page; the Windows package ships the same nine in its `data\tsf`.
+name and byte size; `sample.tsf` comes from the archive's GitHub, and the two M5 files, built in this project with
+`tools/m5/build_m5_tsf.py`, are assets of this repository's `data-m5` release; `source_note` says so); `make data-check`
+compares the folder with it. The files are those of the Monash archive (Godahewa et al., 2021) plus two M5 files.
+`web/data/` holds nine small examples for the browser page. `python tools/fetch_datasets.py --dest data/tsf` downloads
+every catalogue dataset of at most 10 MB (28 files, about 36 MB; sizes checked against the catalogue); the Windows package
+ships those 28 in its `data\tsf`.
 
 Excel input: `python -m tsfstudio template template.xlsx` writes a template, and
 `python -m tsfstudio convert mydata.xlsx mydata.tsf --fill-gaps` converts a filled one. Long format
