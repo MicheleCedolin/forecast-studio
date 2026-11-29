@@ -136,7 +136,6 @@
   }
   let pendingLoad = null;
   let kept = null;             // { name, bytes } of the file the worker holds
-  let dataGen = 0;             // counts the files loaded; a run of the session can be shown again while its file is loaded
 
   function onLoaded(msg) {
     if (msg.restore) {         // the fresh engine after a cancelled run holds the same file again
@@ -147,9 +146,8 @@
       return;
     }
     const info = pendingLoad.info, st = msg.stats;
-    dataGen++;
     data = { name: msg.name, id: info ? info.id : msg.name.replace(/\.tsf$/i, ""), integer: !!(info && info.integer_conversion),
-             stats: st, header: msg.header, noDates: !!pendingLoad.noDates, gen: dataGen, title: info ? info.title : null };
+             stats: st, header: msg.header, noDates: !!pendingLoad.noDates, title: info ? info.title : null };
     const len = st.len_min === st.len_max ? st.len_min + " observations each" : st.len_min + "–" + st.len_max + " observations";
     $("dataInfo").textContent = (info ? info.title + ": " : "") + st.n_series + " " + (st.frequency || "") + " series, " + len + ", " +
       pendingLoad.mb.toFixed(2) + " MB" + (st.missing_share > 0 ? ", " + (100 * st.missing_share).toFixed(1) + "% missing" : "") +
@@ -157,7 +155,6 @@
     const h = info && info.horizon ? info.horizon : st.horizon;
     $("horizon").value = h || "";
     if (!h) $("dataInfo").textContent += ". The file names no horizon: enter one below.";
-    renderSession();
     refresh();
     afterLoadCharacteristics();
   }
@@ -488,7 +485,7 @@
     if (intervals) config.push("intervals=80,95");
     running = true;
     refresh();
-    pendingRun = { limit, started: performance.now(), estimate: null, timer: null, future, intervals, method: $("method").value, gen: data.gen };
+    pendingRun = { limit, started: performance.now(), estimate: null, timer: null, future, intervals, method: $("method").value };
     $("progress").hidden = false;
     setProgress(0);
     status(pilot ? "Timing " + pilot + " series to estimate the run…" : (future ? "Forecasting " : "Running ") + limit + " series…");
@@ -654,12 +651,10 @@
     updatePcaColor();              // the map can now be coloured by this run's errors
   }
 
-  function showResults(msg, rec) {
-    shownRun = rec || null;
+  // each run replaces the result shown before
+  function showResults(msg) {
     if (msg.future) showFuture(msg);
     else showTest(msg);
-    $("runTag").textContent = rec ? "Run " + rec.n + " of this session" : "";
-    renderSession();
   }
 
   function showTest(msg) {
@@ -995,192 +990,6 @@
       (left ? " Excluded: " + plural(left, "series", "series") + ", for which the measure is undefined." : "");
   }
   $("metricSel").addEventListener("change", drawHistogram);
-
-  // ------------------------------------------------------------------------------------------- runs of this session
-  // Every run is kept while the page is open (in memory only). Test runs on the same data, horizon and series can be
-  // compared: mean rank per measure (1 = lowest error on a series) and the geometric mean of the per-series error ratio
-  // to a benchmark run.
-  const session = [];
-  const KEEP_FILES = 20;       // runs whose files are kept to show them again; older ones keep their summary only
-  let shownRun = null;
-  const cmp = { metric: "MASE", bench: null };
-
-  function addToSession(msg) {
-    const man = parseManifest(msg.files["manifest.json"]);
-    const rec = { n: session.length + 1, msg, gen: msg.gen, method: man.config.method, name: methodName(man.config.method), future: !!msg.future,
-                  data: man.dataset.id, horizon: man.split.horizon, total: man.dataset.n_series_total, seconds: msg.seconds,
-                  when: new Date(), checked: false, missing: man.config.missing_policy };
-    if (rec.future) {
-      rec.count = msg.files["forecasts.csv"].split("\n").filter((l) => l).length - 1;
-    } else {
-      const errors = parseCsv(msg.files["errors_per_series.csv"]).filter((r) => r.length > 1);
-      rec.names = errors.slice(1).map((r) => r[0]);
-      rec.count = rec.names.length;
-      rec.metrics = errors[0].slice(1);
-      rec.per = {};
-      rec.metrics.forEach((k, j) => { rec.per[k] = errors.slice(1).map((r) => num(r[j + 1])); });
-      rec.summary = {};
-      for (const c of parseCsv(msg.files["summary.csv"]).slice(1)) if (c[0]) rec.summary[c[0]] = { mean: num(c[1]), median: num(c[2]) };
-      rec.sha = man.dataset.sha256;
-      rec.integer = man.config.effective_integer_conversion;
-      rec.seriesKey = rec.names.join("\u0001");
-      for (const o of session) if (!o.future) o.checked = o.checked && differs(o, rec) === null;
-      rec.checked = true;
-    }
-    session.push(rec);
-    const withFiles = session.filter((o) => o.msg);
-    if (withFiles.length > KEEP_FILES) withFiles[0].msg = null;
-    return rec;
-  }
-
-  // null when two test runs can be compared, else what differs (said of run a)
-  function differs(a, b) {
-    if (a.sha !== b.sha || a.integer !== b.integer) return "other data";
-    if (a.missing !== b.missing) return "other missing-value handling";
-    if (a.horizon !== b.horizon) return "horizon " + a.horizon + ", not " + b.horizon;
-    if (a.seriesKey !== b.seriesKey) return a.count === b.count ? "other series" : F.int(a.count) + " series, not " + F.int(b.count);
-    return null;
-  }
-
-  function renderSession() {
-    const sec = $("session");
-    sec.hidden = !session.length;
-    if (!session.length) return;
-    const ref = session.find((o) => o.checked);
-    const tb = $("sessionTable");
-    tb.textContent = "";
-    tb.appendChild(el("tr", {}, ...["", "Run", "Method", "Data", "Series", "Horizon", mName("SMAPE"), mName("MASE"), "Time", ""].map((t) => el("th", { text: t }))));
-    for (const o of session.slice().reverse()) {
-      const box = el("input", { type: "checkbox", "aria-label": "Compare run " + o.n + " (" + o.name + ")" });
-      box.checked = o.checked;
-      box.disabled = o.future;
-      box.addEventListener("change", () => { o.checked = box.checked; renderSession(); });
-      const why = !o.future && ref && ref !== o ? differs(o, ref) : null;
-      const canShow = o.msg && data && o.gen === data.gen;
-      const btn = el("button", { type: "button", class: "btn ghost small", text: o === shownRun ? "Shown" : "Show" });
-      btn.disabled = !canShow || o === shownRun;
-      if (!canShow) btn.title = o.msg ? "Its data file is no longer loaded." : "Only the summary of older runs is kept.";
-      btn.addEventListener("click", () => { showResults(o.msg, o); $("resultsTitle").focus(); });
-      const tr = el("tr", o === shownRun ? { class: "cur", "aria-current": "true" } : {},
-        el("td", {}, box), el("td", { text: String(o.n) }),
-        el("td", { class: "name" }, document.createTextNode(o.name), o.future ? el("span", { class: "tag", text: "future" }) : null,
-           why ? el("span", { class: "why", text: why }) : null),
-        el("td", { text: o.data }), el("td", { text: F.int(o.count) + " of " + F.int(o.total) }), el("td", { text: String(o.horizon) }),
-        el("td", { text: o.future ? "—" : fmtM("SMAPE", (o.summary.SMAPE || {}).mean) }), el("td", { text: o.future ? "—" : fmtM("MASE", (o.summary.MASE || {}).mean) }),
-        el("td", { text: F.duration(o.seconds) }), el("td", {}, btn));
-      tb.appendChild(tr);
-    }
-    renderComparison();
-  }
-
-  // average ranks (ties share the mean of their ranks); lower values rank first
-  function ranks(v) {
-    const idx = v.map((x, i) => i).sort((a, b) => v[a] - v[b]), out = new Array(v.length);
-    for (let i = 0; i < idx.length;) {
-      let j = i;
-      while (j + 1 < idx.length && v[idx[j + 1]] === v[idx[i]]) j++;
-      for (let k = i; k <= j; k++) out[idx[k]] = (i + j) / 2 + 1;
-      i = j + 1;
-    }
-    return out;
-  }
-  function meanRanks(runs, k) {
-    if (!runs.every((r) => r.per[k])) return null;
-    const sums = new Array(runs.length).fill(0);
-    let used = 0;
-    const abs = F.SIGNED.includes(k);
-    for (let i = 0; i < runs[0].names.length; i++) {
-      const v = runs.map((r) => (abs ? Math.abs(r.per[k][i]) : r.per[k][i]));
-      if (!v.every(Number.isFinite)) continue;
-      ranks(v).forEach((x, j) => { sums[j] += x; });
-      used++;
-    }
-    return used ? { mean: sums.map((s) => s / used), used } : null;
-  }
-  // geometric mean over the series of |error of the run| / |error of the benchmark|
-  function relative(run, bench, k) {
-    let s = 0, used = 0;
-    for (let i = 0; i < run.names.length; i++) {
-      const a = Math.abs(run.per[k][i]), b = Math.abs(bench.per[k][i]);
-      if (Number.isFinite(a) && Number.isFinite(b) && a > 0 && b > 0) { s += Math.log(a / b); used++; }
-    }
-    return used ? { value: Math.exp(s / used), used } : null;
-  }
-
-  function renderComparison() {
-    const host = $("compare");
-    host.textContent = "";
-    const runs = session.filter((o) => o.checked && !o.future);
-    if (runs.length < 2) {
-      const tests = session.filter((o) => !o.future);
-      const other = runs.length === 1 && tests.some((o) => !o.checked && differs(o, runs[0]));
-      host.appendChild(el("p", { class: "note", text: tests.length < 2
-        ? "Run another method on the same data to compare the two here (rank and error relative to a benchmark)."
-        : other ? "Nothing to compare with run " + runs[0].n + " (" + runs[0].name + "): the other runs differ in data, horizon or series " +
-          "(see the notes in red), and only runs on the same data, horizon and series are compared. Run another method with the same settings."
-        : "Tick two or more test runs to compare them." }));
-      return;
-    }
-    const bad = runs.slice(1).map((o) => [o, differs(o, runs[0])]).filter(([, why]) => why);
-    if (bad.length) {
-      host.appendChild(el("p", { class: "warning", text: "These runs cannot be compared: a comparison needs the same data, missing-value handling, " +
-        "horizon and series. Compared with run " + runs[0].n + " (" + runs[0].name + "): " +
-        bad.map(([o, why]) => "run " + o.n + " (" + o.name + ") has " + why).join("; ") + ". Untick the runs that differ." }));
-      return;
-    }
-    const metrics = runs[0].metrics.filter((k) => runs.every((r) => r.per[k]));
-    if (!metrics.includes(cmp.metric)) cmp.metric = metrics.includes("MASE") ? "MASE" : metrics[0];
-    if (!runs.some((r) => r.n === cmp.bench)) { const sn = runs.find((r) => r.method === "snaive"); cmp.bench = (sn || runs[0]).n; }
-    const bench = runs.find((r) => r.n === cmp.bench);
-    const label = (r) => r.name + " · run " + r.n;
-
-    const bar = el("div", { class: "grid" });
-    const mSel = el("select", { id: "cmpMetric" });
-    metrics.forEach((k) => mSel.appendChild(el("option", { value: k, text: mName(k) })));
-    mSel.value = cmp.metric;
-    mSel.addEventListener("change", () => { cmp.metric = mSel.value; renderComparison(); $("cmpMetric").focus(); });
-    const bSel = el("select", { id: "cmpBench" });
-    runs.forEach((r) => bSel.appendChild(el("option", { value: String(r.n), text: label(r) })));
-    bSel.value = String(cmp.bench);
-    bSel.addEventListener("change", () => { cmp.bench = parseInt(bSel.value, 10); renderComparison(); $("cmpBench").focus(); });
-    bar.appendChild(el("div", {}, el("label", { for: "cmpMetric", text: "Measure" }), mSel));
-    bar.appendChild(el("div", {}, el("label", { for: "cmpBench", text: "Relative to" }), bSel));
-    host.appendChild(bar);
-
-    const k = cmp.metric, mr = meanRanks(runs, k);
-    const t1 = el("table", { class: "t" });
-    t1.appendChild(el("tr", {}, ...["Method", "Mean", "Median", "Mean rank", "Relative to run " + bench.n].map((t) => el("th", { text: t }))));
-    const best = mr ? Math.min(...mr.mean) : null;
-    let relUsed = 0;
-    runs.forEach((r, j) => {
-      const rel = r === bench ? { value: 1, used: 0 } : relative(r, bench, k);
-      if (rel && rel.used) relUsed = Math.max(relUsed, rel.used);
-      const s = r.summary[k] || {};
-      t1.appendChild(el("tr", {}, el("td", { class: "name", text: label(r) }), el("td", { text: fmtM(k, s.mean) }), el("td", { text: fmtM(k, s.median) }),
-        el("td", { class: mr && mr.mean[j] === best ? "lead" : "", text: mr ? mr.mean[j].toFixed(2) : "—" }),
-        el("td", { text: r === bench ? "1 (benchmark)" : rel ? F.num(rel.value, 3) : "—" })));
-    });
-    host.appendChild(el("h3", { text: mName(k) + ", " + plural(runs[0].count, "series", "series") }));
-    host.appendChild(el("div", { class: "scroll" }, t1));
-
-    const t2 = el("table", { class: "t" });
-    t2.appendChild(el("tr", {}, el("th", { text: "Method" }), ...metrics.map((m) => el("th", { text: mName(m) }))));
-    const all = metrics.map((m) => meanRanks(runs, m));
-    runs.forEach((r, j) => {
-      t2.appendChild(el("tr", {}, el("td", { class: "name", text: label(r) }), ...all.map((a) => {
-        const lead = a && a.mean[j] === Math.min(...a.mean);
-        return el("td", { class: lead ? "lead" : "", text: a ? a.mean[j].toFixed(2) : "—" });
-      })));
-    });
-    host.appendChild(el("h3", { text: "Mean rank per measure" }));
-    host.appendChild(el("div", { class: "scroll" }, t2));
-    host.appendChild(el("p", { class: "note", text: "Rank: on every series the runs are ranked by their error (1 = lowest; ties share the average rank), " +
-      "and the ranks are averaged over the " + (mr ? plural(mr.used, "series", "series") + " where every run has a value" : "series") +
-      "; for ME and Percent bias the distance from 0 is ranked. The lowest mean rank is set in bold. " +
-      "Relative: the geometric mean over the series of the run's error divided by that of " + label(bench) + (relUsed ? " (" + plural(relUsed, "series", "series") + ")" : "") +
-      "; below 1 is better than the benchmark. A difference of a few tenths of a rank is often noise: the desktop version tests it (Friedman and Nemenyi tests)." }));
-  }
-
 
   // ---- all result files in one .zip (stored, no compression)
   const CRC = (() => {
@@ -1762,8 +1571,7 @@
       status("Finished in " + F.duration(msg.seconds) + ".");
       msg.estimate = r ? r.estimate : null;
       msg.intervalsAsked = !!(r && r.intervals);
-      msg.gen = r ? r.gen : dataGen;
-      showResults(msg, addToSession(msg));
+      showResults(msg);
       $("resultsTitle").focus();        // the results are announced by moving there (UI review M9)
     } else if (msg.type === "series") {
       if (msg.token === seriesToken && result) drawForecast(msg.values);
