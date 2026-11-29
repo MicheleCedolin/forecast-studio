@@ -217,6 +217,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(s.cancel_job(parts[1]))
             if parts == ["upload"]:
                 return self._upload(qs)
+            if parts == ["open_data_folder"]:                     # the data folder in this computer's file manager
+                self._discard_body()
+                return self._json(s.open_data_folder())
             if parts == ["settings"]:
                 return self._json(s.save_settings(self._body_json()))
             if parts == ["upload_live"]:                           # a .tsf fetched from an online source, with its source

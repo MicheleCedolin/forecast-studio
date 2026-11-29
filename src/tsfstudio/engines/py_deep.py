@@ -28,7 +28,10 @@ CHRONOS_MODELS = ("amazon/chronos-bolt-tiny", "amazon/chronos-bolt-mini", "amazo
 
 
 def _has(*mods: str) -> bool:
-    return all(importlib.util.find_spec(m) is not None for m in mods)
+    try:
+        return all(importlib.util.find_spec(m) is not None for m in mods)
+    except (ImportError, ValueError):            # a broken or half-installed package counts as missing
+        return False
 
 
 def nhits_available() -> bool:

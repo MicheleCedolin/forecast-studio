@@ -16,11 +16,19 @@ The default address is `http://127.0.0.1:8765/` (if it is busy, the next 10 port
 **Quit application** in the left column of the interface (it asks for two clicks). Folder defaults: data `data/tsf` (`$TSFSTUDIO_DATA_DIR`),
 runs `runs/` (`$TSFSTUDIO_RUNS_DIR`), uploads `uploads/` (`$TSFSTUDIO_UPLOADS_DIR`).
 
+**Windows package: C++ engine only.** The standalone Windows package (`packaging/README.md`) contains the C++ engine only
+(with CatBoost and LightGBM) and the nine small datasets of `web/data` in `data\tsf`. There the Model step shows only the
+engines that are available (the C++ engine, and R if this computer has it) and chooses C++ by default; the models that
+only the Python engine offers stay in the "need extra packages" fold. For the Python and R engines, install from source
+(`README.md`). A source installation behaves like the package with `TSFSTUDIO_CPP_ONLY=1`. Without the Python engine's
+libraries (statsforecast, catboost, lightgbm, scikit-learn) the app still starts: those methods are reported as
+unavailable with the missing package, never as an error (`tests/test_cpp_only.py`).
+
 ## Flow
 
 | Step | What you do | In the background |
 |---|---|---|
-| 1 Data | Choose one of the 43 catalogue datasets, an uploaded `.tsf`/`.xlsx` file, or fetch one from an **online source** (see below) | When chosen, frequency, horizon, number of series, length, share of missing and zero values, demand pattern (ADI/CV²) and sample series are extracted automatically |
+| 1 Data | Choose a dataset from the list (the catalogue datasets present in the data folder and your uploads), upload a `.tsf`/`.xlsx` file, or fetch one from an **online source** (see below). The catalogue datasets not in the data folder are folded away under **More datasets from the Monash archive (download)**: name, domain, frequency, series (if known), file size and a link to the dataset's Zenodo record; download the `.zip`, unzip the `.tsf` into the data folder (**Open data folder** opens it; its path is shown) and press **Refresh** | When chosen, frequency, horizon, number of series, length, share of missing and zero values, demand pattern (ADI/CV²) and sample series are extracted automatically |
 | 2 Model | Choose one method (a single-choice list; with the comparison add-on: tick one or several for a **study**); each row has its own engine choice (Py / R / C++). Search box and filter chips (Available only, on by default; Py, R, C++; Suggested for this data). A "Suggested for &lt;dataset&gt;" group on top comes from the catalogue (the reference study's methods) and the demand profile (the Croston family when more than half of the profiled series are intermittent or lumpy) | Models whose engines are not installed are folded into "N models need extra packages". Keyboard: Up/Down between rows, Space chooses (ticks), Left/Right change the row's engine |
 | 3 Settings | Purpose (**Test a method** / **Forecast the future**), horizon, lag, number of series, rounding to integers, missing values, measures, rolling origin, prediction intervals, model-specific parameters | Defaults are the values from the reference study (catalogue data) or the file header (uploads); a changed field is highlighted and one click returns it to the default. In a study every method runs with its own default model settings |
 | 4 Run | Pre-run check (number of series, horizon, memory, time; for a study one row per model and the summed time), optional 8-series time measurement, start, cancel | A run (or study) longer than 15 minutes asks for a confirmation tick; it does not start if memory will not suffice. Progress is one progress bar ("model 2 of 5, series 40/111"); stage changes are announced to screen readers |

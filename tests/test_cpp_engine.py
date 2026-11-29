@@ -5,6 +5,7 @@ Skipped when the native library has not been built (cpp/build.ps1).
   * Holt / damped Holt / Comb S-H-D: same model and closed-form initial state; the optimiser differs (Nelder-Mead instead of
     scipy L-BFGS-B), so the check is fit quality (C++ SSE <= Python SSE + tiny) and decision-level agreement with R.
 """
+import importlib.util
 import sys
 from pathlib import Path
 
@@ -18,6 +19,9 @@ from tsfstudio.engines.py_engine import forecast_one
 from tsfstudio.metrics import mase, smape
 
 pytestmark = pytest.mark.skipif(C.load_lib() is None, reason="native library tsfcore not built")
+# Comparisons with the Python engine's libraries: skipped where they are not installed (the C++-only installation).
+needs_sf = pytest.mark.skipif(importlib.util.find_spec("statsforecast") is None, reason="statsforecast not installed")
+needs_sklearn = pytest.mark.skipif(importlib.util.find_spec("sklearn") is None, reason="scikit-learn not installed")
 G = Path(__file__).parent / "golden"
 GOLDEN_LOESS = G / "r_loess"
 CASES = [("nn5_weekly", (52.17857142857143,), 8), ("nn5_daily", (7.0,), 56)]
@@ -456,6 +460,7 @@ def test_native_method_table_covers_engine_methods():
     assert version.split(" (", 1)[1][:-1].split(", ") == names
 
 
+@needs_sf
 def test_thief_fails_like_r_for_prime_periods():
     """R's thief stops ("non-conformable arguments") when only the annual level exists (m prime, e.g. daily m = 7):
     hts' LU drops the single aggregate row to a vector. Both engines raise the same, so the series falls back."""
@@ -519,6 +524,7 @@ def test_lightgbm_bit_identical_to_python(dataset, lag, h):
                                     params={"lightgbm": {"max_depth": 4}}))
 
 
+@needs_sf
 @pytest.mark.parametrize("method", ["historic_average", "window_average", "seasonal_window_average", "seasonal_es", "zero_model"])
 def test_simple_benchmarks_match_python_bit_for_bit(case, method):
     """Ports of statsforecast's HistoricAverage, WindowAverage, SeasonalWindowAverage,
@@ -558,6 +564,7 @@ def test_holt_winters_reproduces_r_ets_aaa():
     assert flags.all() and "Nonseasonal" in msg
 
 
+@needs_sf
 def test_dotm_matches_python_engine(case):
     """C++ dotm ports statsforecast 2.1.1's DynamicOptimizedTheta (theta recursion, its Nelder-Mead, statsmodels'
     seasonal test and decomposition): forecasts equal the Python engine's to machine precision (~1e-15)."""
@@ -572,6 +579,7 @@ def test_dotm_matches_python_engine(case):
     np.testing.assert_allclose(f, ref, rtol=1e-11, atol=0, err_msg=name)
 
 
+@needs_sf
 def test_auto_theta_matches_python_engine(case):
     """C++ auto_theta = statsforecast AutoTheta (STM / OTM / DSTM / DOTM by in-sample mse) on the theta port used by
     dotm: equal to the Python engine to machine precision."""
@@ -586,6 +594,7 @@ def test_auto_theta_matches_python_engine(case):
     np.testing.assert_allclose(f, ref, rtol=1e-11, atol=0, err_msg=name)
 
 
+@needs_sf
 @pytest.mark.parametrize("method", ["stm", "otm", "dstm"])
 def test_theta_variants_match_python_engine(case, method):
     """C++ stm / otm / dstm = statsforecast Theta, OptimizedTheta and DynamicTheta (auto_theta with one model) on the
@@ -601,6 +610,7 @@ def test_theta_variants_match_python_engine(case, method):
     np.testing.assert_allclose(f, ref, rtol=1e-11, atol=0, err_msg=f"{method} {name}")
 
 
+@needs_sf
 @pytest.mark.parametrize("periods", [(7.0,), (7.0, 30.4)])
 def test_mstl_decomposition_matches_statsforecast(periods):
     """C++ mstl: the decomposition (trend + remainder, seasonal naive forecasts) equals statsforecast's mstl() with
@@ -629,6 +639,7 @@ def test_mstl_decomposition_matches_statsforecast(periods):
     assert flags.all() and "no valid seasonal period" in msg
 
 
+@needs_sf
 def test_auto_mfles_matches_python_engine():
     """C++ auto_mfles ports statsforecast 2.1.1's AutoMFLES (MFLES boosting, configuration grid, rolling-origin
     selection) with scikit-learn's Lasso coordinate descent: forecasts equal the Python engine's to machine precision,
@@ -651,6 +662,7 @@ def test_auto_mfles_matches_python_engine():
         np.testing.assert_allclose(f[0], ref, rtol=1e-10, atol=1e-10 * np.abs(ref).max())
 
 
+@needs_sklearn
 def test_lasso_matches_sklearn():
     import warnings
     from statsforecast.mfles import get_basis, lasso_nb
@@ -669,6 +681,7 @@ def test_lasso_matches_sklearn():
         np.testing.assert_allclose(X @ out, X @ w_ref, rtol=0, atol=1e-12 * np.abs(X @ w_ref).max())
 
 
+@needs_sf
 def test_auto_ces_matches_python_engine(case):
     """C++ auto_ces ports statsforecast 2.1.1's AutoCES (model "Z": N / S / P / F by AICc, three-pass fit, its
     Nelder-Mead): forecasts equal the Python engine's (weekly bit for bit, daily to ~1e-10)."""
@@ -722,6 +735,7 @@ def test_scum_component_failures():
 INTERMITTENT = ["croston_classic", "croston_sba", "croston_optimized", "tsb", "adida", "imapa"]
 
 
+@needs_sf
 @pytest.mark.parametrize("method", INTERMITTENT)
 def test_intermittent_methods_match_python_bit_for_bit(method):
     """Ports of statsforecast 2.1.1 (src/ses.cpp, models.py) with numpy's pairwise mean and round-half-to-even:
@@ -767,6 +781,9 @@ SETTINGS_EQUAL_TO_PYTHON = [
 @pytest.mark.parametrize("method,params", SETTINGS_EQUAL_TO_PYTHON, ids=[f"{m}-{'-'.join(map(str, p.values()))}"
                                                                          for m, p in SETTINGS_EQUAL_TO_PYTHON])
 def test_settings_match_python_engine(method, params):
+    from tsfstudio.engines.py_engine import PythonEngine
+    if not PythonEngine().supports("local", method):     # e.g. the C++-only installation: no statsforecast to compare with
+        pytest.skip(f"the Python engine's {method} needs a library that is not installed")
     rng = np.random.default_rng(5)
     t = np.arange(120)
     if method == "tsb":
