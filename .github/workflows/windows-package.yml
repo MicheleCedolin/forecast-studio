@@ -14,6 +14,8 @@ permissions:
 
 jobs:
   build:
+    # Releases whose tag does not start with 'v' (e.g. data-m5) are data releases: no package for them.
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -109,9 +111,19 @@ jobs:
           dist/ForecastStudio/ForecastStudio.exe run --engine cpp --dataset nn5_weekly --task global --method lightgbm --out "$env:RUNNER_TEMP/diag"; "  exit code $LASTEXITCODE"
           Remove-Item Env:TSFSTUDIO_LIGHTGBM_LIB
 
+      # Every catalogue dataset of at most 10 MB goes into the package (owner's decision, 29 Nov 2026): make_dist copies the
+      # nine of web/data and downloads the others from their Zenodo records (and the archive's GitHub for `sample`) into
+      # build/datasets, checking each .tsf's byte size against the catalogue. The folder is cached between runs.
+      - name: Cache the downloaded datasets
+        uses: actions/cache@v4
+        with:
+          path: build/datasets
+          key: datasets-${{ hashFiles('src/tsfstudio/data/catalog.yaml') }}
+
       - name: Smoke test the executable (C++ engine)
         run: |
-          python packaging/make_dist.py --dist dist/ForecastStudio --version "${{ github.event.release.tag_name || 'dev' }}" --out dist
+          python packaging/make_dist.py --dist dist/ForecastStudio --version "${{ github.event.release.tag_name || 'dev' }}" --out dist --data-cache build/datasets
+          if ($LASTEXITCODE -ne 0) { throw "make_dist failed (datasets)" }
           dist/ForecastStudio/ForecastStudio.exe engines
           if ($LASTEXITCODE -ne 0) { throw "engines failed" }
           dist/ForecastStudio/ForecastStudio.exe data-check
@@ -128,8 +140,10 @@ jobs:
             throw "smoke run (C++ lightgbm) failed"
           }
 
-      - name: Package (README, the nine small datasets, zip)
-        run: python packaging/make_dist.py --dist dist/ForecastStudio --version "${{ github.event.release.tag_name || 'dev' }}" --out dist
+      - name: Package (README, the 28 datasets of at most 10 MB, zip)
+        run: |
+          python packaging/make_dist.py --dist dist/ForecastStudio --version "${{ github.event.release.tag_name || 'dev' }}" --out dist --data-cache build/datasets
+          if ($LASTEXITCODE -ne 0) { throw "make_dist failed" }
 
       - name: Attach the zip to the release
         if: github.event_name == 'release'

@@ -652,15 +652,6 @@ MODELS: dict[str, dict] = {
         "engines": {PY: "statsforecast SeasonalExponentialSmoothingOptimized."},
         "params": [], "refs": ["fpp3", "nixtla"], "cost": "Very fast.",
     },
-    "zero_model": {
-        "name": "Zero forecast", "group": "aralikli", "task": "local",
-        "summary": "Forecasts zero for every period.",
-        "how": "Returns 0 over the whole horizon.",
-        "use": "Sanity baseline for intermittent demand (M5): a model that cannot beat it on a given metric adds nothing.",
-        "caution": "Only meaningful for intermittent series and for metrics that do not divide by the forecast; rounding has no effect on it.",
-        "engines": {PY: "statsforecast ZeroModel."},
-        "params": [], "refs": ["makridakis2022", "nixtla"], "cost": "Instant.",
-    },
     "stm": {
         "name": "Standard Theta model (STM)", "group": "yerel", "task": "local",
         "summary": "The Theta method written as a state-space model, with the theta coefficient fixed at 2.",
