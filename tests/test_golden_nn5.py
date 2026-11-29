@@ -36,3 +36,19 @@ def test_metrics_match_user_r_errors(data, model):
     mine = np.column_stack([smape(f, act), msmape(f, act), mase(f, act, list(train), seas), mae(f, act), rmse(f, act)])
     assert mine.shape == ref.shape
     np.testing.assert_allclose(mine, ref, rtol=1e-10, atol=1e-12)
+
+
+DAILY = Path(__file__).parent / "golden" / "nn5_daily"
+
+
+@pytest.mark.parametrize("model", ["ses", "ets", "theta", "tbats", "arima"])
+def test_daily_metrics_match_user_r_errors(model):
+    """The same check on NN5 daily (111 series, training 735, horizon 56, MASE lag 7)."""
+    train = np.loadtxt(DAILY / "train.csv.gz", delimiter=",")
+    act = np.loadtxt(DAILY / "actuals.csv.gz", delimiter=",")
+    f = np.loadtxt(DAILY / f"forecasts_{model}.csv.gz", delimiter=",")
+    ref = np.loadtxt(DAILY / f"r_errors_{model}.csv.gz", delimiter=",")
+    tr = [r[~np.isnan(r)] for r in train]
+    mine = np.column_stack([smape(f, act), msmape(f, act), mase(f, act, tr, seasonality_for("daily")), mae(f, act), rmse(f, act)])
+    assert mine.shape == ref.shape
+    np.testing.assert_allclose(mine, ref, rtol=1e-10, atol=1e-12)

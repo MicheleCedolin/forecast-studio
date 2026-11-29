@@ -73,7 +73,7 @@ def scalets(x: np.ndarray) -> np.ndarray:
         out = np.empty_like(xc)
         lib.tsf_r_scale(cpp_engine._ptr(xc, ctypes.c_double), xc.size, cpp_engine._ptr(out, ctypes.c_double))
         return out
-    from .engines.r_boot import _ld, _ld_sum, r_col_mean
+    from .rstats import _ld, _ld_sum, r_col_mean
     v = x - r_col_mean(x.tolist())
     ss = float(_ld(_ld_sum((v * v).tolist())))
     return v / math.sqrt(ss / (x.size - 1))

@@ -22,16 +22,16 @@ def _data(path, n=60, length=48, short=0):
 
 def test_prepare_future_uses_every_observation(tmp_path):
     ds = _data(tmp_path / "x.tsf", n=5)
-    p = prepare_future(ds, RunConfig(engine="python", method="naive", mode="future"))
+    p = prepare_future(ds, RunConfig(engine="cpp", method="naive", mode="future"))
     assert [len(t) for t in p.train] == [48] * 5 and p.test.shape == (5, 6) and np.isnan(p.test).all()
     np.testing.assert_array_equal(p.train[0], ds.values[0])
     # the test mode holds the last H out
-    assert len(prepare(ds, RunConfig(engine="python", method="naive")).train[0]) == 42
+    assert len(prepare(ds, RunConfig(engine="cpp", method="naive")).train[0]) == 42
 
 
 def test_naive_future_forecast_repeats_the_last_value(tmp_path):
     ds = _data(tmp_path / "x.tsf", n=4)
-    r = run(ds, RunConfig(engine="python", method="naive", mode="future", output_dir=tmp_path / "runs", write_xlsx=False))
+    r = run(ds, RunConfig(engine="cpp", method="naive", mode="future", output_dir=tmp_path / "runs", write_xlsx=False))
     last = np.array([v[-1] for v in ds.values])
     np.testing.assert_allclose(r.forecasts, np.repeat(last[:, None], 6, axis=1))
     m = json.loads((r.run_dir / "manifest.json").read_text())
@@ -46,7 +46,7 @@ def test_naive_future_forecast_repeats_the_last_value(tmp_path):
 
 def test_future_intervals_hold_the_forecast(tmp_path):
     ds = _data(tmp_path / "x.tsf", n=80, short=2)
-    r = run(ds, RunConfig(engine="python", method="naive", mode="future", intervals=(80, 95), output_dir=tmp_path / "runs",
+    r = run(ds, RunConfig(engine="cpp", method="naive", mode="future", intervals=(80, 95), output_dir=tmp_path / "runs",
                           write_xlsx=False))
     assert r.forecasts.shape == (80, 6)                              # the two 5-point series are too short for the calibration
     assert r.manifest["split"]["n_excluded"] == 2
@@ -66,6 +66,6 @@ def test_future_intervals_hold_the_forecast(tmp_path):
 def test_future_mode_rejects_rolling_origin_and_unknown_modes(tmp_path):
     ds = _data(tmp_path / "x.tsf", n=3)
     with pytest.raises(RunError, match="one origin"):
-        run(ds, RunConfig(engine="python", method="naive", mode="future", origins=2, output_dir=tmp_path / "runs"))
+        run(ds, RunConfig(engine="cpp", method="naive", mode="future", origins=2, output_dir=tmp_path / "runs"))
     with pytest.raises(RunError, match="Unknown run mode"):
-        run(ds, RunConfig(engine="python", method="naive", mode="later", output_dir=tmp_path / "runs"))
+        run(ds, RunConfig(engine="cpp", method="naive", mode="later", output_dir=tmp_path / "runs"))

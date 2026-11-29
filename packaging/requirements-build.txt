@@ -1,14 +1,12 @@
 # Build environment for the standalone Windows package (see packaging/README.md).
-# Versions match the environment the golden tests were validated with.
+# Versions match the environment the reference tests were validated with.
 numpy==2.5.4
 scipy==1.18.1
 pandas==2.3.3
 openpyxl==3.1.5
 xlsxwriter==3.3.1
 PyYAML==6.0.3
-statsforecast==2.1.1
-catboost==1.2.10
+# lightgbm: only for its C library (lib_lightgbm.dll), which the spec copies into the package for the C++ engine
 lightgbm==4.6.0
-scikit-learn==1.9.1
 pyinstaller==6.22.3
 pytest==9.2.0

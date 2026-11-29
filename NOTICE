@@ -15,8 +15,8 @@ R package "forecast" (GPL-3)
   Copyright (C) Rob J Hyndman and contributors. https://github.com/robjhyndman/forecast
   Translated: ets() and its likelihood / initialisation (cpp/src/ets.cpp), auto.arima(), ndiffs(), nsdiffs(),
   seas.heuristic(), myarima() and the forecasting chain (cpp/src/autoarima.cpp), tbats() / bats() and their Rcpp
-  helpers (cpp/src/tbats.cpp), stlf() / mstl() / forecast.stl() (cpp/src/stlf.cpp, src/tsfstudio/engines/py_sf.py),
-  baggedETS() / bld.mbb.bootstrap() / MBB() / BoxCox.lambda() (cpp/src/bagged.cpp, src/tsfstudio/engines/r_boot.py),
+  helpers (cpp/src/tbats.cpp), stlf() / mstl() / forecast.stl() (cpp/src/stlf.cpp),
+  baggedETS() / bld.mbb.bootstrap() / MBB() / BoxCox.lambda() (cpp/src/bagged.cpp; BoxCox.lambda() also in src/tsfstudio/rstats.py),
   HoltWintersZZ() / zzhw(), forecast.ets()'s class3() and src/etspolyroot.c (R_cpolyroot) (cpp/src/ets.cpp,
   cpp/src/cpoly.cpp), tslm() and forecast.lm() for y ~ trend + season (cpp/src/tslm.cpp), dshw(), par_dshw(),
   dshw.mse() and seasindex() (cpp/src/dshw.cpp), nnetar() and forecast.nnetar() (cpp/src/nnetar.cpp).
@@ -32,11 +32,11 @@ R package "zoo" (GPL-2 | GPL-3)
 
 R package "thief" (GPL-3)
   Copyright (C) Rob J Hyndman and Nikolaos Kourentzes. Translated: thief(), tsaggregates(), th.forecast(),
-  reconcilethief() with comb = "struc" (cpp/src/temporal.cpp, src/tsfstudio/engines/py_sf.py).
+  reconcilethief() with comb = "struc" (cpp/src/temporal.cpp).
 
 R package "MAPA" (GPL-2 or later)
   Copyright (C) Nikolaos Kourentzes and Fotios Petropoulos. Translated: mapaest(), mapacalc(), statetranslate(),
-  mapacomb() with type = "ets" (cpp/src/temporal.cpp, src/tsfstudio/engines/py_sf.py).
+  mapacomb() with type = "ets" (cpp/src/temporal.cpp).
 
 catch22 / R package "Rcatch22" v0.1.13 (GPL-3)
   Copyright (C) Carl H. Lubba, Ben D. Fulcher, Trent Henderson and contributors.
@@ -60,15 +60,15 @@ R "stats" package, part of R (GPL-2 or later)
   Copyright (C) The R Core Team. https://www.r-project.org
   Translated: arima() with ARIMA_Like / ARIMA_CSS / getQ0, optim()'s vmmin (BFGS) and nmmin (Nelder-Mead) and
   optimhess (cpp/src/arima.cpp, cpp/src/ets.cpp), stl() / stl.c with its robustness iterations and psort()
-  (cpp/src/autoarima.cpp, src/tsfstudio/engines/r_stl.py), supsmu() / smooth() of ppr.f (cpp/src/supsmu.cpp),
+  (cpp/src/autoarima.cpp), supsmu() / smooth() of ppr.f (cpp/src/supsmu.cpp),
   ar.burg() / C_Burg, acf(), pacf() (src/tsfstudio/tsfeat.py),
   optimize() (Brent_fmin), loess() for one predictor (loessc.c / loessf.f by W. S. Cleveland, E. Grosse and
-  M. J. Shyu, in cpp/src/loess.cpp and src/tsfstudio/engines/r_loess.py); LINPACK dqrdc / dqrsl / dsvdc (R's src/appl)
+  M. J. Shyu, in cpp/src/loess.cpp); LINPACK dqrdc / dqrsl / dsvdc (R's src/appl)
   and the reference BLAS of R's src/extra/blas (ddot, daxpy, dscal, drot, dnrm2, drotg) in the same files;
   L-BFGS-B (src/appl/lbfgsb.c, after Zhu, Byrd, Lu & Nocedal), optim()'s lbfgsb driver and finite-difference
   gradient, LINPACK dpofa / dtrsl / dqrdc2 (cpp/src/lbfgsb.cpp, cpp/src/rlinpack.hpp);
   and from R's base sources the Mersenne-Twister seeding, unif_rand() and R_unif_index()
-  of src/main/RNG.c, mean() / colMeans() / var() summation (cpp/src/rstats.hpp, src/tsfstudio/engines/r_boot.py);
+  of src/main/RNG.c, mean() / colMeans() / var() summation (cpp/src/rstats.hpp, src/tsfstudio/rstats.py);
   lm()'s model matrix for a trend and a treatment-coded factor and predict.lm()'s matrix product (cpp/src/tslm.cpp);
   StructTS() and predict.StructTS() with KalmanLike / KalmanFore of arima.c and var() of cov.c (cpp/src/struct_ts.cpp);
   ar.yw.default() with eureka.f (Levinson-Durbin), acf()'s autocovariances, scale(), runif() and optim()'s vmmin

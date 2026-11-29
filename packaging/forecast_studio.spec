@@ -1,11 +1,9 @@
 # PyInstaller spec for the standalone Windows package (one folder: dist\ForecastStudio\).
 # Build:  .venv-build\Scripts\pyinstaller.exe packaging\forecast_studio.spec --noconfirm
 #
-# Owner's decision (29 Nov 2026): the package ships the C++ engine only. The Python engine's code stays in the repository
-# (and works from a source installation), but its libraries (statsforecast, CatBoost/LightGBM Python packages, numba,
-# scikit-learn, deep learning) are NOT bundled: they are excluded below. The C++ engine ships tsfcore.dll and LightGBM's
-# C library (lib_lightgbm.dll; CatBoost is left out, see below), copied on its own where the C++ engine looks
-# for it (tsfstudio/native/lightgbm, see cpp_engine.lightgbm_lib_path), without the lightgbm Python package.
+# The package ships the desktop edition's only engine, the C++ engine: tsfcore.dll and LightGBM's C library
+# (lib_lightgbm.dll; CatBoost is left out, see below), copied on its own where the C++ engine looks for it
+# (tsfstudio/native/lightgbm, see cpp_engine.lightgbm_lib_path), without the lightgbm Python package.
 import importlib.util
 import os
 import sys
@@ -17,9 +15,9 @@ SRC = Path(SPECPATH).resolve().parent / "src"
 sys.path.insert(0, str(SRC))                                  # so collect_submodules sees the package
 
 datas, binaries, hiddenimports = [], [], []
-# Package data (same set as pyproject package-data): catalogue, web UI, R worker.
+# Package data (same set as pyproject package-data): catalogue, web UI.
 PKG = SRC / "tsfstudio"
-for pattern in ("data/*.yaml", "r/*.R", "r/lib/*.R", "app/static/*.*", "app/static/fonts/*", "app/static/shared/*"):
+for pattern in ("data/*.yaml", "app/static/*.*", "app/static/fonts/*", "app/static/shared/*"):
     for f in PKG.glob(pattern):
         if f.is_file():
             datas.append((str(f), str(Path("tsfstudio") / f.parent.relative_to(PKG))))
@@ -28,7 +26,7 @@ hiddenimports += collect_submodules("tsfstudio")
 for f in (PKG / "native").glob("tsfcore.*"):
     binaries.append((str(f), "tsfstudio/native"))
 # No CatBoost (owner's decision, 29 Nov 2026): the CatBoost CLI is 317 MB, mostly GPU code; the C++ engine then does
-# not offer catboost. A source installation can still use it (Python engine, or the C++ engine with third_party/catboost).
+# not offer catboost. A source installation can still use it (the C++ engine with third_party/catboost, cpp/README.md).
 
 
 def lightgbm_dll() -> Path | None:
@@ -49,10 +47,9 @@ if _lgb is not None and _lgb.is_file():
 else:
     print("WARNING: lib_lightgbm.dll not found; the package's C++ engine will not offer lightgbm", file=sys.stderr)
 
-# The Python and deep-learning engines' libraries and their heavy dependencies: never in the package (the app core
-# needs numpy, scipy, pandas, openpyxl, xlsxwriter and yaml only). tsfstudio imports them lazily inside functions,
-# so without these excludes PyInstaller would follow those imports and bundle them.
-PYTHON_ENGINE_EXCLUDES = [
+# Heavy libraries that a build environment may have installed (the lightgbm wheel is installed for its C library):
+# never in the package (the app needs numpy, scipy, pandas, openpyxl, xlsxwriter and yaml only).
+HEAVY_EXCLUDES = [
     "statsforecast", "coreforecast", "utilsforecast", "mlforecast", "neuralforecast", "hierarchicalforecast",
     "catboost", "lightgbm", "xgboost", "sklearn", "numba", "llvmlite", "statsmodels", "patsy", "fugue", "triad",
     "adagio", "qpd", "polars", "pyarrow", "fastparquet", "dask", "distributed", "ray", "pyspark", "duckdb",
@@ -63,7 +60,7 @@ PYTHON_ENGINE_EXCLUDES = [
     "PIL", "setuptools", "pkg_resources",          # optional imports of openpyxl/xlsxwriter (images) and of build tools
 ]
 EXCLUDES = ["tkinter", "matplotlib", "IPython", "jupyter", "jupyter_client", "jupyter_core", "ipykernel", "notebook",
-            "pytest", "_pytest"] + PYTHON_ENGINE_EXCLUDES
+            "pytest", "_pytest"] + HEAVY_EXCLUDES
 
 a = Analysis(
     ["launcher.py"],
