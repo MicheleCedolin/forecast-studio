@@ -525,10 +525,10 @@ def test_lightgbm_bit_identical_to_python(dataset, lag, h):
 
 
 @needs_sf
-@pytest.mark.parametrize("method", ["historic_average", "window_average", "seasonal_window_average", "seasonal_es", "zero_model"])
+@pytest.mark.parametrize("method", ["historic_average", "window_average", "seasonal_window_average", "seasonal_es"])
 def test_simple_benchmarks_match_python_bit_for_bit(case, method):
     """Ports of statsforecast's HistoricAverage, WindowAverage, SeasonalWindowAverage,
-    SeasonalExponentialSmoothingOptimized and ZeroModel (numpy summation order kept): identical forecasts."""
+    and SeasonalExponentialSmoothingOptimized (numpy summation order kept): identical forecasts."""
     name, seas, h, train, _ = case
     f, flags, _ = C.forecast_batch(method, train, h, seas)
     ref = np.vstack([forecast_one(method, y, h, seas, {}) for y in train])

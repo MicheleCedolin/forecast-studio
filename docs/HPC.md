@@ -58,7 +58,7 @@ run smallest file first. `--methods`: method names and presets, comma separated:
 | Preset | Methods |
 |---|---|
 | `study` (default) | per dataset, the methods of the study in the catalogue: ses, ets, theta, tbats, arima or dhr_arima, pooled_regression, catboost |
-| `benchmarks` | naive, snaive, drift, naive2, ses, theta, comb_shd, historic_average, window_average, seasonal_window_average, seasonal_es, holt_ets, zero_model |
+| `benchmarks` | naive, snaive, drift, naive2, ses, theta, comb_shd, historic_average, window_average, seasonal_window_average, seasonal_es, holt_ets |
 | `local` | every local C++ method except the intermittent-demand ones (the combinations comb_eat, comb_eat_median and scum included) |
 | `intermittent` | croston_classic, croston_sba, croston_optimized, tsb, adida, imapa |
 | `global` | pooled_regression, lightgbm, lightgbm_feat, lightgbm_direct, catboost (those available) |
