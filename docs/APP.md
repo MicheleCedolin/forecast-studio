@@ -27,8 +27,11 @@ runs `runs/` (`$TSFSTUDIO_RUNS_DIR`), uploads `uploads/` (`$TSFSTUDIO_UPLOADS_DI
 | 5 Results | Summary table, forecast diagnostics, sample-series chart (real dates on the first, cut-off and last ticks; readout by mouse, touch or Left/Right on the focused chart), error distribution, per-series error table, files with one line of explanation each, **Download all (.zip)** | Everything is read from the files under `runs/<run>/`. A forecast of the future shows the chart and files only (there is nothing to score) |
 
 **Margin note.** When you hover over (or focus with the keyboard) a model, a setting, a measure or a dataset, its explanation appears in the right column:
-how it works, when to use it, what to watch out for, what each engine offers, run time, references. On narrow screens it opens as a bottom panel
-that can be collapsed. In the references, the **citation verified** tag appears only on citations that were matched against a bibliographic record page; the others
+how it works, when to use it, what to watch out for, what each engine offers, run time, references. A click (or Enter/Space on a row) **pins**
+that note: a "pinned: &lt;name&gt; · unpin" bar sits on top, and hovering or focusing other items only adds a short preview below it instead
+of replacing it; "unpin" or Esc returns to hover notes (pinning and unpinning are announced to screen readers). Below 1180 px the note is a
+bottom panel that can be collapsed, the step rail becomes a one-line sticky step bar above the sheet and the sheet uses the full width;
+below 760 px the step bar shows only the step numbers. In the references, the **citation verified** tag appears only on citations that were matched against a bibliographic record page; the others
 are marked **citation to be verified** (check them before publication).
 
 **Studies (several models at once).** Ticking more than one model in step 2 turns the run into a study: one server job (`POST /api/study`)

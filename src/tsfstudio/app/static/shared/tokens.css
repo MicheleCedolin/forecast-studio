@@ -44,7 +44,7 @@
   --veil: rgba(255, 255, 255, .58);
   --band-op: .25;              /* forecast-horizon band (UI review M1); a 2 px top rule in --hl carries the cue */
   --hover: rgba(18, 41, 75, .05);
-  --eng-no: #8796a6;           /* struck-through engine badge (UI review L7) */
+  --eng-no: #5a6b7e;           /* struck-through engine badge (UI review L7): text and dashed border 5.2:1 on --paper (was 2.8:1) */
   color-scheme: light;
 
   --serif: "LM Roman", "Latin Modern Roman", "Cambria", "Georgia", serif;
