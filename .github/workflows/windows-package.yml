@@ -108,7 +108,13 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "smoke run ($m) failed" }
           }
           dist/ForecastStudio/ForecastStudio.exe run --engine cpp --dataset nn5_weekly --task global --method lightgbm --out "$env:RUNNER_TEMP/smoke"
-          if ($LASTEXITCODE -ne 0) { throw "smoke run (C++ lightgbm) failed" }
+          $rc = $LASTEXITCODE
+          if ($rc -ne 0) {
+            "exit code {0} (0x{1:X8}); DLLs next to lib_lightgbm.dll:" -f $rc, $rc
+            Get-ChildItem dist/ForecastStudio/_internal/tsfstudio/native/lightgbm | ForEach-Object { "  " + $_.Name }
+            "vcomp140.dll in System32: " + (Test-Path "$env:WINDIR/System32/vcomp140.dll")
+            throw "smoke run (C++ lightgbm) failed"
+          }
 
       - name: Package (README, the nine small datasets, zip)
         run: python packaging/make_dist.py --dist dist/ForecastStudio --version "${{ github.event.release.tag_name || 'dev' }}" --out dist
