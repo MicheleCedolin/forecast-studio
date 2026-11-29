@@ -168,7 +168,7 @@
    "summary": "Exponential smoothing with trigonometric seasonality for series with multiple and fractional seasonal periods.",
    "how": "Box-Cox transformation, ARMA errors, trend and trigonometric (Fourier) seasonality; the components to use are selected by AIC. Periods may be fractional (e.g. 365.25).",
    "use": "When hourly/daily data have more than one seasonality.",
-   "caution": "Very slow. NOT available in the Python engine: statsforecast AutoTBATS did not find the same model as R tbats() (disabled by user decision).",
+   "caution": "Very slow; measure with a short trial first.",
    "refs": [
     "delivera2011"
    ]
@@ -1034,7 +1034,7 @@
    "verified": true
   },
   "nixtla": {
-   "text": "Nixtla StatsForecast (open source, Apache-2.0) documentation: in the Python engine this model is the library's own implementation.",
+   "text": "Nixtla StatsForecast (open source, Apache-2.0) documentation: the C++ engine's version of this model is a port of the library's implementation.",
    "url": "https://nixtlaverse.nixtla.io/statsforecast",
    "verified": true
   },

@@ -1,111 +1,113 @@
 # Forecast Studio
 
-Forecast Studio runs statistical, machine-learning and deep forecasting methods on collections of time series in the
-Monash `.tsf` format and reports the same error measures for every method. The same run can be started from a desktop
-interface, a page in the browser, the command line or a batch job on a cluster, and each run writes its forecasts,
-errors per series and a `manifest.json` that records everything needed to repeat it.
+Forecast Studio comes in two editions:
 
-Methods run on three engines:
+- **Desktop:** the Windows package from the [releases page](https://github.com/MicheleCedolin/forecast-studio/releases),
+  or the same application run from source on Windows, Linux or macOS (`src/`).
+- **Mobile/Browser:** <https://michelecedolin.com/forecast-studio>, a page that runs in any modern browser on a phone,
+  tablet or computer (`web/`).
 
-| Engine | What it is | Methods |
-|:--|:--|--:|
-| `cpp` | **tsfcore**, a C++17 library with a plain C interface (`cpp/`). Ports of R `forecast` (ETS, auto ARIMA, TBATS, BATS, STL, bagged ETS, thief, MAPA, …) and of statsforecast models, checked series by series against their reference (`cpp/README.md`). Multi-threaded. Also compiled to WebAssembly for the browser page. | 49 |
-| `python` | statsforecast, LightGBM, CatBoost, neuralforecast / GluonTS (N-HiTS, N-BEATS, DeepAR, LSTM, GRU, RNN, FFNN, WaveNet), Chronos, and built-in ports of R's ses / theta / pooled regression | 54 |
-| `r` | Rscript worker calling `forecast`, `thief`, `MAPA`, `smooth`, `tsintermittent` and `forecTheta` (`src/tsfstudio/r/`) | 39 |
+Both run forecasting methods on collections of time series in the Monash `.tsf` format and report the same error
+measures for every method. Both compute with the same C++ library, **tsfcore** (`cpp/`): ports of R `forecast`
+(ETS, auto ARIMA, TBATS, BATS, STL, bagged ETS, thief, MAPA, …) and of statsforecast models, each checked series by
+series against its reference.
 
-Together these are 59 methods (44 local, 15 global). `python -m tsfstudio engines` lists what is available on a
-machine; `src/tsfstudio/app/models_info.py` holds every method's engines, parameters and references.
+The full research edition with the Python and R engines, ranking-reliability analyses and cluster scripts is kept in
+the `python-edition` branch.
 
-## Editions
+## Desktop edition
 
-- **Desktop interface:** a local web interface served by Python, reachable from this computer only (`docs/APP.md`).
-  You choose data, look at its series features (catch22, tsfeatures, a 2-D/3-D map of principal components), choose a
-  method, see an estimate and a pre-run check, follow progress, and read results, charts and history; a Learn view
-  explains every model, measure and feature with its references. Windows users can use the self-contained package from the
-  [releases page](https://github.com/MicheleCedolin/forecast-studio/releases) and need no Python installation.
-  The package contains the **C++ engine only** (with LightGBM; CatBoost needs a source installation) and the 28 catalogue datasets of at most 10 MB; the Python
-  and R engines need a source installation (below).
-- **Browser page (`web/`):** tsfcore compiled to WebAssembly. The page runs the C++ methods (without CatBoost and
-  LightGBM) on the example datasets or on a `.tsf` file of the user's, and the data never leaves the device.
-  Open it at <https://michelecedolin.com/forecast-studio>; `.github/workflows/pages.yml` builds it and publishes it
-  with GitHub Pages.
-- **Command line:** `python -m tsfstudio run | estimate | sweep | rank | reliability | instability | …`.
-- **Cluster:** batch runs over datasets × methods with SGE or SLURM scripts (`docs/HPC.md`).
+A local application: a small Python server (reachable from this computer only) with an interface in the browser
+(`docs/APP.md`). It runs all 49 methods of the C++ engine (44 local, 5 global: pooled regression, LightGBM in three
+forms and CatBoost) on multiple CPU threads.
 
-## What a run produces
-
-- **Point measures:** SMAPE, mSMAPE, MASE, MAE, RMSE, WAPE, nRMSE, as defined in the original R code. Optional:
-  RMSSE, MSE, MAPE, MAAPE, MedAE, RMSLE, ME, PBias, and WRMSSE for M5. See `docs/METRICS.md`.
-- **Prediction intervals:** split-conformal intervals for every engine and method, with Coverage, MSIS and WQL.
-- **Rolling-origin evaluation:** several forecast origins, each with its own fit, so a global model never sees its
-  test window.
+- **Data:** the catalogue datasets (28 bundled in the package), your own `.tsf` or Excel file, or live data from
+  open sources (ECB exchange rates, CoinGecko, World Bank, Eurostat, a CSV address).
 - **Series features:** catch22, R `tsfeatures` (as called in the study), the demand class (ADI / CV²) and the Box-Cox λ,
-  plus a 2-D / 3-D PCA map of the series coloured by a feature, by the error, or by the best method.
-- **Ranking analyses** (command line): Friedman and Nemenyi tests, AvgRelMAE, OWA and bootstrap rank stability within a
-  task (`rank`); ranking reliability across tasks with incomplete method coverage (`reliability`); disagreement between
-  measures inside single series (`instability`).
-- **Files:** `runs/<data>__<engine>-<method>__<time>/` holds `forecasts.csv`, `test_actuals.csv`,
-  `errors_per_series.csv`, `summary.csv`, `metrics.xlsx`, `fallbacks.csv` and `manifest.json`. The manifest records the
-  configuration, seed, software versions, the SHA-256 of the data file, skipped series and fallback counts.
+  with a 2-D / 3-D map of principal components coloured by a feature, by the error or by the best method.
+- **Model and settings:** every method with its explanation and references, an estimate and a pre-run check;
+  a test split or **Forecast the future** (forecasts beyond the end of the data), rolling-origin evaluation and
+  split-conformal **prediction intervals** (Coverage, MSIS, WQL).
+- **Results:** measures per series and summarised, charts, and a zip of every output file. **Past runs** keeps the
+  history; the **comparison add-on** runs several methods as one study and ranks them (Friedman and Nemenyi tests,
+  AvgRelMAE, OWA, bootstrap rank stability; `src/tsfstudio/ranking.py`).
+- **Learn:** every model, measure and series feature explained, with references.
 
-## Installation
-
-Python ≥ 3.10 (3.11 or 3.12 recommended).
+**Get it.** Windows: download `ForecastStudio-<version>-win64.zip` from the releases page, unzip it and double-click
+`ForecastStudio.exe`; no Python installation is needed (`packaging/README.md` describes how the package is built).
+From source (Python ≥ 3.10):
 
 ```bash
 python -m venv .venv && . .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -e ".[pyengine,dev]"                      # core + statsforecast, LightGBM, CatBoost
-pip install -e ".[deep]"                              # optional: deep and foundation models (PyTorch)
-bash cpp/build.sh                                     # optional: the C++ engine (Windows: cpp\build.ps1)
-python -m tsfstudio engines                           # which engines and methods are available here
-make test
+pip install -e ".[dev]"                               # optional: ".[lightgbm,dev]" for the LightGBM methods
+bash cpp/build.sh                                     # the C++ engine (Windows: cpp\build.ps1, MinGW-w64 GCC)
+python -m tsfstudio engines                           # is the engine available here?
+python -m tsfstudio app                               # the interface: http://127.0.0.1:8765/
 ```
 
-- **R engine:** needs R with `forecast` and `jsonlite`; the other R packages are optional, and each enables the
-  methods that use it. On Windows the Docker image provides R (`docs/DOCKER_WINDOWS.md`). On a cluster without a usable
-  R, `scripts/hpc/setup_r.sh` installs it from conda-forge.
-- **Old Linux systems** (CentOS 7, g++ 4.8): `scripts/hpc/setup_conda.sh` takes the compiler, CMake and Python from
-  conda-forge and builds tsfcore (`docs/HPC.md`).
+On Windows `scripts\windows\setup_native.ps1` does these steps, and `ForecastStudio.bat` starts the app.
 
-## Quick start
+**Command line** (the same commands work with `ForecastStudio.exe` in the package):
 
 ```bash
-python -m tsfstudio app                                              # the interface: http://127.0.0.1:8765/
-python -m tsfstudio run --dataset nn5_weekly --engine cpp --method ets
-python -m tsfstudio run --dataset nn5_daily --engine python --method auto_theta --workers 4
+python -m tsfstudio run --dataset nn5_weekly --method ets
+python -m tsfstudio run --dataset nn5_daily --task global --method lightgbm --lag 21
 python -m tsfstudio estimate --dataset m4_monthly --method arima      # time and memory estimate before a long run
+python -m tsfstudio doctor                                            # environment check, every method tried once
 ```
 
-Windows: double-click `ForecastStudio.bat`, or use `scripts\windows\tsfs.ps1 <command>`.
+Other commands: `data-check`, `index`, `hash`, `template`, `convert`. A run writes
+`runs/<data>__cpp-<method>__<time>/` with `forecasts.csv`, `test_actuals.csv`, `errors_per_series.csv`, `summary.csv`,
+`metrics.xlsx`, `fallbacks.csv` and a `manifest.json` that records the configuration, seed, software versions, the
+SHA-256 of the data file, skipped series and fallback counts.
 
-## Data
+## Mobile/Browser edition
 
-Put the `.tsf` files in one folder, `data/tsf/`, or point `TSFSTUDIO_DATA_DIR` to another one. The catalogue
-`src/tsfstudio/data/catalog.yaml` gives each dataset's file name, byte size, lag, horizon and the methods used in the
-study, and where to download it (`source_url`: the dataset's own Zenodo record in the Monash archive, verified by file
-name and byte size; `sample.tsf` comes from the archive's GitHub, and the two M5 files, built in this project with
-`tools/m5/build_m5_tsf.py`, are assets of this repository's `data-m5` release; `source_note` says so); `make data-check`
-compares the folder with it. The files are those of the Monash archive (Godahewa et al., 2021) plus two M5 files.
-`web/data/` holds nine small examples for the browser page. `python tools/fetch_datasets.py --dest data/tsf` downloads
-every catalogue dataset of at most 10 MB (28 files, about 36 MB; sizes checked against the catalogue); the Windows package
-ships those 28 in its `data\tsf`.
+<https://michelecedolin.com/forecast-studio>: tsfcore compiled to WebAssembly (`web/`). The page runs the 44 local
+methods of the C++ engine on the example datasets or on a `.tsf` file of the user's; the data never leaves the device.
+It has the same measures, series features, live data sources and Learn texts as the desktop edition
+(`tools/build_web_learn.py` and `tools/sync_shared_ui.py` keep the shared parts in step). `.github/workflows/pages.yml`
+builds the WebAssembly module and publishes the page with GitHub Pages; `cpp/build_wasm.ps1` is the same build on Windows.
 
-Excel input: `python -m tsfstudio template template.xlsx` writes a template, and
-`python -m tsfstudio convert mydata.xlsx mydata.tsf --fill-gaps` converts a filled one. Long format
-(`series_name | date | value`) and wide format (`date | series1 | series2 …`) are accepted. Errors are reported with
-their cell address.
+## Shared core: tsfcore (`cpp/`)
+
+A C++17 library with a plain C interface: the forecasting methods, the error measures, the `.tsf` reader and the
+series features. It is built as `tsfcore.dll` / `tsfcore.so` for the desktop edition (`cpp/build.ps1`, `cpp/build.sh`)
+and as `tsfcore.wasm` for the browser (`cpp/build_wasm.ps1`, the Pages workflow). LightGBM and CatBoost are driven
+through their own C library and programs. `cpp/README.md` lists every method and how it was checked.
+
+## Datasets
+
+The catalogue `src/tsfstudio/data/catalog.yaml` gives each dataset's file name, byte size, lag, horizon, the methods
+used in the study and where to download it: the dataset's own Zenodo record in the Monash archive (Godahewa et al.,
+2021), checked by file name and byte size; `sample.tsf` comes from the archive's GitHub, and the two M5 files, built in
+this project with `tools/m5/build_m5_tsf.py`, are assets of this repository's
+[`data-m5` release](https://github.com/MicheleCedolin/forecast-studio/releases/tag/data-m5). The interface shows the
+link of every dataset that is not on the computer yet.
+
+- **Bundled:** the Windows package ships the 28 catalogue datasets of at most 10 MB (about 36 MB) in its `data\tsf`.
+  From source, `python tools/fetch_datasets.py --dest data/tsf` downloads the same 28, with their sizes checked.
+- **Folder:** the app reads `data/tsf/`, or the folder in `TSFSTUDIO_DATA_DIR`; `python -m tsfstudio data-check`
+  compares it with the catalogue.
+- **Browser examples:** `web/data/` holds nine small datasets for the browser page.
+- **Excel input:** `python -m tsfstudio template template.xlsx` writes a template and
+  `python -m tsfstudio convert mydata.xlsx mydata.tsf --fill-gaps` converts a filled one (long or wide format; errors
+  are reported with their cell address).
 
 ## Validation
 
-Every port is compared with its reference implementation on real data, and the comparisons are tests:
+Every port is compared with its reference implementation on real data, and the comparisons are tests
+(`tests/`, run on every push by `.github/workflows/tests.yml`):
 
-- **Measures:** against the study's R error files, to machine precision (`docs/VALIDATION.md`).
-- **C++ engine:** each method series by series against R `forecast` 9.0.2 or statsforecast 2.1.1. For example, auto
-  ETS, auto ARIMA and TBATS select the same model as R on all NN5 series. Methods, data and differences are listed in
-  `cpp/README.md`; the checks are in `tests/test_cpp_engine.py` and `tools/r_reference/`.
-- **Engines against each other:** `tools/compare_engines.py` runs one method on the C++, Python and R engines and
-  reports the forecast differences, fallbacks and mean MASE.
-- **Linux and cluster builds:** `qsub scripts/hpc/check.sge` repeats the agreement checks on a compute node.
+- **Measures:** against the study's R error files, to machine precision.
+- **C++ engine:** each method series by series against stored R `forecast` 9.0.2 output and stored outputs of the
+  Python engine (statsforecast 2.1.1, LightGBM, CatBoost) in `tests/golden/`. For example, auto ETS, auto ARIMA and
+  TBATS select the same model as R on all NN5 series. Methods, data and differences are listed in `cpp/README.md`;
+  the checks are in `tests/test_cpp_engine.py`.
+- **Series features:** catch22 and tsfeatures against the study's R values.
+
+`docs/VALIDATION.md` describes the stored-reference checks. The live comparisons with R and the Python engine (and
+the R scripts that made the references) are in the `python-edition` branch.
 
 ## Documentation
 
@@ -113,39 +115,32 @@ Every port is compared with its reference implementation on real data, and the c
 |:--|:--|
 | `docs/APP.md` | the desktop interface: use, security, limits |
 | `docs/METRICS.md` | definitions of the measures, differences from the original R code |
-| `docs/PYTHON_ENGINE.md` | Python engine: methods and their relation to R |
-| `docs/CHANGES_R.md` | changes to the original R code, with reasons |
-| `docs/VALIDATION.md` | golden tests: what is compared, how, results |
+| `docs/VALIDATION.md` | the reference tests: what is compared, how, results |
 | `cpp/README.md` | tsfcore: build, every ported method and its check |
-| `docs/HPC.md` | cluster set-up and batch runs |
-| `docs/DOCKER_WINDOWS.md` | Docker on Windows (R engine) |
-| `docs/RESEARCH_MODELS_METRICS.md` | research notes on methods and measures |
-| `docs/reports/` | dated reports: interface reviews, HPC speed test, WASM check, golden comparison tables |
+| `packaging/README.md` | how the Windows package is built |
 
 ## Repository layout
 
 ```
-src/tsfstudio/
+src/tsfstudio/         desktop edition (Python)
   tsf/                 Monash .tsf reader and writer
   catalog.py, data/    dataset catalogue
   metrics.py, intervals.py, wrmsse.py      error measures, conformal intervals, WRMSSE
-  features.py, tsfeat.py                   series features (catch22, tsfeatures, demand class)
-  engines/             cpp_engine.py (tsfcore via ctypes), py_*.py (Python), r_engine.py (Rscript), registry.py
-  r/                   R worker and model library
+  features.py, tsfeat.py, rstats.py        series features (catch22, tsfeatures, demand class)
+  engines/             cpp_engine.py (tsfcore via ctypes), registry.py
   runner.py            split, missing values, engine call, measures, outputs, manifest
-  sweep.py             batch runs for clusters
-  ranking.py, reliability.py, instability.py   ranking analyses
+  ranking.py           rankings of the comparison add-on
   app/                 desktop interface: server, service, models_info.py, static/
   cli.py               command line
-cpp/                   tsfcore sources, build scripts (native and WebAssembly), README
-web/                   browser page (WebAssembly)
-tools/                 validation, comparison, benchmark and packaging scripts
-scripts/hpc/, scripts/windows/      cluster and Windows launchers
+web/                   mobile/browser edition (WebAssembly page)
+cpp/                   tsfcore: sources, build scripts (native and WebAssembly), README
+packaging/             the Windows package (PyInstaller)
+tools/                 catalogue, dataset download, shared-UI and Learn generators, M5 file builder
+scripts/windows/       Windows set-up and launcher
 tests/                 unit, golden and engine-agreement tests
-reference/             the original R / Python code of the study (unchanged)
 ```
 
-Some source comments and the Windows set-up scripts are still in Turkish.
+Some source comments are still in Turkish.
 
 ## Licence and citation
 

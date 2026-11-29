@@ -52,18 +52,18 @@ jobs:
           gcc --version
           powershell -ExecutionPolicy Bypass -File cpp/build.ps1
 
-      - name: Quick tests (engine, new methods, R reference fixtures, C++ engine against Python)
+      - name: Quick tests (C++ engine against the stored R and Python-engine reference outputs)
         env:
           PYTHONPATH: src
-        run: python -m pytest -q tests/test_py_engine.py tests/test_benchmarks_metrics_ranking.py tests/test_golden_m4_benchmarks.py tests/test_cpp_engine.py
+        run: python -m pytest -q tests/test_benchmarks_metrics_ranking.py tests/test_golden_m4_benchmarks.py tests/test_cpp_engine.py
 
       - name: Build with PyInstaller
         working-directory: packaging
         run: pyinstaller forecast_studio.spec --noconfirm --distpath ../dist --workpath ../build
 
-      # Owner's decision (29 Nov 2026): the package ships the C++ engine only. The Python engine's libraries are installed
-      # above for the quick tests, but must not end up in the bundle (forecast_studio.spec excludes them).
-      - name: Check the bundle has no Python-engine libraries; list the largest files and folders
+      # The package ships the C++ engine only. The lightgbm wheel is installed above for its C library, but no Python
+      # forecasting library may end up in the bundle (forecast_studio.spec excludes them).
+      - name: Check the bundle has no Python forecasting libraries; list the largest files and folders
         run: |
           $root = (Resolve-Path dist/ForecastStudio).Path
           $forbidden = @("statsforecast", "numba", "llvmlite", "sklearn", "scikit_learn", "catboost", "lightgbm", "coreforecast",
@@ -87,7 +87,7 @@ jobs:
             Sort-Object Size -Descending | Select-Object -First 15 |
             ForEach-Object { "{0,10:N1} MB  _internal\{1}" -f ($_.Size / 1MB), $_.Name }
           if (-not (Test-Path (Join-Path $internal "tsfstudio/native/lightgbm/lib_lightgbm.dll"))) { throw "lib_lightgbm.dll is missing from tsfstudio/native/lightgbm" }
-          if ($found.Count -gt 0) { $found | ForEach-Object { "FORBIDDEN: $_" }; throw "Python-engine libraries found in the bundle" }
+          if ($found.Count -gt 0) { $found | ForEach-Object { "FORBIDDEN: $_" }; throw "Python forecasting libraries found in the bundle" }
 
       # Diagnosis of the C++ lightgbm crash in the frozen build (access violation, 29 Nov). Never fails the job by itself.
       - name: LightGBM diagnosis (non-fatal)

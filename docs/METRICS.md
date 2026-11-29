@@ -1,7 +1,8 @@
 # Metrics: the original R definitions and the differences in this application
 
-Source: `reference/utils/error_calculator_original.R` (SMAPE, mSMAPE, MASE, MAE, RMSE) and
-`reference/utils/error_calculator.R` (WAPE, nRMSE). Implementation: `src/tsfstudio/metrics.py`.
+Source: the study's original code, `reference/utils/error_calculator_original.R` (SMAPE, mSMAPE, MASE, MAE, RMSE) and
+`reference/utils/error_calculator.R` (WAPE, nRMSE); the `reference/` folder is kept in the `python-edition` branch.
+Implementation: `src/tsfstudio/metrics.py` (desktop edition) and `cpp/src/metrics.hpp` (both editions' C++ core).
 Each formula is tested against hand-computed values in `tests/test_metrics.py`.
 
 ## Definitions (per series; ε = 0.1)
@@ -35,7 +36,7 @@ Note: SMAPE/mSMAPE are ratios (0–2) and WAPE is a percentage, as in the origin
 
 | File | Problem | Fix |
 |---|---|---|
-| `fixed_horizon_functions.R` (local model) | Forecasts are written as `.xlsx`, but the error calculation still reads `<data>_<method>.txt` → error when the loop ends | R engine with a corrected driver (Phase B) |
+| `fixed_horizon_functions.R` (local model) | Forecasts are written as `.xlsx`, but the error calculation still reads `<data>_<method>.txt` → error when the loop ends | The R engine of the research edition (branch `python-edition`) uses a corrected driver |
 | `error_calculator.R` | `calculate_smape/msmape/mase/mae/rmse` undefined (only in `_original.R`) | A single Python module |
 | `error_calculator_full.R` | `calculate_mape` undefined; `Theils_U` row count mismatch; naive baseline broken for fractional/vector seasonality | Extended measures added on 2026-11-22 without these bugs (MAPE among them; see "Optional measures" below). Theil's U is not implemented |
 | `fixed_horizon_functions.R` | The assignment `forecast_horizon <- 1` affects the following series; silent SNaive fallback and NA→0 | Fallback use is counted and reported per series (`fallbacks.csv`) |
@@ -47,7 +48,7 @@ The default set is unchanged (it reproduces the R error files). These can be sel
 `RMSSE` (M5, scale = in-sample one-step squared naive error over the whole training part), `MSE`, `MAPE` (points with actual 0 excluded),
 `MAAPE` (Kim & Kim 2016, radians), `MedAE`, `RMSLE` (series with negative values -> NaN, no clipping), `ME` (bias), `PBias`.
 Dataset-level comparisons across models (OWA, AvgRelMAE, Friedman / Nemenyi, bootstrap rank stability) are in `tsfstudio.ranking`.
-Formulas and references: `docs/RESEARCH_MODELS_METRICS.md`.
+Formulas and references: the Learn view (`src/tsfstudio/app/models_info.py`, `METRICS_INFO` and `METRIC_REFS`).
 
 ## Further measures as implemented
 

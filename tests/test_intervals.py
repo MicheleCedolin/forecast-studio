@@ -41,7 +41,7 @@ def _data(path, n=300, length=80):
 
 def test_run_with_intervals_is_calibrated(tmp_path):
     ds = _data(tmp_path / "x.tsf")
-    r = run(ds, RunConfig(engine="python", method="naive", intervals=(80, 95), output_dir=tmp_path / "runs",
+    r = run(ds, RunConfig(engine="cpp", method="naive", intervals=(80, 95), output_dir=tmp_path / "runs",
                           write_xlsx=False))
     s = r.summary.set_index("Metric")["Mean"]
     assert abs(s["Coverage80"] - 0.80) < 0.04 and abs(s["Coverage95"] - 0.95) < 0.03
@@ -56,9 +56,9 @@ def test_run_with_intervals_is_calibrated(tmp_path):
 
 def test_intervals_with_rolling_origin_and_bad_levels(tmp_path):
     ds = _data(tmp_path / "x.tsf", n=40)
-    r = run(ds, RunConfig(engine="python", method="naive", intervals=(90,), origins=2, output_dir=tmp_path / "runs",
+    r = run(ds, RunConfig(engine="cpp", method="naive", intervals=(90,), origins=2, output_dir=tmp_path / "runs",
                           write_xlsx=False))
     eo = pd.read_csv(r.run_dir / "errors_by_origin.csv")
     assert "Coverage90" in eo.columns and set(eo.origin) == {1, 2}
     with pytest.raises(RunError):
-        run(ds, RunConfig(engine="python", method="naive", intervals=(100,), output_dir=tmp_path / "runs"))
+        run(ds, RunConfig(engine="cpp", method="naive", intervals=(100,), output_dir=tmp_path / "runs"))

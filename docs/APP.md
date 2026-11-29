@@ -16,15 +16,14 @@ The default address is `http://127.0.0.1:8765/` (if it is busy, the next 10 port
 **Quit application** in the left column of the interface (it asks for two clicks). Folder defaults: data `data/tsf` (`$TSFSTUDIO_DATA_DIR`),
 runs `runs/` (`$TSFSTUDIO_RUNS_DIR`), uploads `uploads/` (`$TSFSTUDIO_UPLOADS_DIR`).
 
-**Windows package: C++ engine only.** The standalone Windows package (`packaging/README.md`) contains the C++ engine only
-(with LightGBM; CatBoost is left out, its program alone is 317 MB) and the 28 catalogue datasets of at most 10 MB in `data\tsf`
-(`packaging/make_dist.py` downloads them from their sources at build time). There the Model step shows only the engines that are
-available (the C++ engine, and R if this computer has it) and chooses C++ by default. A model that no available engine offers is
-not listed at all, in the Model step and in Learn (owner's decision, 29 Nov 2026): the ten Python-only deep and foundation models
-and CatBoost do not appear, and there is no "need extra packages" fold. A source installation with all engines keeps the full list
-(unavailable models folded away). For the Python and R engines, install from source (`README.md`). A source installation behaves like the package with `TSFSTUDIO_CPP_ONLY=1`. Without the Python engine's
-libraries (statsforecast, catboost, lightgbm, scikit-learn) the app still starts: those methods are reported as
-unavailable with the missing package, never as an error (`tests/test_cpp_only.py`).
+**One engine: C++.** This desktop edition runs every method with the C++ engine (tsfcore; `cpp/README.md`). The
+standalone Windows package (`packaging/README.md`) contains it with LightGBM (CatBoost is left out, its program alone is
+317 MB) and the 28 catalogue datasets of at most 10 MB in `data\tsf` (`packaging/make_dist.py` downloads them from their
+sources at build time). The Model step and Learn list the models the engine can run on this computer: CatBoost appears
+only with its programs in `third_party/catboost`, the three LightGBM methods only with LightGBM's C library (the lightgbm
+package, or `TSFSTUDIO_LIGHTGBM_LIB`). No Python forecasting library is needed (`tests/test_cpp_only.py`). The Python and
+R engines of the research edition, and its deep-learning models, are kept in the `python-edition` branch; past runs made
+with them are still shown, with their engine's name, in Past runs.
 
 ## Flow
 
@@ -32,7 +31,7 @@ unavailable with the missing package, never as an error (`tests/test_cpp_only.py
 |---|---|---|
 | 1 Data | Choose a dataset from the list (the catalogue datasets present in the data folder and your uploads), upload a `.tsf`/`.xlsx` file, or fetch one from an **online source** (see below). The catalogue datasets not in the data folder (in the package: the 13 above 10 MB and the two M5 files) are folded away under **More datasets from the Monash archive (download)**: name, domain, frequency, series (if known), file size and a link to the dataset's source (its Zenodo record; for M5 this repository's `data-m5` GitHub release); download it, put the `.tsf` into the data folder (**Open data folder** opens it; its path is shown) and press **Refresh** | When chosen, frequency, horizon, number of series, length, share of missing and zero values, demand pattern (ADI/CV²) and sample series are extracted automatically |
 | 2 Series features | Optional. For the dataset of step 1: tick the feature sets (Basic, catch22, tsfeatures; optionally the study's catch22 values) and press **Compute features**. Then a CSV download, the summary of every feature (folded), the values per series (folded) and the map of principal components: 2-D (choose the axes, optional loadings arrows) or 3-D (drag or arrow keys), coloured by a feature (the demand class by default), by the forecast error of a run on this dataset, or by the most accurate model per series; legend items bring a group to the front; scores download as CSV | One background job (it may run alongside a forecast run); the table is stored under `runs/_features/` and read again next time. The step is marked done in the rail once features are stored for the current choice. The C++ library computes catch22 and the heavy parts of tsfeatures, so the package needs no extra library |
-| 3 Model | Choose one method (a single-choice list; with the comparison add-on: tick one or several for a **study**); each row has its own engine choice (Py / R / C++). Search box and filter chips (Available only, on by default; Py, R, C++; Suggested for this data). A "Suggested for &lt;dataset&gt;" group on top comes from the catalogue (the reference study's methods) and the demand profile (the Croston family when more than half of the profiled series are intermittent or lumpy) | Models whose engines are not installed are folded into "N models need extra packages". Keyboard: Up/Down between rows, Space chooses (ticks), Left/Right change the row's engine |
+| 3 Model | Choose one method (a single-choice list; with the comparison add-on: tick one or several for a **study**); each row shows the engine that runs it (C++). Search box and filter chips (Available only, on by default; Suggested for this data). A "Suggested for &lt;dataset&gt;" group on top comes from the catalogue (the reference study's methods) and the demand profile (the Croston family when more than half of the profiled series are intermittent or lumpy) | Models whose library is not on this computer are folded into "N models need extra packages". Keyboard: Up/Down between rows, Space chooses (ticks) |
 | 4 Settings | Purpose (**Test a method** / **Forecast the future**), horizon, lag, number of series, rounding to integers, missing values, measures, rolling origin, prediction intervals, model-specific parameters | Defaults are the values from the reference study (catalogue data) or the file header (uploads); a changed field is highlighted and one click returns it to the default. In a study every method runs with its own default model settings |
 | 5 Run | Pre-run check (number of series, horizon, memory, time; for a study one row per model and the summed time), optional 8-series time measurement, start, cancel | A run (or study) longer than 15 minutes asks for a confirmation tick; it does not start if memory will not suffice. Progress is one progress bar ("model 2 of 5, series 40/111"); stage changes are announced to screen readers |
 | 6 Results | Summary table, forecast diagnostics, sample-series chart (real dates on the first, cut-off and last ticks; readout by mouse, touch or Left/Right on the focused chart), error distribution, per-series error table, files with one line of explanation each, **Download all (.zip)** | Everything is read from the files under `runs/<run>/`. A forecast of the future shows the chart and files only (there is nothing to score) |
@@ -41,7 +40,7 @@ unavailable with the missing package, never as an error (`tests/test_cpp_only.py
 the models and measures (by name, id or text); each model opens to its summary, how it works, when to use it, what to watch
 for, the engines that run it here, its run time and numbered references; then the measures, the series features (demand
 classes, basic features, catch22, tsfeatures, how to read the map) and the reference list with links and the **citation
-verified** tag. Only the models an available engine offers are listed (in the package: the C++ engine's 48). The content comes
+verified** tag. Only the models the C++ engine can run here are listed (in the package: 48, all but CatBoost). The content comes
 from `GET /api/learn`, built by `tsfstudio.app.learn.build_learn` from `models_info.py`, the same function that writes the
 browser edition's `web/learn.json` (`tools/build_web_learn.py`).
 
@@ -115,9 +114,8 @@ These properties are tested in `tests/test_app_server.py`. When the server rejec
 
 ## What this version does not include
 
-Inventory simulation (service level, holding/shortage cost, bullwhip), additional measures (MSE, MAPE, RMSLE, MedAE, MdAPE; RMSSE and bias for intermittent demand),
-WRMSSE, rolling origin, probabilistic forecast measures, deep models (PyTorch GluonTS) and optional mlforecast/Chronos-Bolt
-methods. Which of them to add, and in what order, will be settled with the user.
+Inventory simulation (service level, holding/shortage cost, bullwhip), MdAPE, and deep-learning or foundation models (these
+are in the research edition, branch `python-edition`). Which of them to add, and in what order, will be settled with the user.
 
 ## For further research (candidate reading list)
 
@@ -130,7 +128,7 @@ read in that direction; **their citations have not been matched against record p
 4. WRMSSE and hierarchical reconciliation for M5 (Makridakis, Spiliotis, Assimakopoulos, 2022; the citation is in the README).
 
 Open data and code: the Monash Forecasting Archive (Godahewa et al., 2021; verified) is the source of all datasets in this tool; Nixtla StatsForecast
-(Apache-2.0) is the open-source implementation of the statistical methods in the Python engine; on the R side, the `forecast` package (Hyndman & Khandakar, 2008;
+(Apache-2.0) is the open-source implementation that the C++ engine's statsforecast ports follow; on the R side, the `forecast` package (Hyndman & Khandakar, 2008;
 verified) and (not verified in this session) the `tsintermittent` package can serve as a separate reference implementation for intermittent-demand methods.
 
 **Online source (live data; both editions).** Offered in the Data step only while the device is online (`navigator.onLine`); offline

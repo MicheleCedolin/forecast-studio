@@ -13,7 +13,7 @@ import os
 import sys
 from pathlib import Path
 
-COMMANDS = {"data-check", "index", "hash", "template", "convert", "engines", "estimate", "run", "doctor", "golden", "rank", "app"}
+COMMANDS = {"data-check", "index", "hash", "template", "convert", "engines", "estimate", "run", "doctor", "app"}
 
 
 def _base_dir() -> Path:

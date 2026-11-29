@@ -3,20 +3,13 @@
 `ForecastStudio.exe` runs the app without installing Python. It is a PyInstaller "one folder" build:
 `dist\ForecastStudio\` holds the exe and an `_internal` folder.
 
-**The package contains the C++ engine only** (owner's decision, 29 Nov 2026): `tsfcore.dll` with all its local methods,
-pooled regression and LightGBM (LightGBM's C library `lib_lightgbm.dll` on its own, in `tsfstudio\native\lightgbm`, without the lightgbm
-Python package). The Python engine's libraries (statsforecast, the CatBoost/LightGBM Python packages, numba, llvmlite,
-scikit-learn, deep learning) are excluded in `forecast_studio.spec`; the Python engine's code stays in the repository.
-CatBoost is not included (its command-line program alone is 317 MB, mostly GPU code); it works from a source
-installation. In the package the interface offers the C++ engine (and R, if R is installed on that computer) and `run` uses
-`--engine cpp` by default. The Model step and the Learn view list only the models an available engine offers: the ten
-Python-only deep and foundation models (N-HiTS, N-BEATS, LSTM, RNN, GRU, DeepAR, DeepAR (GluonTS), FFNN, WaveNet,
-Chronos-Bolt) and CatBoost do not appear (owner's decision, 29 Nov 2026). A source installation behaves the same way with
-`TSFSTUDIO_CPP_ONLY=1`.
-
-**Python and R engines:** install from source (`README.md`, Installation): `pip install -e .` plus
-`pip install statsforecast catboost lightgbm scikit-learn` for the Python engine, and R with the `forecast` and `jsonlite`
-packages for the R engine (or the Docker image, `docs/DOCKER_WINDOWS.md`).
+This is the desktop edition's Windows package. **It contains the C++ engine**, the edition's only engine: `tsfcore.dll`
+with all its local methods, pooled regression and LightGBM (LightGBM's C library `lib_lightgbm.dll` on its own, in
+`tsfstudio\native\lightgbm`, without the lightgbm Python package). CatBoost is not included (its command-line program
+alone is 317 MB, mostly GPU code); it works from a source installation with the CatBoost programs in
+`third_party/catboost` (`cpp/README.md`). The Model step and the Learn view list only the models the engine can run on
+that computer. `forecast_studio.spec` keeps heavy Python libraries a build environment may hold (the lightgbm package,
+scikit-learn, numba, deep learning, ...) out of the bundle.
 
 ## For users
 1. Unzip the `ForecastStudio` folder anywhere outside OneDrive (for example `C:\ForecastStudio`).
@@ -30,9 +23,8 @@ packages for the R engine (or the Docker image, `docs/DOCKER_WINDOWS.md`).
    or, for M5, this repository's `data-m5` release (download the `.tsf`). Put the file into `data\tsf` and press
    Refresh. Runs are written to `runs\`, uploads to `uploads\`.
 4. Command line works too: `ForecastStudio.exe run --dataset nn5_weekly --method theta`, `ForecastStudio.exe doctor`,
-   `ForecastStudio.exe rank ...` (same commands as `python -m tsfstudio`).
+   `ForecastStudio.exe engines` (same commands as `python -m tsfstudio`).
 
-The R engine is used only if R is installed on that computer (`Rscript` on PATH or `TSFSTUDIO_RSCRIPT`).
 Windows SmartScreen may warn about an unsigned program the first time ("More info" → "Run anyway").
 
 ## Publishing a release (no manual upload)
@@ -62,16 +54,12 @@ not downloaded again, and the workflow caches that folder). Every file must have
 failed download is tried once more, then the build fails. It then removes folders left by test runs and writes the zip
 and its `.sha256` file. Checked on 2026-11-29: all 28 files fetched from scratch in about 40 s, every size equal to the
 catalogue's (the nine of `web\data` byte-identical).
-The workflow's quick tests install the Python engine's libraries in the build environment (`requirements-build.txt`);
-they do not reach the bundle. After the PyInstaller step the workflow fails if a folder of a Python-engine library
-(statsforecast, numba, llvmlite, sklearn, catboost, lightgbm, ...) is in `dist\ForecastStudio`, prints the 15 largest
-files and folders, and smoke-tests `engines` and `run --engine cpp` (theta, ets, global lightgbm) on NN5 weekly.
-Checked on 2026-11-22 (Windows 11, Python 3.12, PyInstaller 6.22.3; this was the earlier package with the Python engine):
-- `ForecastStudio.exe engines`: Python, R and baseline engines are found.
-- `ForecastStudio.exe run --file nn5_weekly.tsf --method scum --workers 4`: 30 s, the same MASE (0.8485) and SMAPE (0.1153)
-  as the Python run, so worker processes work inside the package.
-- `ForecastStudio.exe app --no-browser`: the interface answers on localhost.
+The workflow installs `requirements-build.txt` (the lightgbm wheel only for its `lib_lightgbm.dll`) and runs the quick
+tests of the C++ engine against the stored R and Python-engine references. After the PyInstaller step it fails if a
+folder of a Python forecasting library (statsforecast, numba, llvmlite, sklearn, catboost, lightgbm, ...) is in
+`dist\ForecastStudio`, prints the 15 largest files and folders, and smoke-tests `engines` and `run --engine cpp`
+(theta, ets, global lightgbm) on NN5 weekly.
 
-Files: `launcher.py` (entry point; sets data/runs/uploads next to the exe, `freeze_support()` for worker processes),
-`forecast_studio.spec` (bundles the package data: catalogue, web UI, R worker; the C++ engine's native files; excludes the
-Python engine's libraries), `requirements-build.txt` (pinned versions; the Python libraries there are for the tests only).
+Files: `launcher.py` (entry point; sets data/runs/uploads next to the exe), `forecast_studio.spec` (bundles the package
+data: catalogue, web UI; the C++ engine's native files; excludes heavy libraries), `requirements-build.txt` (pinned
+versions), `make_dist.py` (README, datasets, zip).

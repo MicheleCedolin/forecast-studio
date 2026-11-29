@@ -1,16 +1,24 @@
 # tsfcore: C++ forecasting core
 
-C++17 counterparts of the Python engine's methods, built as one DLL with a plain C interface. Python uses it through
-`ctypes` as the `cpp` engine (`--engine cpp`, `src/tsfstudio/engines/cpp_engine.py`). All series of a job go to the library
-in one call and are spread over CPU threads inside C++.
+The shared core of both editions: C++17 ports of R `forecast` and statsforecast methods, the error measures, the `.tsf`
+reader and the series features, built as one library with a plain C interface. The desktop edition uses it through
+`ctypes` as the `cpp` engine (`--engine cpp`, `src/tsfstudio/engines/cpp_engine.py`); the browser edition loads its
+WebAssembly build (`web/tsfcore.wasm`, `cpp/build_wasm.ps1` or `.github/workflows/pages.yml`). All series of a job go
+to the library in one call and are spread over CPU threads inside C++.
+
+**Where the references live.** The methods were ported from, and checked against, R and the Python engine of the
+research edition. This edition keeps their outputs as stored fixtures (`tests/golden/`, with the Python engine's in
+`tests/golden/python_engine/`) and `tests/test_cpp_engine.py` checks the C++ engine against them. The Python and R
+engines, `tools/r_reference/` (the R scripts that made the references), `tools/compare_engines.py`, `tools/validate_*.py`
+and `docs/reports/` that the table and the source comments below mention are in the `python-edition` branch.
 
 ## Build
 ```powershell
 winget install BrechtSanders.WinLibs.POSIX.UCRT     # portable GCC + CMake, no admin rights (once)
 powershell -ExecutionPolicy Bypass -File cpp\build.ps1
 ```
-Linux (clusters): `bash cpp/build.sh` builds `src/tsfstudio/native/tsfcore.so` with the same flags; see docs/HPC.md for
-batch runs and for the agreement checks on Linux.
+Linux: `bash cpp/build.sh` builds `src/tsfstudio/native/tsfcore.so` with the same flags; `pytest tests/test_cpp_engine.py`
+then repeats the agreement checks there.
 
 The DLL is copied to `src/tsfstudio/native/tsfcore.dll` (not in git). It links the GCC runtime statically and depends only on
 Windows system DLLs. GitHub Actions builds it with MinGW-w64 GCC from MSYS2 for the release package (MSVC cannot compile catch22's C99 complex arithmetic, and the R agreements were measured with GCC).
@@ -21,12 +29,12 @@ Exact agreements below ("bit for bit", ≤ 1e-12) were measured on Windows (GCC/
 and on Ubuntu 24.04 (GCC 13, glibc 2.39), the platform of the CI job. tsfcore uses the system's maths library (exp,
 log, pow, hypot, …), whose last bit differs between glibc releases and from Emscripten's musl: on a newer Linux
 (GCC 15, newer glibc) 19 bit-identity checks differ at 1e-12 to 1e-9, the browser build differs from the native one by
-≤ 1.5e-11 for most methods and up to 3e-3 for nnetar (docs/reports/WASM_CHECK_2026-11-28.md), and one quarterly
+≤ 1.5e-11 for most methods and up to 3e-3 for nnetar (docs/reports/WASM_CHECK_2026-11-28.md in the python-edition branch), and one quarterly
 thief/mapa series differs by 1.4e-6 under glibc (docs/VALIDATION.md 2c). Model selection and accuracy are unaffected
 at that level; claims of identity should name the platform.
 
 ## Status
-| Phase | Methods | Check against Python (tests/test_cpp_engine.py) |
+| Phase | Methods | Check against R / the Python engine (tests/test_cpp_engine.py, stored references) |
 |---|---|---|
 | 1 (done) | naive, snaive, drift, naive2, ses, theta, comb_shd (with holt / damped holt) | naive/snaive/drift/naive2 to 1e-10; ses/theta to ~3e-8 (same Brent minimiser, different summation order); Holt fits equal to or better than Python on all NN5 fits; Comb S-H-D within 1% of R in mean SMAPE/MASE |
 | 2 (done) | auto ETS: a port of R `forecast::ets()` 9.x (initstate, initparam, bounds "both" with the characteristic-root test, etscalc likelihood, R's Nelder-Mead `nmmin`, AICc selection, m > 24 non-seasonal) | against the study's R forecasts (`tests/golden/*/forecasts_ets`): same model on 111/111 weekly and 111/111 daily series; forecasts equal to machine precision (median relative difference ~1e-14); 1 daily series differs by > 0.1% (the two Nelder-Mead runs drift apart) |
