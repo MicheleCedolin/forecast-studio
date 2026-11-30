@@ -4,12 +4,18 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tsfstudio.excel import build_template, excel_to_tsf, sanitize_name
+from tsfstudio.excel import build_template, sanitize_name
+from tsfstudio.excel import excel_to_tsf as _excel_to_tsf
 from tsfstudio.tsf import read_tsf
 
 
+def excel_to_tsf(*args, lang="tr", **kw):
+    """Most tests below check the Turkish message catalogue; the library default is English (test_english_is_the_default_language)."""
+    return _excel_to_tsf(*args, lang=lang, **kw)
+
+
 def make_book(path, meta, long=None, wide=None):
-    """meta: dict, long/wide: list-of-rows (ilk satır başlık)."""
+    """meta: dict, long/wide: list of rows (the first row is the header)."""
     with pd.ExcelWriter(path, engine="openpyxl") as xw:
         pd.DataFrame([["key", "value"]] + [[k, v] for k, v in meta.items()]).to_excel(xw, sheet_name="Meta", header=False, index=False)
         pd.DataFrame(long if long else [["series_name", "date", "value"]]).to_excel(xw, sheet_name="Veri_Uzun", header=False, index=False)
@@ -47,7 +53,7 @@ def test_template_roundtrip_default_example(tmp_path):
     assert rep.ok, rep.text()
     assert (ds.n_series, ds.frequency, ds.horizon) == (2, "monthly", 6)
     assert ds.lengths.tolist() == [36, 36] and ds.attrs["region"].tolist() == ["north", "south"]
-    back = read_tsf(out)                       # Monash biçimi kurallarına uyuyor mu?
+    back = read_tsf(out)                       # does it follow the Monash format rules?
     assert back.n_series == 2 and back.header.attribute_names == ["series_name", "region", "start_timestamp"]
     assert back.attrs["start_timestamp"].iloc[0] == pd.Timestamp("2021-01-01")
     np.testing.assert_allclose(back.values[0], ds.values[0])
@@ -88,7 +94,7 @@ def test_meta_errors(tmp_path, meta, needle):
 
 def test_gap_is_error_unless_fill_requested(tmp_path):
     rows = long_rows(["A"], 12)
-    del rows[5]                                  # bir ayı sil
+    del rows[5]                                  # delete one month
     p = make_book(tmp_path / "g.xlsx", META_M, long=rows)
     ds, rep = excel_to_tsf(p)
     assert ds is None and "1 eksik tarih" in rep.text() and "2020-05-01" in rep.text()
@@ -97,14 +103,14 @@ def test_gap_is_error_unless_fill_requested(tmp_path):
 
 
 def test_duplicate_date_and_text_value_report_excel_cells(tmp_path):
-    # Hata raporu iki aşamalıdır: önce hücre hataları (yanıltıcı art arda hataları önlemek için),
-    # hücreler düzelince yapısal hatalar (yinelenen tarih, boşluk, düzensiz frekans...).
+    # The error report has two stages: cell errors first (to avoid misleading follow-up errors), then, once the cells
+    # are fixed, structural errors (duplicate date, gap, irregular frequency...).
     rows = long_rows(["A"], 12)
     rows[3][1] = rows[2][1]                      # yinelenen tarih
-    rows[6][2] = "1,5"                           # ondalık virgül
+    rows[6][2] = "1,5"                           # decimal comma
     ds, rep = excel_to_tsf(make_book(tmp_path / "d.xlsx", META_M, long=rows))
     assert ds is None and "Veri_Uzun!C7" in rep.text() and "'1,5' sayı değil" in rep.text()
-    rows[6][2] = 1.5                             # hücre hatası giderildi
+    rows[6][2] = 1.5                             # cell error fixed
     ds, rep = excel_to_tsf(make_book(tmp_path / "d2.xlsx", META_M, long=rows))
     assert ds is None and "aynı tarih birden fazla" in rep.text()
 
@@ -169,3 +175,8 @@ def test_error_listing_is_capped(tmp_path):
         r[2] = "x"
     ds, rep = excel_to_tsf(make_book(tmp_path / "many.xlsx", META_M, long=rows))
     assert ds is None and len(rep.errors) == 13 and "ve 18 tane daha" in rep.errors[-1]
+
+
+def test_english_is_the_default_language(tmp_path):
+    ds, rep = _excel_to_tsf(make_book(tmp_path / "d.xlsx", {**META_M, "horizon": 0}, long=long_rows(["A"])))
+    assert ds is None and "must be a positive integer" in rep.text() and rep.text().startswith("ERROR: ")

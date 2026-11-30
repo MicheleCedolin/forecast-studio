@@ -48,7 +48,7 @@ def test_run_snaive_on_nn5_matches_golden_metrics(nn5_tsf, tmp_path, capsys):
     assert "Done ->" in out and "SMAPE" in out
     run_dir = next((tmp_path / "out").iterdir())
     m = pd.read_excel(run_dir / "metrics.xlsx", sheet_name="Summary").set_index("Metric")
-    # SNaive (periyot 52) ile NN5 haftalık 111 seri: yalnızca bütünlük/ballpark kontrolü ve eksiksiz seri sayısı
+    # SNaive (period 52) on the 111 NN5 weekly series: an integrity/ballpark check and the number of complete series only
     assert m.loc["SMAPE", "N_valid"] == 111 and 0 < m.loc["SMAPE", "Mean"] < 1
     assert (run_dir / "manifest.json").is_file()
 
@@ -62,8 +62,8 @@ def test_estimate_command_prints_prior(nn5_tsf, capsys):
 
 @needs_cpp
 def test_long_run_requires_confirmation_when_not_interactive(nn5_tsf, tmp_path, capsys, monkeypatch):
-    # TBATS tahmini 111 seri x 105 uzunluk için ~12 dk (<15 dk) olduğundan uzun sayılmaz; daha çok seri sahtelenemez,
-    # bu yüzden eşiği düşürerek mantığı sınarız.
+    # The TBATS estimate for 111 series x length 105 is ~12 min (< 15 min), so it does not count as long; more series
+    # cannot be faked, so the logic is tested by lowering the threshold.
     import tsfstudio.estimate as E
     monkeypatch.setattr(E.PreflightReport, "long_running", property(lambda self: True))
     rc = main(["run", "--file", str(nn5_tsf), "--engine", "cpp", "--method", "snaive", "--out", str(tmp_path / "o")])
@@ -105,7 +105,7 @@ def test_doctor_uses_intermittent_series_for_intermittent_methods_and_prints_rea
     sparse = [np.zeros(100)]
     bad = cli._doctor_engine(Fake(), train, {}, sparse)
     out = capsys.readouterr().out
-    assert seen["tsb"] == 1.0 and seen["ses"] == 0.0           # aralıklı yöntem aralıklı seriyle denendi
+    assert seen["tsb"] == 1.0 and seen["ses"] == 0.0           # the intermittent method was probed on an intermittent series
     assert bad == 1 and "kaboom" in out and "seasonality dropped" in out
 
 

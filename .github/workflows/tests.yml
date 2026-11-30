@@ -1,5 +1,9 @@
-# Runs the test suite on Linux for every push and pull request: the desktop application's Python core, the C++ engine
-# (tsfcore built from cpp/) and its agreement with the stored R and Python-engine reference outputs in tests/golden.
+# Runs on every push and pull request:
+#   lint     ruff with the rule set in pyproject.toml (errors that break code at run time, unused imports)
+#   linux    the desktop application's Python core, the C++ engine (tsfcore built from cpp/) and its agreement with the
+#            stored R and Python-engine reference outputs in tests/golden, with a coverage report
+#   windows  the same suite on Windows, with tsfcore built by MinGW-w64 GCC as for the released package (docs/VALIDATION.md,
+#            section 0: the R references were checked with that tool chain)
 # Only the core and dev dependencies are installed, so the C++ LightGBM / CatBoost checks (which need those libraries)
 # are skipped here.
 name: Tests
@@ -17,7 +21,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "ruff>=0.6"
+      - run: ruff check --output-format github .
+
+  linux:
     # Pinned: the bit-for-bit checks of tsfcore against the stored R and statsforecast outputs hold with Ubuntu 24.04's GCC 13 / glibc 2.39
     # (where they were validated). On ubuntu-latest (GCC 15, newer glibc libm) 19 of them differ at 1e-12 to 1e-9.
     runs-on: ubuntu-24.04
@@ -34,6 +49,46 @@ jobs:
           pip install -e ".[dev]"
       - name: Build tsfcore
         run: bash cpp/build.sh
+      - name: Engines
+        run: python -m tsfstudio engines
+      - name: Tests (with coverage)
+        run: python -m pytest -p no:cacheprovider -rfEs --cov --cov-report=term-missing:skip-covered --cov-report=xml
+      - name: Keep the coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-linux
+          path: coverage.xml
+          retention-days: 14
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      # MinGW-w64 GCC, as on the development machine and in windows-package.yml (MSVC cannot compile catch22's C99
+      # complex arithmetic, and the R agreements were measured with GCC).
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-make
+      - name: Build tsfcore (tsfcore.dll)
+        run: |
+          $env:PATH = "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin;$env:PATH"
+          gcc --version
+          powershell -ExecutionPolicy Bypass -File cpp/build.ps1
       - name: Engines
         run: python -m tsfstudio engines
       - name: Tests

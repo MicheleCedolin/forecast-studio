@@ -1,14 +1,14 @@
 """Monash .tsf okuyucu.
 
-Monash TSForecasting `convert_tsf_to_dataframe` ile aynı biçim kurallarını uygular, ayrıca:
-  * Python >= 3.12 uyumlu (distutils.util.strtobool yerel olarak yeniden yazıldı),
-  * satır numaralı, anlaşılır hata mesajları,
-  * yalnızca başlık okuma (`read_tsf_header`) ve seri sayısı sınırlama (`max_series`),
-  * değer tipi seçilebilir (varsayılan float64; R ile aynı duyarlılık).
+Applies the format rules of Monash TSForecasting's `convert_tsf_to_dataframe`, and in addition:
+  * works with Python >= 3.12 (distutils.util.strtobool rewritten locally),
+  * clear error messages with line numbers,
+  * header-only reading (`read_tsf_header`) and a limit on the number of series (`max_series`),
+  * a selectable value type (default float64, the same precision as R).
 
-Biçim: `@relation`, `@attribute <ad> <numeric|string|date>`, `@frequency`, `@horizon`,
-`@missing`, `@equallength`, `@data`; veri satırı `<öznitelikler ':' ile>:<v1,v2,...>`;
-eksik değer `?`; `date` öznitelikleri `%Y-%m-%d %H-%M-%S`.
+Format: `@relation`, `@attribute <name> <numeric|string|date>`, `@frequency`, `@horizon`,
+`@missing`, `@equallength`, `@data`; a data line is `<attributes separated by ':'>:<v1,v2,...>`;
+missing value `?`; `date` attributes `%Y-%m-%d %H-%M-%S`.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ VALID_ATTRIBUTE_TYPES = ("numeric", "string", "date")
 
 
 class TSFFormatError(ValueError):
-    """Geçersiz .tsf içeriği (satır numarası mesajda belirtilir)."""
+    """Invalid .tsf content (the message gives the line number)."""
 
 
 def strtobool(value: str) -> bool:
@@ -55,11 +55,11 @@ class TSFHeader:
 @dataclass
 class TSFDataset:
     header: TSFHeader
-    attrs: pd.DataFrame            # seri başına öznitelikler (satır sırası = seri sırası)
-    values: list[np.ndarray]       # her seri için 1-B dizi (eksik = NaN)
+    attrs: pd.DataFrame            # attributes per series (row order = series order)
+    values: list[np.ndarray]       # a 1-D array per series (missing = NaN)
     source: str | None = None
 
-    # ---- kolay erişim
+    # ---- convenience accessors
     @property
     def frequency(self) -> str | None:
         return self.header.frequency
@@ -129,7 +129,7 @@ def _parse_meta_line(line: str, header: TSFHeader, lineno: int) -> None:
         header.missing = strtobool(value)
     elif key == "@equallength":
         header.equal_length = strtobool(value)
-    # bilinmeyen @etiketler yok sayılır (ileriye dönük uyumluluk)
+    # unknown @tags are ignored (forward compatibility)
 
 
 def _iter_lines(path: Path, encoding: str) -> Iterator[tuple[int, str]]:
@@ -141,7 +141,7 @@ def _iter_lines(path: Path, encoding: str) -> Iterator[tuple[int, str]]:
 
 
 def read_tsf_header(path: str | Path, encoding: str = "cp1252") -> TSFHeader:
-    """Yalnızca üstbilgiyi okur (büyük dosyalarda hızlı)."""
+    """Reads the header only (fast on large files)."""
     path = Path(path)
     try:
         return _read_header(path, encoding)
@@ -187,16 +187,16 @@ def read_tsf(
     dtype=np.float64,
     max_series: int | None = None,
 ) -> TSFDataset:
-    """Bir .tsf dosyasını okur.
+    """Reads a .tsf file.
 
-    `max_series` verilirse ilk N seri okunur (önizleme/süre tahmini için).
-    Bir seride tüm değerler eksikse Monash yükleyicisi gibi hata verilir.
+    With `max_series` only the first N series are read (preview / run-time estimate).
+    A series whose values are all missing is an error, as in the Monash loader.
     """
     path = Path(path)
     try:
         return _read(path, encoding, dtype, max_series)
     except UnicodeDecodeError:
-        # cp1252'de tanımsız baytlar için güvenli geri dönüş
+        # safe fallback for bytes undefined in cp1252
         return _read(path, "utf-8-sig", dtype, max_series)
 
 

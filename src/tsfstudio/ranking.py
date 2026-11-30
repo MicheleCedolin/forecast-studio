@@ -1,17 +1,17 @@
-"""Model sıralaması ve sıralamanın güvenilirliği (2026-11-22).
+"""Ranking of models and the reliability of the ranking (2026-11-22).
 
-Girdi: satır = seri (ya da görev), sütun = model olan bir hata tablosu (küçük = iyi). Bir koşudaki `Errors_Per_Series`
-sayfasındaki bir metrik sütunu, modeller yan yana konarak bu biçime getirilir (`errors_from_runs`).
+Input: an error table with row = series (or task) and column = model (smaller = better). A metric column of the
+`Errors_Per_Series` sheet of several runs, put side by side, gives this shape (`errors_from_runs`).
 
-  mean_ranks        seri başına sıra (eşitlikte ortalama sıra), ortalaması
+  mean_ranks        rank per series (ties get the mean rank), averaged
   friedman          Friedman ki-kare testi (eksiksiz bloklar)
-  nemenyi_cd        Nemenyi kritik farkı CD = q_α √(k(k+1)/(6N))  (Demšar 2006)
-  avg_rel_mae       AvgRelMAE: göreli MAE'lerin (ağırlıklı) geometrik ortalaması (Davydenko & Fildes 2013)
-  owa               M4 OWA: ½(sMAPE/sMAPE_Naive2 + MASE/MASE_Naive2), veri kümesi ortalamaları üzerinden (Makridakis vd. 2020)
-  rank_stability    serileri yeniden örnekleyen bootstrap: her modelin 1. olma ve ilk-k'da olma olasılığı, tam sıralamayla
-                    Kendall τ dağılımı
+  nemenyi_cd        Nemenyi critical difference CD = q_α √(k(k+1)/(6N))  (Demšar 2006)
+  avg_rel_mae       AvgRelMAE: (weighted) geometric mean of the relative MAEs (Davydenko & Fildes 2013)
+  owa               M4 OWA: ½(sMAPE/sMAPE_Naive2 + MASE/MASE_Naive2), over dataset means (Makridakis et al. 2020)
+  rank_stability    bootstrap over series: each model's probability of ranking first and of being in the top k, and
+                    the distribution of Kendall's τ with the full ranking
 
-Not: SMAPE bu pakette oran (0–2) olarak tutulur; OWA'da pay ve payda aynı birimde olduğu için sonuç etkilenmez.
+Note: SMAPE is kept as a ratio (0-2) in this package; in OWA numerator and denominator share the unit, so the result is unaffected.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from scipy import stats
 
 
 def _complete(errors: pd.DataFrame) -> pd.DataFrame:
-    """Tüm modellerde sonlu değeri olan satırlar (eksiksiz bloklar). Hiç kalmazsa hata."""
+    """Rows that are finite for every model (complete blocks). An error when none is left."""
     e = errors.astype(float)
     ok = np.isfinite(e.to_numpy()).all(axis=1)
     out = e.loc[ok]
@@ -34,7 +34,7 @@ def _complete(errors: pd.DataFrame) -> pd.DataFrame:
 
 
 def mean_ranks(errors: pd.DataFrame) -> pd.Series:
-    """Ortalama sıra (1 = en iyi), yalnızca eksiksiz bloklarda. Artan sırada döner."""
+    """Mean rank (1 = best), over complete blocks only. Returned in ascending order."""
     e = _complete(errors)
     r = e.rank(axis=1, method="average")
     return r.mean(axis=0).sort_values()
@@ -58,7 +58,7 @@ def friedman(errors: pd.DataFrame) -> FriedmanResult:
 
 
 def nemenyi_cd(k: int, n: int, alpha: float = 0.05) -> float:
-    """Nemenyi kritik farkı. q_α = studentize aralık dağılımının (k, ∞) üst α noktası / √2 (Demšar 2006, Tablo 5)."""
+    """Nemenyi critical difference. q_α = upper α point of the studentized range distribution (k, ∞) / √2 (Demšar 2006, Table 5)."""
     if k < 2 or n < 1:
         raise ValueError("k >= 2 and n >= 1 are required")
     q = float(stats.studentized_range.ppf(1.0 - alpha, k, np.inf)) / np.sqrt(2.0)
@@ -66,9 +66,9 @@ def nemenyi_cd(k: int, n: int, alpha: float = 0.05) -> float:
 
 
 def avg_rel_mae(mae: pd.DataFrame, benchmark: str, weights: Sequence[float] | None = None) -> pd.Series:
-    """AvgRelMAE_j = exp(Σ_i w_i ln(MAE_ij / MAE_i,bench) / Σ_i w_i). w_i = serinin ufuk uzunluğu (verilmezse eşit).
+    """AvgRelMAE_j = exp(Σ_i w_i ln(MAE_ij / MAE_i,bench) / Σ_i w_i). w_i = the series' horizon length (equal if not given).
 
-    Kıyas MAE'si 0 olan ya da herhangi bir modelde sonlu olmayan seri dışarıda kalır. < 1: kıyastan iyi."""
+    A series whose benchmark MAE is 0 or that is not finite for some model is left out. < 1: better than the benchmark."""
     if benchmark not in mae.columns:
         raise ValueError(f"benchmark '{benchmark}' is not a column")
     m = mae.astype(float)
@@ -82,7 +82,7 @@ def avg_rel_mae(mae: pd.DataFrame, benchmark: str, weights: Sequence[float] | No
 
 
 def owa(smape: pd.Series | dict, mase: pd.Series | dict, naive2: str = "naive2") -> pd.Series:
-    """M4 OWA. `smape`, `mase`: model -> veri kümesi ortalaması. Naive2 = 1."""
+    """M4 OWA. `smape`, `mase`: model -> dataset mean. Naive2 = 1."""
     s, q = pd.Series(smape, dtype=float), pd.Series(mase, dtype=float)
     if naive2 not in s or naive2 not in q:
         raise ValueError(f"'{naive2}' must be present in both smape and mase")
@@ -91,16 +91,16 @@ def owa(smape: pd.Series | dict, mase: pd.Series | dict, naive2: str = "naive2")
 
 @dataclass
 class StabilityResult:
-    p_first: pd.Series          # P(model 1. sırada)
+    p_first: pd.Series          # P(model ranks first)
     p_top_k: pd.Series          # P(model ilk k'da)
-    mean_rank_ci: pd.DataFrame  # ortalama sıranın %2,5 / %50 / %97,5 yüzdelikleri
-    kendall_tau: np.ndarray     # her bootstrap sıralamasıyla tam sıralama arasındaki τ
+    mean_rank_ci: pd.DataFrame  # 2.5 / 50 / 97.5 % percentiles of the mean rank
+    kendall_tau: np.ndarray     # τ between each bootstrap ranking and the full ranking
     k: int
     n_boot: int
 
 
 def rank_stability(errors: pd.DataFrame, n_boot: int = 1000, top_k: int = 3, seed: int = 1) -> StabilityResult:
-    """Serileri (blokları) yerine koyarak yeniden örnekler; her örnekte ortalama sıraya göre modeller sıralanır."""
+    """Resamples the series (blocks) with replacement; in each sample the models are ranked by mean rank."""
     e = _complete(errors)
     r = e.rank(axis=1, method="average").to_numpy()
     models = list(e.columns)
@@ -132,7 +132,7 @@ def rank_stability(errors: pd.DataFrame, n_boot: int = 1000, top_k: int = 3, see
 
 
 def errors_from_runs(run_dirs: dict[str, str], metric: str) -> pd.DataFrame:
-    """Koşu klasörlerinden (`metrics.xlsx` -> Errors_Per_Series) seri x model tablosu. Anahtar: sütunda görünecek model adı."""
+    """Series x model table from run folders (`metrics.xlsx` -> Errors_Per_Series). Key: the model name shown as the column."""
     from pathlib import Path
 
     cols = {}
