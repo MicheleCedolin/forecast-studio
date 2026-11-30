@@ -1,4 +1,4 @@
-"""Metrik testleri: elle hesaplanmış beklenen değerler (R tanımlarına göre)."""
+"""Metric tests: expected values computed by hand (per the R definitions)."""
 import numpy as np
 import pytest
 
@@ -49,7 +49,7 @@ def test_nan_padding_is_ignored():
 def test_mase_seasonal_and_lag1():
     train = [np.arange(1.0, 7.0)]              # 1..6
     f, a = np.array([[2.0, 4.0]]), np.array([[1.0, 5.0]])   # MAE = 1
-    assert M.mase(f, a, train, 1)[0] == pytest.approx(1.0)  # ölçek = 1
+    assert M.mase(f, a, train, 1)[0] == pytest.approx(1.0)  # scale = 1
     assert M.mase(f, a, train, 4)[0] == pytest.approx(0.25)  # lag 4: |5-1|,|6-2| -> 4
 
 
@@ -60,7 +60,7 @@ def test_mase_falls_back_to_lag1_when_series_shorter_than_season():
 
 
 def test_mase_zero_over_zero_triggers_lag1_like_R():
-    # mevsimsel ölçek 0 ve hata 0 -> R: NaN -> lag-1 ölçeğiyle yeniden: 0/1 = 0
+    # seasonal scale 0 and error 0 -> R: NaN -> again with the lag-1 scale: 0/1 = 0
     train = [np.array([1.0, 2.0, 1.0, 2.0, 1.0, 2.0, 1.0, 2.0])]
     f = a = np.array([[3.0]])
     assert M.mase(f, a, train, 2)[0] == pytest.approx(0.0)
@@ -84,7 +84,7 @@ def test_table_alignment_and_summary_counts():
     tab = M.compute_error_table(F, A, train, 1, ["a", "b", "c"])
     assert list(tab.index) == ["a", "b", "c"]
     assert list(tab.columns) == list(M.DEFAULT_METRICS)
-    assert len(tab) == 3                       # MASE vektörü kısalmaz (orijinalde kısalıyordu)
+    assert len(tab) == 3                       # the MASE vector is not shortened (the original shortened it)
     sm = M.summarize(tab).set_index("Metric")
     assert sm.loc["SMAPE", "N_valid"] == 2 and sm.loc["SMAPE", "N_excluded"] == 1
     assert sm.loc["SMAPE", "Mean"] == pytest.approx((((2 / 3 + 2 / 9) / 2) + 2.0) / 2)
