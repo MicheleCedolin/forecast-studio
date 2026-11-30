@@ -22,9 +22,9 @@ def test_defaults_taken_from_user_scripts():
     assert cat.get("tourism_yearly").lag == 2
     assert cat.get("kdd_cup").horizon_override == 168
     assert cat.get("car_parts").integer_conversion is True and cat.get("car_parts").horizon_override == 12
-    assert cat.get("nn5_weekly").local_methods[-1] == "dhr_arima"        # DHR-ARIMA yalnızca yüksek frekanslılarda
+    assert cat.get("nn5_weekly").local_methods[-1] == "dhr_arima"        # DHR-ARIMA only for high frequencies
     assert "arima" in cat.get("m4_daily").local_methods and "dhr_arima" not in cat.get("m4_daily").local_methods
-    assert "wavenet" not in cat.get("solar_10_minutes").deep_methods     # orijinalde WaveNet bu veride koşturulmamış
+    assert "wavenet" not in cat.get("solar_10_minutes").deep_methods     # the original did not run WaveNet on this dataset
     assert cat.get("dominick").use_timestamps is False
 
 
@@ -38,7 +38,7 @@ def test_suggested_defaults_are_flagged():
 
 def test_effective_horizon_and_recommendation_rule():
     cat = C.load_catalog()
-    assert cat.get("kdd_cup").effective_horizon(TSFHeader(horizon=48)) == 168      # dış ufuk önceliklidir
+    assert cat.get("kdd_cup").effective_horizon(TSFHeader(horizon=48)) == 168      # an explicit horizon takes precedence
     assert cat.get("m4_daily").effective_horizon(TSFHeader(horizon=14)) == 14
     rec = cat.get("m5_item_store").recommended_local_methods(TSFHeader(frequency="daily"))
     assert rec == ("ses", "ets", "theta", "tbats", "dhr_arima")

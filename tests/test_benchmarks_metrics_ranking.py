@@ -85,7 +85,7 @@ A = np.array([[1.0, 5.0, 0.0], [0.0, 2.0, 4.0]])
 
 def test_extra_metrics_hand_computed():
     np.testing.assert_allclose(MT.mse(F, A), [(1 + 1 + 0) / 3, (1 + 1 + 9) / 3])
-    np.testing.assert_allclose(MT.mape(F, A), [100 * (1 + 0.2) / 2, 100 * (0.5 + 0.75) / 2])      # a=0 noktaları dışarıda
+    np.testing.assert_allclose(MT.mape(F, A), [100 * (1 + 0.2) / 2, 100 * (0.5 + 0.75) / 2])      # points with a=0 left out
     np.testing.assert_allclose(MT.maape(F, A), [(np.arctan(1) + np.arctan(0.2) + 0) / 3,
                                                 (np.pi / 2 + np.arctan(0.5) + np.arctan(0.75)) / 3])
     np.testing.assert_allclose(MT.medae(F, A), [1.0, 1.0])
@@ -98,7 +98,7 @@ def test_extra_metrics_hand_computed():
 
 
 def test_rmsse_hand_computed_and_zero_scale():
-    train = [np.array([1.0, 2.0, 4.0]), np.array([3.0, 3.0, 3.0])]       # ölçek: mean([1, 4]) = 2.5 ; 0
+    train = [np.array([1.0, 2.0, 4.0]), np.array([3.0, 3.0, 3.0])]       # scale: mean([1, 4]) = 2.5 ; 0
     out = MT.rmsse(F, A, train)
     assert np.isclose(out[0], np.sqrt((2 / 3) / 2.5)) and np.isnan(out[1])
 
@@ -115,7 +115,7 @@ def test_ui_registry_covers_all_metrics():
     assert set(MT.ALL_METRICS) <= set(MI.METRICS_INFO)
 
 
-# ------------------------------------------------------------------ sıralama modülü
+# ------------------------------------------------------------------ ranking module
 def test_mean_ranks_and_friedman_match_scipy():
     from scipy import stats
     rng = np.random.default_rng(0)

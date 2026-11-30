@@ -34,8 +34,8 @@ class Handler(BaseHTTPRequestHandler):
     service: AppService
     token: str
 
-    # --------------------------------------------------------------------------- yardımcılar
-    def log_message(self, fmt, *args):  # noqa: D401 - sessiz
+    # --------------------------------------------------------------------------- helpers
+    def log_message(self, fmt, *args):  # noqa: D401 - silent
         if os.environ.get("TSFSTUDIO_APP_LOG"):
             sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
 
@@ -76,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             raise AppError("Invalid JSON.") from None
 
-    # --------------------------------------------------------------------------- yönlendirme
+    # --------------------------------------------------------------------------- routing
     def do_GET(self):  # noqa: N802
         self._dispatch("GET")
 
@@ -165,6 +165,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(s.dataset_detail(parts[1]))
             if parts == ["runs"]:
                 return self._json(s.runs())
+            if parts == ["queue"]:                                 # waiting jobs, oldest first
+                return self._json({"queue": s.queue()})
             if head == "runs" and len(parts) >= 2:
                 rid = parts[1]
                 if len(parts) == 2:
@@ -178,6 +180,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(s.run_series(rid, q("name", "")))
                 if sub == "names":
                     return self._json({"names": s.run_series_names(rid)})
+                if sub == "report" and len(parts) == 3:           # one printable HTML page (app/report.py)
+                    body, name = s.run_report(rid)
+                    disp = "attachment" if q("download") == "1" else "inline"
+                    return self._send(200, body, "text/html; charset=utf-8",
+                                      {"Content-Disposition": f"{disp}; filename*=UTF-8''{quote(name)}",
+                                       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:"})
                 if sub == "zip" and len(parts) == 3:              # every output file of the run (UI review M8)
                     body, name = s.run_zip(rid)
                     return self._send(200, body, "application/zip", {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
@@ -209,10 +217,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(s.estimate(body.get("config") or {}, probe=bool(body.get("probe"))))
             if parts == ["run"]:
                 body = self._body_json()
-                return self._json(s.start_run(body.get("config") or {}, confirm_long=bool(body.get("confirm_long"))))
+                return self._json(s.start_run(body.get("config") or {}, confirm_long=bool(body.get("confirm_long")),
+                                              queue=bool(body.get("queue"))))
             if parts == ["study"]:                                 # UI review H1: several models as one job
                 body = self._body_json()
-                return self._json(s.start_study(body.get("configs") or [], confirm_long=bool(body.get("confirm_long"))))
+                return self._json(s.start_study(body.get("configs") or [], confirm_long=bool(body.get("confirm_long")),
+                                                queue=bool(body.get("queue"))))
             if parts == ["features"]:
                 return self._json(s.start_features(self._body_json()))
             if head == "jobs" and len(parts) == 3 and parts[2] == "cancel":
