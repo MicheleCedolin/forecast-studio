@@ -49,6 +49,20 @@ def test_methods_leaves_out_what_the_r_library_lacks(monkeypatch):
     assert eng.methods()["local"] == REngine.LOCAL_METHODS
 
 
+def test_catboost_and_availability_follow_the_r_library(monkeypatch):
+    """A bare R (no jsonlite/forecast) is not an available engine, and R's catboost is offered only when installed."""
+    import subprocess
+    eng = REngine(rscript="Rscript-for-test", worker=__file__)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", "R scripting front-end 4.6.2\n"))
+    monkeypatch.setitem(REngine._installed, "Rscript-for-test", frozenset({"stats", "utils"}))
+    ok, msg = eng.available()
+    assert not ok and "jsonlite" in msg and "forecast" in msg
+    assert eng.methods()["global"] == ("pooled_regression",)
+    monkeypatch.setitem(REngine._installed, "Rscript-for-test", frozenset({"jsonlite", "forecast", "catboost"}))
+    assert eng.available() == (True, "R scripting front-end 4.6.2")
+    assert eng.methods()["global"] == ("pooled_regression", "catboost")
+
+
 def _live_engines():
     r = REngine()
     ok = r.available()[0] and "forecast" in (r._packages() or ())
