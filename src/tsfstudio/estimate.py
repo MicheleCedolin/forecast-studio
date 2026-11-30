@@ -1,12 +1,12 @@
-"""Çalıştırmadan ÖNCE kaynak (bellek) ve süre tahmini.
+"""Resource (memory) and run-time estimate BEFORE a run.
 
-Amaç: Uzun/ağır bir koşuya başlamadan kullanıcıya dürüst bir öngörü göstermek (ör. M5 üzerinde TBATS günlerce sürer;
-M5 L12 havuzlu regresyon ~13 GB'lık tasarım matrisi ister).
+Aim: show the user an honest forecast before a long or heavy run starts (e.g. TBATS on M5 takes days; pooled
+regression with lag 12 on M5 needs a ~13 GB design matrix).
 
-Süre tahmini iki kaynaktan gelir:
-  1. `probe_runtime`: gerçek motoru seçili serilerin küçük bir örneğinde çalıştırıp doğrusal ölçekler (tercih edilen).
-  2. `runtime_prior`: kullanıcının NN5 üzerindeki kendi ölçümlerinden (111 seri) türetilmiş seri başına saniye
-     öncülleri. KABA bir kılavuzdur: makine, seri uzunluğu ve veriye göre sapma büyüktür.
+The run-time estimate has two sources:
+  1. `probe_runtime`: runs the real engine on a small sample of the selected series and scales linearly (preferred).
+  2. `runtime_prior`: seconds-per-series priors from the study's own NN5 timings (111 series). A ROUGH guide: it
+     varies a lot with the machine, the series length and the data.
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def _read_int(path: str) -> int | None:
 
 
 def _windows_available_memory() -> int | None:
-    """Windows: GlobalMemoryStatusEx ile kullanılabilir fiziksel bellek (yalnızca standart kütüphane). Diğer sistemlerde None."""
+    """Windows: available physical memory from GlobalMemoryStatusEx (standard library only). None elsewhere."""
     if os.name != "nt":
         return None
     try:
@@ -57,10 +57,10 @@ def _windows_available_memory() -> int | None:
 
 
 def available_memory_bytes() -> int | None:
-    """Kullanılabilir bellek: Windows'ta GlobalMemoryStatusEx; Linux'ta cgroup sınırı (Docker/WSL2) varsa `sınır - kullanılan`,
+    """Available memory: GlobalMemoryStatusEx on Windows; on Linux `limit - used` when there is a cgroup limit (Docker/WSL2),
     yoksa /proc/meminfo MemAvailable.
 
-    Docker Desktop'ta sınır WSL2 sanal makinesinin belleğidir (`.wslconfig`); bu yüzden cgroup değeri kullanılır.
+    Under Docker Desktop the limit is the memory of the WSL2 virtual machine (`.wslconfig`), hence the cgroup value.
     """
     if os.name == "nt":
         return _windows_available_memory()
@@ -95,13 +95,13 @@ class MemoryEstimate:
     message: str
 
 
-# Tepe bellek katsayıları (tasarım matrisi X'in kaç katı): glm.fit (QR + ağırlıklar + artıklar) ağırdır;
-# catboost R matrisi + Pool kopyası. Katsayılar muhafazakâr kaba değerlerdir (ölçüm değil).
+# Peak-memory factors (multiples of the design matrix X): glm.fit (QR + weights + residuals) is heavy;
+# catboost the R matrix + its Pool copy. The factors are conservative rough values (not measurements).
 _PEAK_FACTOR = {"pooled_regression": 4.5, "catboost": 3.0, "lightgbm": 1.5, "lightgbm_feat": 2.0, "lightgbm_direct": 2.0}
 
 
 def global_rows(lengths: Sequence[int], lag: int, max_obs: int | None = None) -> int:
-    """`embed(lag+1)` sonrası toplam satır: seri başına (L - lag), yalnızca pozitif olanlar; max_obs pencereler."""
+    """Total rows after `embed(lag+1)`: (L - lag) per series, positive ones only; max_obs windows the series."""
     total = 0
     for L in lengths:
         L = min(int(L), int(max_obs)) if max_obs else int(L)
@@ -111,8 +111,8 @@ def global_rows(lengths: Sequence[int], lag: int, max_obs: int | None = None) ->
 
 def estimate_global_memory(lengths: Sequence[int], lag: int, method: str, max_obs: int | None = None,
                            available: int | None = -1, peak_factor: float | None | str = "default") -> MemoryEstimate:
-    """`peak_factor`: tasarım matrisinin kaç katı tepe bellek (varsayılan: R tablosu); None = akış hâlinde çözüm
-    (matris bellekte tutulmaz: tepe ≈ blok + normalize edilmiş seri kopyası)."""
+    """`peak_factor`: peak memory as a multiple of the design matrix (default: the R table); None = streaming solution
+    (the matrix is never held: peak ≈ one block + a normalised copy of the series)."""
     rows = global_rows(lengths, lag, max_obs)
     cols = lag + 1
     mat = rows * cols * 8
@@ -129,8 +129,8 @@ def estimate_global_memory(lengths: Sequence[int], lag: int, method: str, max_ob
                               f"Estimated peak memory ≈ {peak / _GB:.1f} GB (available memory could not be read).")
     if peak > 0.9 * avail:
         verdict = "block"
-        hint = (f"Options: use `max_obs` to keep only the last observations of each series (fewer rows), lower the lag, "
-                f"limit the number of series, or close other applications to free memory.")
+        hint = ("Options: use `max_obs` to keep only the last observations of each series (fewer rows), lower the lag, "
+                "limit the number of series, or close other applications to free memory.")
     elif peak > 0.6 * avail:
         verdict, hint = "warn", "The system may start swapping; closing other applications is recommended."
     else:
@@ -142,17 +142,17 @@ def estimate_global_memory(lengths: Sequence[int], lag: int, method: str, max_ob
 
 
 # ------------------------------------------------------------------------------------------------
-# Süre
+# Run time
 # ------------------------------------------------------------------------------------------------
-# Kullanıcının NN5 ölçümleri (111 seri). Değer: (referans seri uzunluğu, seri başına saniye).
-# Kaynak: NN5weekly/NN5daily "Execution Time" dosyaları. Not: tek koşu; R başlatma ve paket yükleme dahil olabilir.
+# The study's NN5 timings (111 series). Value: (reference series length, seconds per series).
+# Source: the NN5weekly/NN5daily "Execution Time" files. Note: one run; may include R start-up and package loading.
 _PRIORS: dict[str, tuple[tuple[int, float], tuple[int, float]]] = {
-    #            haftalık (L=105)           günlük (L=735)
+    #            weekly (L=105)             daily (L=735)
     "ses":       ((105, 8.405 / 111),       (735, 6.672 / 111)),
     "theta":     ((105, 8.548 / 111),       (735, 7.987 / 111)),
     "ets":       ((105, 10.509 / 111),      (735, 1.698 * 60 / 111)),
     "arima":     ((105, 41.015 / 111),      (735, 30.026 * 60 / 111)),
-    "dhr_arima": ((105, 42.442 / 111),      (735, 30.026 * 60 / 111)),     # günlük ölçülmedi; arima ile aynı varsayıldı
+    "dhr_arima": ((105, 42.442 / 111),      (735, 30.026 * 60 / 111)),     # daily not measured; assumed equal to arima
     "tbats":     ((105, 11.759 * 60 / 111), (735, 13.085 * 60 / 111)),
     "snaive":    ((105, 0.001),             (735, 0.001)),
     "naive":     ((105, 0.001),             (735, 0.001)),
@@ -179,7 +179,7 @@ def format_duration(sec: float) -> str:
 
 
 def runtime_prior(method: str, n_series: int, mean_length: float) -> RuntimeEstimate:
-    """Seri başına süreyi iki NN5 noktası arasında (L=105, L=735) log-log doğrusal olarak ekstrapole eder."""
+    """Extrapolates the time per series log-log linearly between the two NN5 points (L=105, L=735)."""
     if method not in _PRIORS:
         return RuntimeEstimate(None, "none", f"No run-time prior exists for '{method}'; a small trial run is recommended.")
     (l1, s1), (l2, s2) = _PRIORS[method]
@@ -195,7 +195,7 @@ def runtime_prior(method: str, n_series: int, mean_length: float) -> RuntimeEsti
 
 
 def probe_runtime(engine, job, n_probe: int = 8, seed: int = 1) -> RuntimeEstimate:
-    """Gerçek motoru rastgele `n_probe` seride çalıştırıp doğrusal ölçekler (yalnızca yerel modeller için anlamlı)."""
+    """Runs the real engine on `n_probe` random series and scales linearly (meaningful for local models only)."""
     from .engines.base import EngineJob
 
     n = len(job.train)
@@ -210,7 +210,7 @@ def probe_runtime(engine, job, n_probe: int = 8, seed: int = 1) -> RuntimeEstima
     res = engine.run(sub)
     wall = time.time() - t0
     per = max(res.elapsed_sec, 1e-9) / n_probe
-    # R başlatma sabit maliyet olabilir; duvar süresi ile çalışma süresi arasındaki fark sabit sayılır.
+    # R start-up can be a fixed cost; the difference between wall time and run time is treated as constant.
     fixed = max(wall - res.elapsed_sec, 0.0)
     total = fixed + per * n / max(job.workers, 1)
     return RuntimeEstimate(
@@ -236,7 +236,7 @@ class PreflightReport:
 
 
 def preflight(job, n_total_series: int | None = None, engine=None, probe: bool = False) -> PreflightReport:
-    """`EngineJob` için bellek + süre raporu. `engine` verilir ve `probe=True` ise deneme koşusu yapılır."""
+    """Memory + run-time report for an `EngineJob`. With `engine` and `probe=True` a trial run is made."""
     rep = PreflightReport()
     lens = [len(s) for s in job.train]
     n = n_total_series or len(lens)

@@ -78,7 +78,7 @@ def _wait(C, job_id, timeout=60):
 CFG = {"dataset": "upload:demo", "engine": "cpp", "method": "ses", "metrics": ["SMAPE", "MASE", "MAE"]}
 
 
-# ------------------------------------------------------------------------------------------------ güvenlik
+# ------------------------------------------------------------------------------------------------ security
 def test_index_embeds_token_and_security_headers(app):
     st, h, body = app.raw("GET", "/")
     assert st == 200 and TOKEN.encode() in body and b"{{TOKEN}}" not in body
@@ -175,7 +175,7 @@ def test_params_are_written_explicitly_and_nested():
         AppService._params(MI.MODELS["catboost"], "cpp", {"catboost.depth": 4})
 
 
-# ------------------------------------------------------------------------------------------------ koşu
+# ------------------------------------------------------------------------------------------------ runs
 def test_full_run_results_and_downloads(app):
     st, j = app.call("run", {"config": {**CFG, "max_series": 12}})
     assert st == 200 and j["status"] in ("running", "done")
@@ -284,7 +284,7 @@ def test_integer_rounding_diagnostic_flags_zero_forecasts(app):
     assert out["on"]["zero_forecast_share"] > 0.5
 
 
-# ------------------------------------------------------------------------------------------------ yükleme
+# ------------------------------------------------------------------------------------------------ upload
 def test_upload_tsf_xlsx_and_rejections(app, tmp_path):
     body = (app.service.uploads_dir / "demo.tsf").read_bytes()
     st, _, raw = app.raw("POST", "/api/upload?name=yeni%20veri.tsf", body, {"X-TSF-Token": TOKEN})
