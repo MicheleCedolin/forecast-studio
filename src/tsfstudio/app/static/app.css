@@ -26,6 +26,8 @@ a { color: var(--blue); text-underline-offset: 2px; }
 .masthead { grid-column: 1 / -1; display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 26px 0 16px; border-bottom: 2px solid var(--ink); margin-bottom: 8px; }
 .brand h1 { margin: 0; font-size: 31px; line-height: 1.1; letter-spacing: 0.005em; }
 .brand p { margin: 4px 0 0; font-style: italic; color: var(--pencil); font-size: 17px; }
+.brand .also { display: inline-block; margin-top: 6px; font-family: var(--sans); font-size: 13.5px; color: var(--blue); text-underline-offset: 3px; }
+.brand .also:hover { color: var(--ink); }
 .status { display: flex; flex-wrap: wrap; gap: 6px 20px; font-family: var(--sans); font-size: 14px; color: var(--ink-2); justify-content: flex-end; }
 .status .st { display: inline-flex; align-items: center; gap: 7px; }
 .dot { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--ink); background: var(--ink); flex: none; }
