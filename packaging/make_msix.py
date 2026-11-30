@@ -3,14 +3,9 @@
     python packaging/make_msix.py --dist dist/ForecastStudio --version v0.2.0 --out dist
 
 The Store signs the package when it is published, so the .msix is left unsigned. Its identity comes from Partner
-Center (Apps and games > the app > Product identity) and is passed in environment variables, which the workflow fills
-from the repository variables of the same names:
-
-    MSIX_IDENTITY_NAME           Package/Identity/Name, e.g. 12345MicheleCedolin.ForecastStudio
-    MSIX_PUBLISHER               Package/Identity/Publisher, e.g. CN=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX
-    MSIX_PUBLISHER_DISPLAY_NAME  Package/Properties/PublisherDisplayName, e.g. Michele Cedolin
-
-Without them test values are used (such a package cannot be uploaded to the Store). makeappx.exe comes from the
+Center (Apps and games > Forecast Studio > Product identity; Store ID 9MZMK7995VGT) and is written below
+(STORE_IDENTITY). The environment variables MSIX_IDENTITY_NAME, MSIX_PUBLISHER and MSIX_PUBLISHER_DISPLAY_NAME
+override it (all three together), e.g. for a test identity. makeappx.exe comes from the
 Windows SDK (present on GitHub's Windows machines); --makeappx gives another path.
 """
 from __future__ import annotations
@@ -26,8 +21,9 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 HERE = Path(__file__).resolve().parent
-TEST_IDENTITY = {"identity_name": "ForecastStudio.Test", "publisher": "CN=ForecastStudioTest",
-                 "publisher_display_name": "Forecast Studio (test build)"}
+STORE_IDENTITY = {"identity_name": "MicheleCedolin.ForecastStudio",          # Package/Identity/Name
+                  "publisher": "CN=A55DAEBC-173E-4D8B-ACE5-D2366F1B8A01",    # Package/Identity/Publisher
+                  "publisher_display_name": "Michele Cedolin"}               # Package/Properties/PublisherDisplayName
 
 
 def msix_version(tag: str) -> str:
@@ -46,10 +42,11 @@ def find_makeappx() -> str | None:
 
 
 def manifest(version: str) -> tuple[str, bool]:
-    vals = {k: os.environ.get(f"MSIX_{k.upper()}", "").strip() for k in TEST_IDENTITY}
-    test = not all(vals.values())
-    if test:
-        vals = dict(TEST_IDENTITY)
+    """The manifest text and whether the identity differs from the Store's (an override for testing)."""
+    vals = {k: os.environ.get(f"MSIX_{k.upper()}", "").strip() for k in STORE_IDENTITY}
+    if not all(vals.values()):
+        vals = dict(STORE_IDENTITY)
+    test = vals != STORE_IDENTITY
     vals = {k: escape(v, {'"': "&quot;"}) for k, v in vals.items()}
     text = (HERE / "msix" / "AppxManifest.xml").read_text(encoding="utf-8")
     vals["version"] = version
@@ -81,7 +78,7 @@ def main() -> int:
     text, test = manifest(version)
     (layout / "AppxManifest.xml").write_text(text, encoding="utf-8")
     if test:
-        print("NOTE: MSIX_* variables not set: test identity (not uploadable to the Store)")
+        print("NOTE: identity from the MSIX_* variables, not the Store's: not uploadable to Partner Center")
     if a.layout_only:
         print(f"layout: {layout}")
         return 0

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- MSIX manifest of the Microsoft Store package (template; packaging/make_msix.py fills the {placeholders}).
-     Identity Name, Publisher and PublisherDisplayName must be copied from Partner Center (Product identity) once the
-     app name is reserved; until then make_msix.py uses test values. The Store signs the package, so no certificate. -->
+     Identity Name, Publisher and PublisherDisplayName come from Partner Center (Product identity), written in
+     make_msix.py (STORE_IDENTITY). The Store signs the package, so no certificate. -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
