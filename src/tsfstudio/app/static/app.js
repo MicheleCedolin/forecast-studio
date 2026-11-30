@@ -295,7 +295,7 @@ async function init() {
   document.addEventListener("keydown", ev => { if (ev.key === "Escape" && Note.pin && !ev.defaultPrevented) Note.unpin(false); });
   try {
     const [sys, models, ds] = await Promise.all([api("system"), api("models"), api("datasets")]);
-    S.sys = sys; S.models = models; S.datasets = ds;
+    S.sys = sys; S.models = models; S.datasets = ds; S.queue = sys.queue || [];
     S.sel.engine = "cpp";
   } catch (e) {
     $("#sheet").replaceChildren(el("p", { class: "note err", text: "Could not reach the server: " + e.message + ". Reload the page; if that does not help, restart the application." }));
@@ -1084,24 +1084,44 @@ function renderKosu() {
   const needConfirm = !!(est && (est.ok || est.study) && est.long_running);
   if (needConfirm) parts.push(el("label", { class: "confirm" }, el("input", { type: "checkbox", checked: S.confirmLong, onchange: ev => { S.confirmLong = ev.target.checked; renderKosu(); } }),
     el("span", { text: study ? "This study will take long; I have read the time estimates above and confirm that it should start." : "This run will take long; I have read the time estimate above and confirm that it should start." })));
-  const canRun = ready() && methodAvailable() && est && est.ok && !est.blocked && (!needConfirm || S.confirmLong) && !running;
+  const runnable = ready() && methodAvailable() && est && est.ok && !est.blocked && (!needConfirm || S.confirmLong);
+  const canRun = runnable && !running;
   const canProbe = !study && ready() && methodAvailable() && !running && !S.estBusy && (!est || !est.needsManual) && curModel().task === "local";
   const label = study ? `Start study (${S.ticked.length} models)` : future ? "Start forecast" : "Start run";
   parts.push(el("div", { class: "row-actions" },
-    el("button", { type: "button", class: "btn big", disabled: !canRun, onclick: startRun }, label),
+    el("button", { type: "button", class: "btn big", disabled: !canRun, onclick: () => startRun(false) }, label),
+    // the queue (service.py): while a run is going, this one can wait its turn and starts by itself
+    running ? el("button", { type: "button", class: "btn ghost", disabled: !runnable, onclick: () => startRun(true) }, "Add to queue") : null,
     study ? null : el("button", { type: "button", class: "btn ghost", disabled: !canProbe, onclick: () => refreshEstimate(true, true),
       title: "Measures the time with a real trial run on 8 series" }, "Measure time (8 series)")));
+  if (S.queue && S.queue.length) parts.push(el("div", { class: "hint" }, el("b", { text: "Queue: " }),
+    S.queue.map((q, k) => el("span", {}, k ? "; " : "", `${q.position}. ${runText(q.dataset, q.method, q.engine)} `,
+      el("button", { type: "button", class: "btn ghost small", onclick: () => api(`jobs/${q.id}/cancel`, {}).then(refreshQueue).catch(e => toast(e.message, true)) }, "Remove")))));
   parts.push(el("div", { id: "progress" }));
   sec.replaceChildren(...parts);
   renderProgress(true);
 }
-async function startRun() {
+async function startRun(queue) {
   try {
-    S.job = isStudy()
-      ? await api("study", { configs: studyPairs().map(([id, e]) => buildConfigFor(id, e, false)), confirm_long: S.confirmLong })
-      : await api("run", { config: buildConfig(), confirm_long: S.confirmLong });
+    const j = isStudy()
+      ? await api("study", { configs: studyPairs().map(([id, e]) => buildConfigFor(id, e, false)), confirm_long: S.confirmLong, queue })
+      : await api("run", { config: buildConfig(), confirm_long: S.confirmLong, queue });
+    if (j.status === "queued") { toast(`Added to the queue (position ${j.position}); it starts by itself.`); refreshQueue(); return; }
+    S.job = j;
     S.run = null; renderSonuc(); renderKosu(); pollJob();
   } catch (e) { toast(e.message, true); }
+}
+// The waiting jobs (GET /api/queue). When the running job ends, the next one has started on the server: follow it.
+async function refreshQueue() {
+  try { S.queue = (await api("queue")).queue; } catch (_) { return; }
+  renderKosu();
+}
+async function followNextJob() {
+  let sys;
+  try { sys = await api("system"); } catch (_) { return; }
+  S.queue = sys.queue || [];
+  renderKosu();
+  if (sys.job && (!S.job || sys.job.id !== S.job.id)) { S.job = sys.job; renderKosu(); pollJob(); }
 }
 // UI review M8 (22 Nov): one failed poll no longer stops progress for good; retry with backoff, then say the server is unreachable.
 function pollJob(failures = 0) {
@@ -1120,6 +1140,7 @@ function pollJob(failures = 0) {
     renderProgress();
     if (S.job.status === "running") return pollJob(0);
     renderKosu();
+    if (S.queue && S.queue.length) setTimeout(followNextJob, 400);
     if (S.job.status === "done" && S.job.study) {
       // UI review H1: a finished study opens the comparison of its runs (the last run is also loaded into Results)
       const ids = S.job.study.run_ids;
@@ -1283,7 +1304,9 @@ function renderSonuc() {
       el("h3", { text: "Errors by series" }), el("div", { id: "errtable" })],
     el("h3", { text: "Files" }),
     // UI review M8: one line per file, and the whole run as one zip
-    el("div", { class: "row-actions" }, el("a", { class: "btn ghost small", href: `/api/runs/${encodeURIComponent(r.id)}/zip?t=${encodeURIComponent(TOKEN)}`, download: `${r.id}.zip` }, "Download all (.zip)")),
+    el("div", { class: "row-actions" }, el("a", { class: "btn ghost small", href: `/api/runs/${encodeURIComponent(r.id)}/zip?t=${encodeURIComponent(TOKEN)}`, download: `${r.id}.zip` }, "Download all (.zip)"),
+      // one printable page (app/report.py); opens in a new tab, where the browser can print it or save it as PDF
+      el("a", { class: "btn ghost small", href: `/api/runs/${encodeURIComponent(r.id)}/report?t=${encodeURIComponent(TOKEN)}`, target: "_blank", rel: "noopener" }, "Report (print / PDF)")),
     el("dl", { class: "files" }, d.files.map(f => el("div", {}, el("dt", {}, el("a", { href: fileUrl(r.id, f.key), download: f.name }, f.name)), el("dd", { text: f.about || "" })))));
   renderStaleNote();
   renderChartBar();

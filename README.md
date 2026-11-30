@@ -30,7 +30,12 @@ forms and CatBoost) on multiple CPU threads.
   split-conformal **prediction intervals** (Coverage, MSIS, WQL).
 - **Results:** measures per series and summarised, charts, and a zip of every output file. **Past runs** keeps the
   history; the **comparison add-on** runs several methods as one study and ranks them (Friedman and Nemenyi tests,
-  AvgRelMAE, OWA, bootstrap rank stability; `src/tsfstudio/ranking.py`).
+  AvgRelMAE, OWA, bootstrap rank stability; `src/tsfstudio/ranking.py`). Every run has a one-page **report**
+  (settings, accuracy, warnings, charts) that the browser prints or saves as PDF.
+- **Queue:** while a run is going, further runs can be queued; they start one after another.
+- **Hierarchical reconciliation** (command line): `python -m tsfstudio reconcile --levels state_id,store_id ...`
+  builds the hierarchy from attribute columns, forecasts every level with one method and reconciles the forecasts
+  (bottom-up, top-down, OLS, structural WLS, MinT shrink), with the measures per level (`src/tsfstudio/hierarchy.py`).
 - **Learn:** every model, measure and series feature explained, with references.
 
 **Get it.** Windows: download `ForecastStudio-<version>-win64.zip` from the releases page, unzip it and double-click

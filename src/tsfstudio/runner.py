@@ -1,14 +1,15 @@
-"""Koşucu: veri kümesi + yapılandırma -> bölme -> motor -> metrikler -> çıktı dosyaları + manifest.
+"""Runner: dataset + configuration -> split -> engine -> measures -> output files + manifest.
 
-Akış (tamamı otomatik; kullanıcı yalnızca veri kümesi ve model seçer):
-  1. `prepare`   : eksik değer politikası, eğitim/test bölmesi (son `horizon` gözlem test), çok kısa serilerin dışlanması.
-  2. `preflight` : bellek/süre tahmini (global modellerde bellek yetersizse koşu başlamadan durdurulur).
-  3. motor       : R (orijinal) ya da başka bir motor.
-  4. metrikler   : `metrics.compute_error_table` + özet.
-  5. çıktılar    : forecasts.csv/xlsx, test_actuals.csv, metrics.xlsx, fallbacks.csv, manifest.json.
+Flow (fully automatic; the user only chooses the data and the method):
+  1. `prepare`   : missing-value policy, train/test split (the last `horizon` observations are the test), exclusion of
+                   series that are too short.
+  2. `preflight` : memory/run-time estimate (for global models the run stops before it starts when memory is short).
+  3. engine      : C++, Python or R.
+  4. measures    : `metrics.compute_error_table` + summary.
+  5. outputs     : forecasts.csv/xlsx, test_actuals.csv, metrics.xlsx, fallbacks.csv, manifest.json.
 
-Yeniden üretilebilirlik: manifest; yapılandırma, veri kümesi SHA-256, tohum, motor/paket sürümleri, atlanan seriler,
-yedek (fallback) sayıları ve uyarıları kaydeder.
+Reproducibility: the manifest records the configuration, the dataset's SHA-256, the seed, engine/package versions,
+skipped series, fallback counts and warnings.
 """
 from __future__ import annotations
 
@@ -41,7 +42,7 @@ ProgressFn = Callable[[str, int, int], None]
 
 
 class RunError(RuntimeError):
-    """Koşu başlamadan ya da sırasında kullanıcıya anlatılabilir hata."""
+    """An error before or during a run that can be explained to the user."""
 
 
 @dataclass
@@ -49,19 +50,19 @@ class RunConfig:
     engine: str = "cpp"
     task: str = "local"                      # "local" | "global"
     method: str = "ets"
-    horizon: int | None = None               # None -> katalog/başlık
-    lag: int | None = None                   # yalnızca global
+    horizon: int | None = None               # None -> catalogue/header
+    lag: int | None = None                   # global only
     seasonality: tuple[float, ...] | None = None   # None -> frekanstan
     integer_conversion: bool | None = None   # None -> katalog girdisi (yoksa False)
-    missing_policy: str = "error"            # eğitim kısmındaki eksikler için
+    missing_policy: str = "error"            # for missing values in the training part
     params: dict = field(default_factory=dict)
     seed: int = 1
     workers: int = 1
-    max_series: int | None = None            # hızlı deneme için ilk N seri
+    max_series: int | None = None            # first N series, for a quick trial
     metrics: tuple[str, ...] = DEFAULT_METRICS
     mase_digits: int | None = None
     output_dir: str | Path | None = None
-    force: bool = False                      # bellek engelini aşar (önerilmez)
+    force: bool = False                      # overrides the memory check (not recommended)
     write_xlsx: bool = True
     origins: int = 1                         # rolling origin: number of forecast origins (1 = last H only)
     origin_step: int | None = None           # observations between origins (None -> horizon: windows do not overlap)
@@ -260,7 +261,7 @@ def prepare_origins(dataset: TSFDataset, cfg: RunConfig, entry: DatasetEntry | N
 
 # ------------------------------------------------------------------------------------------------
 def build_job(prep: Prepared, cfg: RunConfig, entry: DatasetEntry | None = None) -> EngineJob:
-    """Hazırlanmış veriden motor işi üretir (lag: yapılandırma > katalog)."""
+    """Builds the engine job from the prepared data (lag: configuration > catalogue)."""
     lag = cfg.lag
     if cfg.task == "global" and lag is None and entry is not None:
         lag = entry.lag
@@ -320,7 +321,7 @@ def _write_outputs(run_dir: Path, prep: Prepared, forecasts: np.ndarray, fallbac
     fb.to_csv(run_dir / "fallbacks.csv", index=False)
     out["fallbacks_csv"] = "fallbacks.csv"
 
-    # Excel'siz okunabilir metrik çıktıları (arayüz ve betikler için; xlsx kapalı olsa da yazılır)
+    # metric outputs readable without Excel (for the interface and scripts; written even when xlsx is off)
     summary.to_csv(run_dir / "summary.csv", index=False)
     out["summary_csv"] = "summary.csv"
     per_series.reset_index().to_csv(run_dir / "errors_per_series.csv", index=False)
@@ -387,7 +388,7 @@ def _new_run_dir(cfg: RunConfig, label: str) -> tuple[str, Path]:
     base = Path(cfg.output_dir) if cfg.output_dir else Path(os.environ.get("TSFSTUDIO_RUNS_DIR", "runs"))
     run_dir = base / run_id
     k = 1
-    while True:                                   # aynı saniyedeki iki koşu birbirinin çıktısını ezmesin
+    while True:                                   # two runs in the same second must not overwrite each other's output
         try:
             run_dir.mkdir(parents=True, exist_ok=False)
             return run_id, run_dir

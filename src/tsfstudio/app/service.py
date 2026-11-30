@@ -18,14 +18,11 @@ import sys
 import threading
 import time
 import traceback
-import zipfile
-from io import BytesIO
 from collections import OrderedDict
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
 from .. import __version__
 from .. import catalog as C
@@ -33,103 +30,23 @@ from ..engines.base import EngineCancelled, EngineError
 from ..engines.registry import ENGINES, get_engine
 from ..estimate import available_memory_bytes, preflight
 from ..metrics import ALL_METRICS, DEFAULT_METRICS
-from ..runner import MISSING_POLICIES, RunConfig, RunError, build_job, prepare, prepare_future, prepare_origins, run
-from ..seasonality import FREQUENCIES, primary_period, seasonality_for, timestamps
+from ..runner import MISSING_POLICIES, RunConfig, RunError, build_job, prepare_future, prepare_origins, run
+from ..seasonality import FREQUENCIES, primary_period, seasonality_for
 from ..tsf.reader import TSFDataset, read_tsf, read_tsf_header
 from . import models_info as MI
+from .svc_common import (
+    PREVIEW_SERIES, SPARK_SERIES, CACHE_MAX_BYTES, STATS_MAX_BYTES, MAX_UPLOAD, UPLOAD_PREFIX, QUICK_COUNT_BYTES,
+    MAX_LIVE_TSF, SETTINGS_FILE, DEFAULT_SETTINGS, SOURCE_SUFFIX, FILE_NOTES, AppError, clean, _safe_name, Job,
+)
+from .svc_features import FeaturesMixin
+from .svc_runs import RunsMixin
 
-PREVIEW_SERIES = 200            # veri önizlemesi/profili için okunacak ilk seri sayısı
-SPARK_SERIES = 6                # küçük çizgi grafik sayısı
-CACHE_MAX_BYTES = 40_000_000    # bundan büyük dosyalar bellekte önbelleğe alınmaz (8 GB bellek)
-STATS_MAX_BYTES = 60_000_000    # dizin yoksa tam özet yalnızca bundan küçük dosyalarda hesaplanır
-MAX_UPLOAD = 400_000_000
-UPLOAD_PREFIX = "upload:"
-QUICK_COUNT_BYTES = 30_000_000   # the data list counts the series of files up to this size (UI review L9)
-MAX_LIVE_TSF = 60_000_000        # a .tsf made from an online source (POST /api/upload_live)
-# App settings, kept in <runs folder>/_settings.json so they follow the runs folder (owner's decision 29 Nov 2026: one model,
-# one run by default; the multi-model comparison is an add-on the user turns on).
-SETTINGS_FILE = "_settings.json"
-DEFAULT_SETTINGS = {"comparison_addon": False}
-SOURCE_SUFFIX = ".source.json"   # sidecar of an upload fetched from an online source: where it came from and when
-# One line per output file, shown next to the download links and written to the zip's README (UI review M8 / 22 Nov L11).
-FILE_NOTES = {
-    "forecasts_csv": "Point forecasts: one row per series, columns h1 … hH.",
-    "forecasts_xlsx": "The same point forecasts as an Excel sheet.",
-    "test_actuals_csv": "The held-out actual values (the last H observations of every series) the forecasts are scored against.",
-    "metrics_xlsx": "Excel workbook with the summary, the errors per series and the run information.",
-    "fallbacks_csv": "Series that received the seasonal-naive fallback forecast instead of the method, and why.",
-    "summary_csv": "Mean, median, valid and excluded series for every measure (the Summary table).",
-    "errors_per_series_csv": "Every measure for every series (the Errors by series table).",
-    "intervals_csv": "Prediction-interval bounds: one block of series rows per quantile.",
-    "forecast_table_csv": "Long table of the forecast: one row per series and step, with the date and the interval bounds.",
-    "wrmsse_csv": "WRMSSE per level of the M5 hierarchy.",
-    "forecasts_by_origin_csv": "Rolling origin: the forecasts of every origin (origin 1 = oldest).",
-    "test_actuals_by_origin_csv": "Rolling origin: the actual values of every origin.",
-    "errors_by_origin_csv": "Rolling origin: every measure per series and origin.",
-    "summary_by_origin_csv": "Rolling origin: the summary table of every origin.",
-    "manifest": "Everything needed to reproduce the run: settings, data file SHA-256, seed, engine and package versions, warnings.",
-}
+__all__ = [
+    "AppService", "PREVIEW_SERIES", "SPARK_SERIES", "CACHE_MAX_BYTES", "STATS_MAX_BYTES", "MAX_UPLOAD", "UPLOAD_PREFIX", "QUICK_COUNT_BYTES", "MAX_LIVE_TSF", "SETTINGS_FILE", "DEFAULT_SETTINGS", "SOURCE_SUFFIX", "FILE_NOTES", "AppError", "clean", "_safe_name", "Job",
+]
 
 
-class AppError(Exception):
-    def __init__(self, message: str, status: int = 400):
-        super().__init__(message)
-        self.status = status
-
-
-def clean(obj):
-    """JSON için: NaN/Inf -> None, numpy -> python."""
-    if isinstance(obj, dict):
-        return {str(k): clean(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [clean(v) for v in obj]
-    if isinstance(obj, (np.floating, float)):
-        v = float(obj)
-        return v if math.isfinite(v) else None
-    if isinstance(obj, np.integer):
-        return int(obj)
-    if isinstance(obj, np.bool_):
-        return bool(obj)
-    if isinstance(obj, Path):
-        return str(obj)
-    return obj
-
-
-def _safe_name(name: str) -> str:
-    s = re.sub(r"[^A-Za-z0-9_.\-]", "_", Path(name).stem)
-    return s.strip("._") or "veri"
-
-
-# ----------------------------------------------------------------------------------------------------
-@dataclass
-class Job:
-    id: str
-    payload: dict
-    status: str = "running"          # running | done | error | cancelled
-    stage: str = "starting"
-    done: int = 0
-    total: int = 0
-    t0: float = field(default_factory=time.time)
-    t1: float | None = None
-    error: str | None = None
-    run_id: str | None = None
-    cancel: threading.Event = field(default_factory=threading.Event)
-    cancelling: bool = False
-
-    def view(self) -> dict:
-        end = self.t1 if self.t1 else time.time()
-        out = {"id": self.id, "status": self.status, "stage": self.stage, "done": self.done, "total": self.total,
-               "elapsed": end - self.t0, "error": self.error, "run_id": self.run_id, "cancelling": self.cancelling,
-               "method": self.payload.get("method"), "engine": self.payload.get("engine"), "dataset": self.payload.get("dataset"),
-               "kind": self.payload.get("kind", "run"), "mode": self.payload.get("mode") or "test"}
-        if self.payload.get("kind") == "study":          # UI review H1: "model i of n" and each model's outcome
-            items = [dict(it) for it in self.payload["items"]]
-            out["study"] = {"i": self.payload.get("i", 0), "n": len(items), "items": items,
-                            "run_ids": [it["run_id"] for it in items if it.get("run_id")]}
-        return out
-
-
-class AppService:
+class AppService(FeaturesMixin, RunsMixin):
     def __init__(self, data_dir: str | os.PathLike | None = None, runs_dir: str | os.PathLike | None = None,
                  uploads_dir: str | os.PathLike | None = None):
         self.data_dir = Path(data_dir) if data_dir else C.default_data_dir()
@@ -145,8 +62,9 @@ class AppService:
         self._stats_cache: dict[str, dict] = {}
         self._quick_cache: dict[str, tuple] = {}
         self._seq = 0
+        self._queue: list[tuple[Job, tuple]] = []         # waiting jobs, oldest first: (job, (target, args))
 
-    # ============================================================================================ sistem / motorlar
+    # ============================================================================================ system / engines
     def engines(self, refresh: bool = False) -> dict:
         with self._lock:
             if self._engine_cache and not refresh and time.time() - self._engine_cache[0] < 90:
@@ -178,7 +96,8 @@ class AppService:
                 "busy": cur is not None,
                 "settings": self.settings(),
                 # The running job itself, so a reloaded page can show its progress and Cancel again (UI review H2).
-                "job": cur.view() if cur is not None else None}
+                "job": cur.view() if cur is not None else None,
+                "queue": self.queue()}
 
     def _model_list(self) -> list[dict]:
         """The interface's model list: the models the C++ engine offers on this computer (CatBoost and LightGBM only
@@ -250,7 +169,7 @@ class AppService:
         os.replace(tmp, self._settings_path())
         return cur
 
-    # ============================================================================================ veri kümeleri
+    # ============================================================================================ datasets
     def _upload_path(self, ds_id: str) -> Path:
         name = ds_id[len(UPLOAD_PREFIX):]
         if not re.fullmatch(r"[A-Za-z0-9_.\-]+", name or ""):
@@ -376,7 +295,7 @@ class AppService:
 
     @staticmethod
     def demand_profile(values: list[np.ndarray]) -> dict:
-        """Syntetos–Boylan–Croston (2005) sınıflandırması: ADI >= 1,32 ve CV² >= 0,49 eşikleri."""
+        """Syntetos-Boylan-Croston (2005) classification: thresholds ADI >= 1.32 and CV² >= 0.49."""
         counts = {"smooth": 0, "erratic": 0, "intermittent": 0, "lumpy": 0, "all_zero": 0}
         for v in values:
             x = np.asarray(v, dtype=float)
@@ -445,12 +364,12 @@ class AppService:
             "consistency": ds.consistency_warnings(),
             "data_source": None if entry else self.data_source(ds_id)})
 
-    # ============================================================================================ yapılandırma
+    # ============================================================================================ configuration
     def parse_config(self, payload: dict) -> tuple[RunConfig, C.DatasetEntry | None, str]:
         if not isinstance(payload, dict):
             raise AppError("Invalid request body.")
         ds_id = payload.get("dataset")
-        self.resolve(ds_id)                                          # varlık denetimi
+        self.resolve(ds_id)                                          # existence check
         entry = None if str(ds_id).startswith(UPLOAD_PREFIX) else self.catalog.get(ds_id)
         method = payload.get("method")
         engine = payload.get("engine") or "cpp"
@@ -536,7 +455,7 @@ class AppService:
 
     @staticmethod
     def _params(info: dict, engine: str, given: dict) -> dict:
-        """Şemaya göre doğrular; varsayılanı olan parametreler AÇIKÇA yazılır (manifest tam parametre kümesini kaydeder)."""
+        """Validates against the schema; parameters with a default are written EXPLICITLY (the manifest records the full set)."""
         if not isinstance(given, dict):
             raise AppError("params must be an object.")
         schema = {p["key"]: p for p in info["params"] if engine in p["engines"]}
@@ -580,7 +499,7 @@ class AppService:
                 out[k] = v
         return out
 
-    # ============================================================================================ ön kontrol
+    # ============================================================================================ pre-run check
     def estimate(self, payload: dict, probe: bool = False) -> dict:
         cfg, entry, ds_id = self.parse_config(payload)
         try:
@@ -611,7 +530,7 @@ class AppService:
                       "blocked": rep.blocked, "long_running": rep.long_running, "probed": bool(probe),
                       "mean_length": float(np.mean([len(s) for s in prep.train])), "params": cfg.params})
 
-    # ============================================================================================ koşu işleri
+    # ============================================================================================ run jobs
     def current_job(self) -> Job | None:
         with self._lock:
             for j in reversed(self._jobs.values()):
@@ -619,18 +538,62 @@ class AppService:
                     return j
         return None
 
-    def start_run(self, payload: dict, confirm_long: bool = False) -> dict:
+    # ---- the queue: one run at a time; with queue=True a request made while another run is going waits its turn
+    MAX_QUEUE = 20
+    BUSY_MSG = ("Another run is in progress; wait for it to finish, cancel it, or add this run to the queue "
+                "(this machine runs one job at a time).")
+
+    def queue(self) -> list[dict]:
         with self._lock:
-            if self.current_job() is not None:
-                raise AppError("Another run is in progress; wait for it to finish or cancel it (this machine is set up for one run at a time).", 409)
+            return [dict(j.view(), position=k + 1) for k, (j, _) in enumerate(self._queue)]
+
+    def _register(self, job: Job) -> None:
+        self._jobs[job.id] = job
+        live = {j.id for j, _ in self._queue} | {j.id for j in self._jobs.values() if j.status in ("running", "queued")}
+        while len(self._jobs) > 30:                      # forget the oldest finished jobs, never a waiting or running one
+            old = next((k for k in self._jobs if k not in live), None)
+            if old is None:
+                break
+            self._jobs.pop(old)
+
+    def _launch(self, job: Job, target, args: tuple, queue: bool) -> dict:
+        """Starts the job now, or (queue=True while another run is going) puts it in the queue. Call with the lock held."""
+        if self.current_job() is not None or self._queue:
+            if not queue:
+                raise AppError(self.BUSY_MSG, 409)
+            if len(self._queue) >= self.MAX_QUEUE:
+                raise AppError(f"The queue is full ({self.MAX_QUEUE} jobs).", 409)
+            job.status, job.stage = "queued", "waiting"
+            self._register(job)
+            self._queue.append((job, (target, args)))
+            return dict(job.view(), position=len(self._queue))
+        self._register(job)
+        job.t0 = time.time()
+        threading.Thread(target=self._then_next, args=(target, args), daemon=True, name=f"tsfs-{job.id}").start()
+        return job.view()
+
+    def _then_next(self, target, args: tuple) -> None:
+        try:
+            target(*args)
+        finally:
+            self._start_next()
+
+    def _start_next(self) -> None:
+        with self._lock:
+            if not self._queue or self.current_job() is not None:
+                return
+            job, (target, args) = self._queue.pop(0)
+            job.status, job.stage, job.t0 = "running", "starting", time.time()
+        threading.Thread(target=self._then_next, args=(target, args), daemon=True, name=f"tsfs-{job.id}").start()
+
+    def start_run(self, payload: dict, confirm_long: bool = False, queue: bool = False) -> dict:
+        with self._lock:
+            if self.current_job() is not None and not queue:
+                raise AppError(self.BUSY_MSG, 409)
             cfg, entry, ds_id = self.parse_config(payload)
             self._seq += 1
             job = Job(id=f"j{int(time.time())}-{self._seq}", payload={**payload, "dataset": ds_id})
-            self._jobs[job.id] = job
-            while len(self._jobs) > 30:
-                self._jobs.popitem(last=False)
-        threading.Thread(target=self._run_job, args=(job, cfg, entry, ds_id, confirm_long), daemon=True, name=f"tsfs-{job.id}").start()
-        return job.view()
+            return self._launch(job, self._run_job, (job, cfg, entry, ds_id, confirm_long), queue)
 
     def _run_one(self, job: Job, cfg: RunConfig, entry, ds_id: str, confirm_long: bool) -> str:
         """One run inside a job (single run or one model of a study); returns the run id. Raises on failure."""
@@ -694,7 +657,7 @@ class AppService:
     # ============================================================================================ studies (UI review H1)
     MAX_STUDY = 30
 
-    def start_study(self, configs: list, confirm_long: bool = False) -> dict:
+    def start_study(self, configs: list, confirm_long: bool = False, queue: bool = False) -> dict:
         """Several (method, engine) pairs on one dataset with the same settings, run one after another as one job (the
         same progress, cancel and one-run-at-a-time rules as a single run). Every pair is validated before anything starts."""
         if not isinstance(configs, list) or not configs:
@@ -702,8 +665,8 @@ class AppService:
         if len(configs) > self.MAX_STUDY:
             raise AppError(f"A study can hold at most {self.MAX_STUDY} models.")
         with self._lock:
-            if self.current_job() is not None:
-                raise AppError("Another run is in progress; wait for it to finish or cancel it (this machine is set up for one run at a time).", 409)
+            if self.current_job() is not None and not queue:
+                raise AppError(self.BUSY_MSG, 409)
             parsed = [self.parse_config(c) for c in configs]
             if len({p[2] for p in parsed}) != 1:
                 raise AppError("All models of a study must use the same dataset.")
@@ -718,11 +681,7 @@ class AppService:
             job = Job(id=f"s{int(time.time())}-{self._seq}",
                       payload={"kind": "study", "dataset": ds_id, "items": items, "i": 0, "mode": parsed[0][0].mode,
                                "method": items[0]["method"], "engine": items[0]["engine"]})
-            self._jobs[job.id] = job
-            while len(self._jobs) > 30:
-                self._jobs.popitem(last=False)
-        threading.Thread(target=self._study_job, args=(job, parsed, confirm_long), daemon=True, name=f"tsfs-{job.id}").start()
-        return job.view()
+            return self._launch(job, self._study_job, (job, parsed, confirm_long), queue)
 
     def _study_job(self, job: Job, parsed: list, confirm_long: bool) -> None:
         items = job.payload["items"]
@@ -780,548 +739,17 @@ class AppService:
             j = self._jobs.get(job_id)
         if j is None:
             raise AppError("Job not found.", 404)
+        with self._lock:
+            if j.status == "queued":                     # a waiting job leaves the queue at once
+                self._queue = [(q, t) for q, t in self._queue if q.id != j.id]
+                j.status, j.t1 = "cancelled", time.time()
+                return j.view()
         if j.status == "running":
             j.cancel.set()
             j.cancelling = True
         return j.view()
 
-    # ============================================================================================ series features
-    def _feat_spec(self, payload: dict) -> tuple[str, tuple[str, ...], bool]:
-        from .. import features as F
-        ds_id = payload.get("dataset")
-        self.resolve(ds_id)
-        sets = payload.get("sets") or list(F.FEATURE_SETS)
-        if isinstance(sets, str):
-            sets = [s for s in sets.split(",") if s]
-        bad = [s for s in sets if s not in F.FEATURE_SETS]
-        if bad or not sets:
-            raise AppError(f"Unknown feature set: {', '.join(bad) or '(none)'}")
-        sets = tuple(s for s in F.FEATURE_SETS if s in sets)          # canonical order
-        return ds_id, sets, bool(payload.get("study_fft")) and "catch22" in sets
-
-    def _feat_path(self, ds_id: str, sets: tuple[str, ...], study_fft: bool) -> Path:
-        tag = "+".join(sets) + ("_studyfft" if study_fft else "")
-        return self.runs_dir / "_features" / f"{_safe_name(ds_id.replace(':', '_'))}__{tag}.csv"
-
-    def start_features(self, payload: dict) -> dict:
-        ds_id, sets, study_fft = self._feat_spec(payload)
-        with self._lock:
-            for j in self._jobs.values():
-                if j.status == "running" and j.payload.get("kind") == "features":
-                    raise AppError("Features are already being computed; wait for that job to finish or cancel it.", 409)
-            self._seq += 1
-            job = Job(id=f"f{int(time.time())}-{self._seq}",
-                      payload={"kind": "features", "dataset": ds_id, "sets": list(sets), "study_fft": study_fft})
-            self._jobs[job.id] = job
-        threading.Thread(target=self._features_job, args=(job, ds_id, sets, study_fft), daemon=True,
-                         name=f"tsfs-{job.id}").start()
-        return job.view()
-
-    def _features_job(self, job: Job, ds_id: str, sets: tuple[str, ...], study_fft: bool) -> None:
-        from .. import features as F
-
-        def progress(stage, done, total):
-            job.stage, job.done, job.total = stage, int(done), int(total)
-
-        try:
-            progress("loading", 0, 1)
-            ds, _ = self._load(ds_id)
-            from .. import tsfeat
-            m = primary_period(seasonality_for(ds.frequency))
-            starts = list(ds.attrs["start_timestamp"]) if "start_timestamp" in ds.attrs.columns else None
-            df = F.compute(ds.values, m=m, sets=sets, study_fft=study_fft, names=list(ds.series_names),
-                           progress=progress, cancel=job.cancel, periods=tsfeat.study_periods(ds.frequency),
-                           starts=starts)
-            p = self._feat_path(ds_id, sets, study_fft)
-            p.parent.mkdir(parents=True, exist_ok=True)
-            tmp = p.with_suffix(".tmp")
-            df.to_csv(tmp, float_format="%.17g")
-            os.replace(tmp, p)
-            job.status = "done"
-        except F.FeaturesCancelled:
-            job.status = "cancelled"
-        except F.FeatureError as exc:
-            job.status, job.error = "error", str(exc)
-        except Exception as exc:  # noqa: BLE001
-            job.status, job.error = "error", f"{type(exc).__name__}: {exc}"
-            try:
-                self.runs_dir.mkdir(parents=True, exist_ok=True)
-                with open(self.runs_dir / "_app_errors.log", "a", encoding="utf-8") as fh:
-                    fh.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} {job.id} features {ds_id}\n{traceback.format_exc()}")
-            except OSError:
-                pass
-        finally:
-            job.t1 = time.time()
-
-    def _feat_frame(self, payload: dict) -> tuple[pd.DataFrame | None, Path]:
-        ds_id, sets, study_fft = self._feat_spec(payload)
-        p = self._feat_path(ds_id, sets, study_fft)
-        if not p.is_file():
-            return None, p
-        return pd.read_csv(p, index_col=0, keep_default_na=True), p
-
-    def features(self, payload: dict, max_rows: int = 5000) -> dict:
-        """The stored feature table of a dataset (computed earlier with start_features), with a per-feature summary."""
-        from .. import features as F
-        df, p = self._feat_frame(payload)
-        if df is None:
-            return {"status": "none"}
-        num = df.select_dtypes(include=[np.number])
-        summary = []
-        for c in df.columns:
-            if c in num.columns:
-                v = num[c].to_numpy(float)
-                f = v[np.isfinite(v)]
-                summary.append({"name": c, "missing": int(v.size - f.size),
-                                "mean": f.mean() if f.size else None, "sd": f.std(ddof=1) if f.size > 1 else None,
-                                "min": f.min() if f.size else None, "median": np.median(f) if f.size else None,
-                                "max": f.max() if f.size else None, "distinct": int(np.unique(f).size)})
-            else:
-                vc = df[c].value_counts(dropna=True)
-                summary.append({"name": c, "missing": int(df[c].isna().sum()), "levels": {str(k): int(v) for k, v in vc.items()}})
-        groups = {"basic": [c for c in F.BASIC_NAMES if c in df.columns],
-                  "catch22": [c for c in F.CATCH22_NAMES if c in df.columns]}
-        rest = [c for c in df.columns if c not in groups["basic"] and c not in groups["catch22"]]
-        if rest:
-            groups["tsfeatures"] = rest
-        rows = df.head(max_rows)
-        return clean({"status": "ready", "n_series": int(len(df)), "columns": list(df.columns), "groups": groups,
-                      "summary": summary, "updated": p.stat().st_mtime, "truncated": len(df) > max_rows,
-                      "index": [str(i) for i in rows.index],
-                      "rows": [[None if (isinstance(x, float) and not math.isfinite(x)) else x for x in r]
-                               for r in rows.itertuples(index=False, name=None)]})
-
-    def _run_errors_frame(self, run_id: str) -> pd.DataFrame:
-        d = self._run_dir(run_id)
-        p = d / "errors_per_series.csv"
-        er = pd.read_csv(p) if p.is_file() else pd.read_excel(d / "metrics.xlsx", sheet_name="Errors_Per_Series")
-        er["series_name"] = er["series_name"].astype(str)
-        return er.drop_duplicates("series_name").set_index("series_name")
-
-    def _pca_color(self, df: pd.DataFrame, ds_id: str, color: str, runs: list[dict]) -> dict | None:
-        names = df.index.astype(str)
-        if not color:
-            return None
-        kind, _, rest = color.partition(":")
-        if kind == "feature":
-            if rest not in df.columns:
-                raise AppError(f"Unknown feature: {rest}")
-            col = df[rest]
-            if not pd.api.types.is_numeric_dtype(col):       # object (pandas 2) or the string dtype (pandas 3)
-                return {"kind": "cat", "label": rest, "values": [None if pd.isna(v) else str(v) for v in col]}
-            return {"kind": "num", "label": rest, "values": col.to_numpy(float).tolist()}
-        if kind == "run":
-            run_id, _, metric = rest.rpartition(":")
-            if run_id not in {r["run_id"] for r in runs}:
-                raise AppError("That run is not on this dataset.", 404)
-            er = self._run_errors_frame(run_id)
-            if metric not in er.columns:
-                raise AppError(f"Unknown measure: {metric}")
-            v = er[metric].reindex(names).to_numpy(float)
-            r = next(x for x in runs if x["run_id"] == run_id)
-            return {"kind": "num", "label": f"{metric} of {r['method']} ({r['engine']})", "values": v.tolist(),
-                    "matched": int(np.isfinite(v).sum())}
-        if kind == "best":
-            metric = rest
-            seen, cols, labels = set(), [], []
-            for r in runs:                                    # newest first: one run per method and engine
-                key = (r["method"], r["engine"])
-                if key in seen:
-                    continue
-                try:
-                    er = self._run_errors_frame(r["run_id"])
-                except (AppError, OSError, ValueError, KeyError):
-                    continue
-                if metric not in er.columns:
-                    continue
-                seen.add(key)
-                cols.append(er[metric].reindex(names).to_numpy(float))
-                labels.append(f"{r['method']} ({r['engine']})")
-            if len(cols) < 2:
-                raise AppError("Colouring by the best model needs at least two runs with this measure on this dataset.")
-            M = np.column_stack(cols)
-            if metric in ("ME", "PBias"):
-                M = np.abs(M)
-            ok = np.isfinite(M).any(axis=1)
-            best = np.where(ok, np.nanargmin(np.where(np.isfinite(M), M, np.inf), axis=1), -1)
-            return {"kind": "cat", "label": f"lowest {metric} among {len(labels)} models",
-                    "values": [labels[b] if b >= 0 else None for b in best], "models": labels}
-        raise AppError(f"Unknown colouring: {color}")
-
-    def features_pca(self, payload: dict, color: str = "") -> dict:
-        from .. import features as F
-        df, _ = self._feat_frame(payload)
-        if df is None:
-            return {"status": "none"}
-        ds_id = payload["dataset"]
-        try:
-            res = F.pca(df)
-        except ValueError as exc:
-            raise AppError(f"PCA not possible: {exc}") from None
-        runs = [r for r in self.runs()["runs"] if r.get("dataset") == ds_id]
-        cat_cols = [c for c in df.columns if df[c].dtype == object]
-        return clean({
-            "status": "ready", "names": [str(i) for i in df.index], "scores": res["scores"].round(6).tolist(),
-            "explained": res["explained"].tolist(), "features": res["features"], "dropped": res["dropped"],
-            "loadings": res["loadings"].tolist(),
-            "options": {"categorical": cat_cols, "numeric": res["features"],
-                        "runs": [{"run_id": r["run_id"], "method": r["method"], "engine": r["engine"],
-                                  "created": r.get("created"), "metrics": list((r.get("summary") or {}).keys())}
-                                 for r in runs]},
-            "color": self._pca_color(df, ds_id, color, runs)})
-
-    def features_file(self, payload: dict) -> tuple[bytes, str]:
-        df, p = self._feat_frame(payload)
-        if df is None:
-            raise AppError("No features computed for this dataset yet.", 404)
-        return p.read_bytes(), p.name
-
-    # ============================================================================================ geçmiş koşular
-    def _run_dir(self, run_id: str) -> Path:
-        if not re.fullmatch(r"[A-Za-z0-9_.\-]+", run_id or "") or run_id.startswith("."):
-            raise AppError("Invalid run id.", 404)
-        d = self.runs_dir / run_id
-        if not (d / "manifest.json").is_file():
-            raise AppError("Run not found.", 404)
-        return d
-
-    @staticmethod
-    def _read_summary(d: Path) -> pd.DataFrame | None:
-        p = d / "summary.csv"
-        if p.is_file():
-            return pd.read_csv(p)
-        x = d / "metrics.xlsx"
-        if x.is_file():
-            try:
-                return pd.read_excel(x, sheet_name="Summary")
-            except Exception:  # noqa: BLE001
-                return None
-        return None
-
-    def _manifest(self, d: Path) -> dict:
-        return json.loads((d / "manifest.json").read_text(encoding="utf-8"))
-
-    def runs(self) -> dict:
-        out = []
-        if self.runs_dir.is_dir():
-            for d in self.runs_dir.iterdir():
-                mf = d / "manifest.json"
-                if not mf.is_file():
-                    continue
-                mt = mf.stat().st_mtime
-                cached = self._runs_index.get(d.name)
-                if cached and cached[0] == mt:
-                    out.append(cached[1])
-                    continue
-                try:
-                    m = self._manifest(d)
-                    s = self._read_summary(d)
-                    summ = {} if s is None else {r["Metric"]: {"mean": r["Mean"], "median": r["Median"], "n_valid": r["N_valid"]} for _, r in s.iterrows()}
-                    cfg = m.get("config", {})
-                    row = clean({
-                        "run_id": d.name, "created": m.get("created_utc"), "dataset": m.get("dataset", {}).get("id"),
-                        "engine": cfg.get("engine"), "method": cfg.get("method"), "task": cfg.get("task"),
-                        "horizon": cfg.get("effective_horizon"), "n_series": m.get("dataset", {}).get("n_series_run"),
-                        "fallbacks": m.get("fallbacks", {}).get("count"), "elapsed": m.get("engine", {}).get("elapsed_sec"),
-                        "integer_conversion": cfg.get("effective_integer_conversion"), "max_series": cfg.get("max_series"),
-                        "n_warnings": len(m.get("warnings") or []), "summary": summ, "mode": m.get("mode") or "test",
-                        "origins": (m.get("split") or {}).get("origins") or 1})
-                except Exception:  # noqa: BLE001
-                    continue
-                self._runs_index[d.name] = (mt, row)
-                out.append(row)
-        out.sort(key=lambda r: r.get("created") or "", reverse=True)
-        rd = self.runs_dir.resolve()
-        # UI review L3: the page shows the folder name; the full path only as a tooltip.
-        return {"runs": out[:300], "runs_dir": str(rd), "runs_dir_name": rd.name}
-
-    def _run_frames(self, run_id: str) -> dict:
-        with self._lock:
-            if run_id in self._run_cache:
-                self._run_cache.move_to_end(run_id)
-                return self._run_cache[run_id]
-        d = self._run_dir(run_id)
-        fc = pd.read_csv(d / "forecasts.csv")
-        p = d / "errors_per_series.csv"
-        if not (d / "test_actuals.csv").is_file():          # a forecast of the future: no actuals, no measures
-            ac = fc.copy()
-            ac.iloc[:, 1:] = np.nan
-            er = fc[["series_name"]].copy()
-        else:
-            ac = pd.read_csv(d / "test_actuals.csv")
-            if p.is_file():
-                er = pd.read_csv(p)
-            else:
-                er = pd.read_excel(d / "metrics.xlsx", sheet_name="Errors_Per_Series")
-        fr = {"fc": fc, "ac": ac, "er": er, "dir": d}
-        with self._lock:
-            self._run_cache[run_id] = fr
-            while len(self._run_cache) > 2:
-                self._run_cache.popitem(last=False)
-        return fr
-
-    @staticmethod
-    def diagnostics(f: np.ndarray, a: np.ndarray) -> dict:
-        ok = ~(np.isnan(f) | np.isnan(a))
-        n_ok = int(ok.sum())
-        if n_ok == 0:
-            return {}
-        fz = np.where(ok, f == 0, False)
-        az = np.where(ok, a == 0, False)
-        sum_a = float(np.where(ok, a, 0).sum())
-        bias = float(np.where(ok, f - a, 0).sum()) / sum_a * 100 if sum_a > 0 else None
-        series_ok = ok.any(axis=1)
-        all_zero = [(f[i][ok[i]] == 0).all() for i in range(f.shape[0]) if series_ok[i]]
-        return {"zero_forecast_share": float(fz.sum() / n_ok), "zero_actual_share": float(az.sum() / n_ok),
-                "series_all_zero_forecast_share": float(np.mean(all_zero)) if all_zero else None,
-                "bias_pct": bias, "mean_forecast": float(np.where(ok, f, 0).sum() / n_ok), "mean_actual": float(np.where(ok, a, 0).sum() / n_ok)}
-
-    def run_detail(self, run_id: str) -> dict:
-        d = self._run_dir(run_id)
-        m = self._manifest(d)
-        fr = self._run_frames(run_id)
-        f = fr["fc"].drop(columns=["series_name"]).to_numpy(float)
-        a = fr["ac"].drop(columns=["series_name"]).to_numpy(float)
-        s = self._read_summary(d)
-        fb_path = d / "fallbacks.csv"
-        fb = pd.read_csv(fb_path) if fb_path.is_file() else pd.DataFrame()
-        future = m.get("mode") == "future"
-        files = [{"key": k, "name": v, "about": FILE_NOTES.get(k, "")} for k, v in (m.get("outputs") or {}).items()
-                 if k != "manifest" and (d / v).is_file()]
-        files.append({"key": "manifest", "name": "manifest.json", "about": FILE_NOTES["manifest"]})
-        return clean({
-            "run_id": run_id, "manifest": m, "future": future, "metrics_columns": [c for c in fr["er"].columns if c != "series_name"],
-            "summary": [] if s is None else s.to_dict("records"), "diagnostics": {} if future else self.diagnostics(f, a),
-            "n_series": int(f.shape[0]), "horizon": int(f.shape[1]),
-            "fallbacks": fb.head(30).to_dict("records") if len(fb) else [], "files": files})
-
-    # ============================================================================================ ranking (UI review H2)
-    RANK_ALPHA = 0.05
-
-    def rank(self, run_ids: list[str], metric: str = "MASE", benchmark: str | None = None) -> dict:
-        """Mean ranks (per measure), Friedman p and Nemenyi critical difference (3 or more runs) or a Wilcoxon signed-rank test
-        (2 runs), and relative measures against a benchmark run (geometric mean of the per-series ratios, as AvgRelMAE;
-        Davydenko & Fildes 2013), wrapping tsfstudio.ranking. Only for comparable runs: the same dataset, horizon, number of
-        forecast origins and series; otherwise {"comparable": False, "reason": ...}. Lower is better for every measure except
-        ME and Percent bias (closest to 0) and Coverage (closest to its nominal level)."""
-        from scipy import stats
-        from .. import ranking as RK
-        ids = list(dict.fromkeys(r for r in run_ids if r))
-        if len(ids) < 2:
-            raise AppError("Ranking needs at least two runs.")
-        if len(ids) > 40:
-            raise AppError("At most 40 runs can be ranked together.")
-        info = {r["run_id"]: r for r in self.runs()["runs"]}
-        rows = []
-        for rid in ids:
-            self._run_dir(rid)
-            if rid not in info:
-                raise AppError(f"Run not found: {rid}", 404)
-            rows.append(info[rid])
-        out = {"runs": [{"run_id": r["run_id"], "method": r["method"], "engine": r["engine"], "dataset": r["dataset"]} for r in rows],
-               "alpha": self.RANK_ALPHA}
-
-        def refuse(reason):
-            return {**out, "comparable": False, "reason": reason}
-        if any(r.get("mode") == "future" for r in rows):
-            return refuse("A forecast of the future has no actual values, so it has no errors to rank.")
-        if len({r["dataset"] for r in rows}) > 1:
-            return refuse("The runs use different datasets; ranks are only meaningful on the same series.")
-        if len({r["horizon"] for r in rows}) > 1:
-            return refuse("The runs have different forecast horizons.")
-        if len({r.get("origins") or 1 for r in rows}) > 1:
-            return refuse("The runs have different numbers of forecast origins.")
-        frames = {rid: self._run_errors_frame(rid) for rid in ids}
-        names = [set(f.index) for f in frames.values()]
-        if any(n != names[0] for n in names[1:]):
-            return refuse("The runs cover different series (a series limit or excluded series differ); run them on the same series.")
-        common = [c for c in frames[ids[0]].columns if all(c in f.columns for f in frames.values())]
-        if not common:
-            return refuse("The runs share no error measure.")
-        index = sorted(names[0])
-
-        def loss(c):                                       # series x runs, oriented so that smaller is better
-            df = pd.DataFrame({rid: frames[rid][c].reindex(index).astype(float) for rid in ids})
-            if c in ("ME", "PBias"):
-                return df.abs()
-            mm = re.fullmatch(r"Coverage(\d+)", c)
-            if mm:
-                return (df - int(mm.group(1)) / 100).abs()
-            return df
-
-        measures, relative = {}, {}
-        k = len(ids)
-        for c in common:
-            e = loss(c)
-            try:
-                mr = RK.mean_ranks(e)
-            except ValueError as exc:
-                measures[c] = {"error": str(exc)}
-                continue
-            comp = e[np.isfinite(e.to_numpy()).all(axis=1)]
-            n_blocks = int(len(comp))
-            rec = {"mean_rank": {rid: float(mr[rid]) for rid in ids}, "n_blocks": n_blocks, "n_dropped": int(len(e) - n_blocks),
-                   "order": list(mr.index), "p_value": None, "test": None, "cd": None, "significant": False}
-            if k >= 3:
-                try:
-                    fr = RK.friedman(e)
-                    rec.update(p_value=fr.p_value, test="friedman", cd=float(RK.nemenyi_cd(k, n_blocks, self.RANK_ALPHA)))
-                except ValueError:
-                    pass
-                if rec["p_value"] is not None and rec["p_value"] < self.RANK_ALPHA:
-                    r_sorted = sorted(rec["mean_rank"].values())
-                    rec["significant"] = bool(r_sorted[1] - r_sorted[0] > rec["cd"])
-            else:
-                a, b = comp.iloc[:, 0].to_numpy(), comp.iloc[:, 1].to_numpy()
-                if n_blocks >= 6 and np.any(a != b):
-                    try:
-                        rec.update(p_value=float(stats.wilcoxon(a, b).pvalue), test="wilcoxon")
-                    except ValueError:
-                        pass
-                rec["significant"] = bool(rec["p_value"] is not None and rec["p_value"] < self.RANK_ALPHA)
-            rec["leader"] = rec["order"][0]
-            measures[c] = rec
-        bench = benchmark if benchmark in ids else next((r["run_id"] for r in rows if r["method"] == "snaive"), None)
-        if bench:
-            for c in common:
-                if c in ("ME", "PBias") or c.startswith("Coverage"):
-                    continue
-                df = pd.DataFrame({rid: frames[rid][c].reindex(index).astype(float) for rid in ids})
-                try:
-                    rel = RK.avg_rel_mae(df, bench)
-                    relative[c] = {rid: float(rel[rid]) for rid in ids}
-                except ValueError:
-                    continue
-        if metric not in measures:
-            metric = "MASE" if "MASE" in measures else next(iter(measures))
-        return clean({**out, "comparable": True, "n_series": len(index), "metric": metric, "measures": measures,
-                      "benchmark": bench, "relative": relative})
-
-    def run_zip(self, run_id: str) -> tuple[bytes, str]:
-        """Every output file of a run (those listed in its manifest) in one zip, plus a README with one line per file
-        (UI review M8)."""
-        d = self._run_dir(run_id)
-        m = self._manifest(d)
-        outs = dict(m.get("outputs") or {})
-        outs["manifest"] = "manifest.json"
-        buf = BytesIO()
-        lines = [f"Forecast Studio run {run_id}", ""]
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-            for key, name in outs.items():
-                fp = d / name
-                if not fp.is_file() or Path(name).name != name:
-                    continue
-                z.write(fp, f"{run_id}/{name}")
-                lines.append(f"{name}: {FILE_NOTES.get(key, '')}".rstrip(": "))
-            z.writestr(f"{run_id}/README.txt", "\n".join(lines) + "\n")
-        return buf.getvalue(), f"{run_id}.zip"
-
-    def run_errors(self, run_id: str, sort: str | None, desc: bool, q: str, offset: int, limit: int) -> dict:
-        er = self._run_frames(run_id)["er"]
-        if q:
-            er = er[er["series_name"].astype(str).str.contains(q, case=False, regex=False)]
-        if sort and sort in er.columns:
-            er = er.sort_values(sort, ascending=not desc, na_position="last", kind="stable")
-        total = len(er)
-        page = er.iloc[offset: offset + max(1, min(limit, 200))]
-        return clean({"total": total, "columns": list(er.columns), "rows": page.to_dict("records")})
-
-    def run_hist(self, run_id: str, metric: str, bins: int = 28) -> dict:
-        er = self._run_frames(run_id)["er"]
-        if metric not in er.columns or metric == "series_name":
-            raise AppError("Unknown measure.")
-        v = er[metric].to_numpy(float)
-        v = v[np.isfinite(v)]
-        if v.size == 0:
-            return {"metric": metric, "counts": [], "edges": [], "n": 0, "clipped": 0}
-        lo, hi = float(v.min()), float(np.percentile(v, 98))
-        if hi <= lo:
-            hi = lo + (abs(lo) * 0.1 or 1.0)
-        clipped = int((v > hi).sum())
-        counts, edges = np.histogram(v[v <= hi], bins=max(5, min(bins, 60)), range=(lo, hi))     # %98 üstü sayılmaz (clipped olarak bildirilir)
-        return clean({"metric": metric, "counts": counts.tolist(), "edges": edges.tolist(), "n": int(v.size), "clipped": clipped,
-                      "mean": float(v.mean()), "median": float(np.median(v))})
-
-    def run_series(self, run_id: str, name: str) -> dict:
-        fr = self._run_frames(run_id)
-        names = fr["fc"]["series_name"].astype(str).tolist()
-        if name not in names:
-            raise AppError("Series not found.", 404)
-        i = names.index(name)
-        m = self._manifest(fr["dir"])
-        H = int(m["config"]["effective_horizon"])
-        f = fr["fc"].drop(columns=["series_name"]).iloc[i].to_numpy(float)
-        a = fr["ac"].drop(columns=["series_name"]).iloc[i].to_numpy(float)
-        future = m.get("mode") == "future"
-        hist: list = []
-        hist_note = None
-        dates = None
-        try:
-            ds_id = m["dataset"]["id"]
-            ds, _ = self._load(ds_id, m["config"].get("max_series"))
-            snames = ds.series_names
-            if name in snames:
-                j = snames.index(name)
-                y = np.asarray(ds.values[j], float)
-                tr = y if future else (y[:-H] if len(y) > H else y)
-                k = int(min(len(tr), max(5 * H, 48), 700))
-                hist = [None if not math.isfinite(x) else round(float(x), 4) for x in tr[-k:]]
-                dates = self._series_dates(ds, j, len(tr) - k, k + H)
-        except Exception as exc:  # noqa: BLE001
-            hist_note = f"Past data could not be read ({type(exc).__name__}); showing only the {'forecast' if future else 'test and forecast'}."
-        errs = fr["er"][fr["er"]["series_name"].astype(str) == name]
-        band = None
-        ivp = fr["dir"] / "intervals.csv"
-        if ivp.is_file():                                  # the widest requested interval, as a band in the chart
-            try:
-                iv = pd.read_csv(ivp)
-                iv = iv[iv["series_name"].astype(str) == name]
-                if len(iv):
-                    lo_q, hi_q = iv["quantile"].min(), iv["quantile"].max()
-                    cols = [c for c in iv.columns if c.startswith("h")]
-                    band = {"level": round((hi_q - lo_q) * 100),
-                            "lower": iv[iv["quantile"] == lo_q][cols].iloc[0].to_numpy(float).tolist(),
-                            "upper": iv[iv["quantile"] == hi_q][cols].iloc[0].to_numpy(float).tolist()}
-            except (OSError, ValueError, KeyError):
-                band = None
-        return clean({"name": name, "index": i, "horizon": H, "history": hist, "test": [] if future else a.tolist(), "forecast": f.tolist(),
-                      "band": band, "future": future, "dates": dates,
-                      "errors": {} if errs.empty else {k: v for k, v in errs.iloc[0].to_dict().items() if k != "series_name"}, "note": hist_note,
-                      "names_count": len(names)})
-
-    @staticmethod
-    def _series_dates(ds: TSFDataset, j: int, first: int, n: int) -> list[str] | None:
-        """ISO dates of positions first .. first+n-1 of series j (0 = its first observation), from its start_timestamp and
-        the frequency (UI review M1); None when the data has no timestamps."""
-        attrs = ds.attrs
-        if attrs is None or "start_timestamp" not in attrs.columns or not ds.frequency:
-            return None
-        start = attrs["start_timestamp"].iloc[j]
-        if start is None or (isinstance(start, float) and math.isnan(start)):
-            return None
-        try:
-            ts = timestamps(pd.Timestamp(start), first + n, ds.frequency)[first:]
-        except (KeyError, ValueError, TypeError, OverflowError):
-            return None
-        fmt = "%Y-%m-%d %H:%M" if ds.frequency in ("4_seconds", "minutely", "10_minutes", "15_minutes", "half_hourly", "hourly") else "%Y-%m-%d"
-        return [t.strftime(fmt) for t in ts]
-
-    def run_series_names(self, run_id: str, limit: int = 5000) -> list[str]:
-        return self._run_frames(run_id)["fc"]["series_name"].astype(str).tolist()[:limit]
-
-    def run_file(self, run_id: str, key: str) -> tuple[Path, str]:
-        d = self._run_dir(run_id)
-        m = self._manifest(d)
-        outs = dict(m.get("outputs") or {})
-        outs["manifest"] = "manifest.json"
-        if key not in outs:
-            raise AppError("File not found.", 404)
-        p = d / outs[key]
-        if not p.is_file():
-            raise AppError("File not found.", 404)
-        return p, f"{run_id}__{p.name}"
-
-    # ============================================================================================ yükleme
+    # ============================================================================================ upload
     def upload(self, filename: str, tmp_path: Path, fill_gaps: bool = False) -> dict:
         ext = Path(filename).suffix.lower()
         self.uploads_dir.mkdir(parents=True, exist_ok=True)
