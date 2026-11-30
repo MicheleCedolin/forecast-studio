@@ -23,7 +23,8 @@ G = Path(__file__).parent / "golden" / "nn5_weekly"
 def engine():
     e = REngine()
     ok, msg = e.available()
-    assert ok, msg
+    if not ok:      # Rscript without the worker's packages (GitHub's Windows runners ship a bare R)
+        pytest.skip(msg)
     return e
 
 
