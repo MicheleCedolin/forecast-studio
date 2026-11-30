@@ -2,6 +2,12 @@
 # Use: create a release on GitHub (tag vX.Y.Z) and press "Publish release" without attaching anything; after about
 # 10-15 minutes ForecastStudio-X.Y.Z-win64.zip appears under the release's Assets.
 # "Run workflow" (Actions tab) builds the zip without a release and keeps it as a downloadable workflow artifact.
+#
+# Code signing (SignPath Foundation, docs/CODE_SIGNING_POLICY.md): when the repository variable SIGNPATH_ORGANIZATION_ID
+# and the secret SIGNPATH_API_TOKEN are set, ForecastStudio.exe and tsfcore.dll are signed by SignPath before the smoke
+# test and the zip; without them the steps are skipped and the package is unsigned, as before.
+# Microsoft Store: every run also builds an unsigned MSIX (the Store signs it), kept as a workflow artifact; its
+# identity comes from the repository variables MSIX_IDENTITY_NAME, MSIX_PUBLISHER, MSIX_PUBLISHER_DISPLAY_NAME.
 name: Windows package
 
 on:
@@ -59,6 +65,8 @@ jobs:
 
       - name: Build with PyInstaller
         working-directory: packaging
+        env:
+          FS_VERSION: ${{ github.event.release.tag_name || '' }}     # the executable's version resource (0.0.0 otherwise)
         run: pyinstaller forecast_studio.spec --noconfirm --distpath ../dist --workpath ../build
 
       # The package ships the C++ engine only. The lightgbm wheel is installed above for its C library, but no Python
@@ -88,6 +96,56 @@ jobs:
             ForEach-Object { "{0,10:N1} MB  _internal\{1}" -f ($_.Size / 1MB), $_.Name }
           if (-not (Test-Path (Join-Path $internal "tsfstudio/native/lightgbm/lib_lightgbm.dll"))) { throw "lib_lightgbm.dll is missing from tsfstudio/native/lightgbm" }
           if ($found.Count -gt 0) { $found | ForEach-Object { "FORBIDDEN: $_" }; throw "Python forecasting libraries found in the bundle" }
+
+      # SignPath Foundation signs the project's own binaries (ForecastStudio.exe, tsfcore.dll; the artifact
+      # configuration is packaging/signpath/artifact-configuration.xml). Third-party DLLs are left as they are.
+      - name: Upload the unsigned app folder for signing
+        id: unsigned
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ForecastStudio-unsigned
+          path: dist/ForecastStudio
+          retention-days: 1
+
+      - name: Sign with SignPath
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: forecast-studio
+          signing-policy-slug: ${{ github.event_name == 'release' && 'release-signing' || 'test-signing' }}
+          artifact-configuration-slug: initial
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist/ForecastStudio-signed
+
+      - name: Use the signed app folder
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        run: |
+          Remove-Item dist/ForecastStudio -Recurse -Force
+          Move-Item dist/ForecastStudio-signed dist/ForecastStudio
+          foreach ($f in @("dist/ForecastStudio/ForecastStudio.exe", "dist/ForecastStudio/_internal/tsfstudio/native/tsfcore.dll")) {
+            $sig = Get-AuthenticodeSignature $f
+            "{0}: {1}  {2}" -f $f, $sig.Status, $sig.SignerCertificate.Subject
+            if ($sig.Status -ne "Valid" -and "${{ github.event_name }}" -eq "release") { throw "not validly signed: $f" }
+          }
+
+      # BINARIES.txt in the package: every executable file, its size and its Authenticode signature (the project's own
+      # files are signed when SignPath is set up; third-party files keep their publisher's signature or none).
+      - name: List the binaries and their signatures (BINARIES.txt)
+        run: |
+          $root = (Resolve-Path dist/ForecastStudio).Path
+          $lines = @("Executable files of Forecast Studio ${{ github.event.release.tag_name || 'dev' }} and their Authenticode signatures.",
+                     "Signed by the project (SignPath): ForecastStudio.exe, _internal\tsfstudio\native\tsfcore.dll. Licences: NOTICE, docs/CODE_SIGNING_POLICY.md.", "")
+          Get-ChildItem $root -Recurse -File -Include *.exe,*.dll,*.pyd | Sort-Object FullName | ForEach-Object {
+            $sig = Get-AuthenticodeSignature $_.FullName
+            $who = if ($sig.SignerCertificate) { ($sig.SignerCertificate.Subject -split ",")[0] } else { "" }
+            "{0}`t{1:N0}`t{2}`t{3}" -f $_.FullName.Substring($root.Length + 1), $_.Length, $sig.Status, $who
+          } | ForEach-Object { $lines += $_ }
+          $lines | Set-Content -Encoding utf8 (Join-Path $root "BINARIES.txt")
+          Get-Content (Join-Path $root "BINARIES.txt")
 
       # Diagnosis of the C++ lightgbm crash in the frozen build (access violation, 29 Nov). Never fails the job by itself.
       - name: LightGBM diagnosis (non-fatal)
@@ -144,6 +202,22 @@ jobs:
         run: |
           python packaging/make_dist.py --dist dist/ForecastStudio --version "${{ github.event.release.tag_name || 'dev' }}" --out dist --data-cache build/datasets
           if ($LASTEXITCODE -ne 0) { throw "make_dist failed" }
+
+      - name: MSIX package for the Microsoft Store (unsigned; the Store signs it)
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          python packaging/make_msix.py --dist dist/ForecastStudio --version "${{ github.event.release.tag_name || 'v0.0.1' }}" --out dist
+          if ($LASTEXITCODE -ne 0) { throw "make_msix failed" }
+
+      - name: Keep the MSIX as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ForecastStudio-msix
+          path: dist/ForecastStudio-*.msix
+          retention-days: 30
 
       - name: Attach the zip to the release
         if: github.event_name == 'release'
