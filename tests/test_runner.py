@@ -2,7 +2,6 @@
 do not need the native library; the registry tests check the C++ engine."""
 import json
 import threading
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -14,7 +13,7 @@ from tsfstudio.estimate import (
     available_memory_bytes, estimate_global_memory, format_duration, global_rows, preflight, runtime_prior)
 from tsfstudio.metrics import smape
 from tsfstudio.runner import RunConfig, RunError, prepare, run
-from tsfstudio.tsf.reader import TSFDataset, TSFHeader, read_tsf
+from tsfstudio.tsf.reader import read_tsf
 from tsfstudio.tsf.writer import write_tsf
 
 
@@ -83,12 +82,12 @@ def test_missing_policy_error_names_the_series(tmp_path):
 
 @pytest.mark.parametrize("policy,expected", [("zero", 0.0), ("locf", None), ("interpolate", None)])
 def test_missing_policies_fill_train_only(tmp_path, policy, expected):
-    y = np.arange(1.0, 41.0); y[10] = np.nan; y[-1] = np.nan      # biri eğitimde, biri testte
+    y = np.arange(1.0, 41.0); y[10] = np.nan; y[-1] = np.nan      # one in training, one in the test
     ds = make_ds(tmp_path, [y], frequency="daily", horizon=4)
     prep = prepare(ds, RunConfig(method="naive", missing_policy=policy))
     assert not np.isnan(prep.train[0]).any()
     assert prep.missing_info["imputed_values"] == 1 and prep.missing_info["test_missing_values"] == 1
-    assert np.isnan(prep.test[0, -1])                                # test eksiği korunur
+    assert np.isnan(prep.test[0, -1])                                # the missing test value is kept
     if policy == "zero": assert prep.train[0][10] == expected
     if policy == "locf": assert prep.train[0][10] == 10.0
     if policy == "interpolate": assert prep.train[0][10] == pytest.approx(11.0)
@@ -114,7 +113,7 @@ def test_run_end_to_end_writes_outputs_and_manifest(tmp_path):
     assert m["dataset"]["sha256"] and len(m["dataset"]["sha256"]) == 64
     assert m["config"]["effective_horizon"] == 7 and m["engine"]["name"] == "toy"
     assert m["software"]["tsfstudio"] and m["fallbacks"]["count"] == 0
-    # mevsimsel veri + SNaive (periyot 7, gürültüsüz) => SMAPE ~ 0
+    # seasonal data + SNaive (period 7, no noise) => SMAPE ~ 0
     assert res.forecasts.shape == (2, 7) and np.nanmax(res.per_series["SMAPE"]) < 1e-9
     assert {"prepare", "metrics", "writing", "done"} <= set(seen)
     xl = pd.read_excel(d / "metrics.xlsx", sheet_name=None)
@@ -203,7 +202,7 @@ def test_runtime_prior_reproduces_nn5_measurements():
     d = runtime_prior("arima", n_series=111, mean_length=735)
     assert d.seconds == pytest.approx(30.026 * 60, rel=1e-6)
     m5 = runtime_prior("tbats", n_series=30490, mean_length=1941)
-    assert m5.seconds > 86400 and m5.high > 3 * m5.seconds / 2        # M5 + TBATS (tek çekirdek): günler sürer
+    assert m5.seconds > 86400 and m5.high > 3 * m5.seconds / 2        # M5 + TBATS (one core): takes days
     assert runtime_prior("bilinmeyen", 10, 100).seconds is None
     assert format_duration(30) == "30 s" and format_duration(7200).endswith("h")
 
@@ -219,7 +218,7 @@ def test_preflight_probe_scales_linearly():
     class Timed(ToyEngine):
         def run(self, job, progress=None, cancel=None):
             res = super().run(job, progress, cancel)
-            res.elapsed_sec = 0.5 * len(job.train)               # seri başına 0,5 sn
+            res.elapsed_sec = 0.5 * len(job.train)               # 0.5 s per series
             return res
     job = EngineJob(task="local", method="snaive", train=[np.arange(50.0)] * 100, horizon=3, seasonality=(7.0,))
     rep = preflight(job, engine=Timed(), probe=True)
@@ -236,18 +235,18 @@ def test_windows_memory_helper_is_inert_off_windows_and_linux_still_reads_memory
 
 
 def test_integer_rounding_with_intermittent_method_warns_and_can_be_switched_off(tmp_path):
-    """Gerçek olay: car_parts (katalogda yuvarlama AÇIK) + croston_sba -> tüm tahminler 0 -> SMAPE=2, WAPE=%100."""
+    """Real incident: car_parts (rounding ON in the catalogue) + croston_sba -> all forecasts 0 -> SMAPE=2, WAPE=100 %."""
     ds = make_ds(tmp_path, [saw(40), saw(30)], frequency="monthly", horizon=4)
     on = prepare(ds, RunConfig(method="croston_sba", integer_conversion=True))
     assert on.integer_conversion and any("Rounding to integers is ON" in w and "--integer-conversion off" in w for w in on.warnings)
     off = prepare(ds, RunConfig(method="croston_sba", integer_conversion=False))
     assert not off.integer_conversion and not any("Rounding to integers" in w for w in off.warnings)
-    other = prepare(ds, RunConfig(method="theta", integer_conversion=True))            # aralıklı olmayan yöntemde uyarı yok
+    other = prepare(ds, RunConfig(method="theta", integer_conversion=True))            # no warning for a non-intermittent method
     assert not any("yuvarlama" in w for w in other.warnings)
 
 
 def test_same_second_runs_get_distinct_directories(tmp_path, monkeypatch):
-    """Aynı saniyede başlayan iki koşu aynı klasöre yazıp birbirini ezmemeli."""
+    """Two runs started in the same second must not write to the same folder and overwrite each other."""
     import tsfstudio.runner as R
 
     monkeypatch.setattr(R, "_run_id", lambda label, cfg: "ayni__python-naive__20260101-000000")

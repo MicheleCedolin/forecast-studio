@@ -89,14 +89,14 @@ def test_writer_rejects_bad_names_and_colons(tmp_path):
 def test_timestamps_follow_R_seq_semantics():
     assert list(timestamps("2020-01-01", 3, "monthly").strftime("%Y-%m-%d")) == ["2020-01-01", "2020-02-01", "2020-03-01"]
     assert list(timestamps("2020-01-01", 3, "quarterly").strftime("%Y-%m-%d")) == ["2020-01-01", "2020-04-01", "2020-07-01"]
-    assert list(timestamps("2020-01-02", 2, "weekly").strftime("%Y-%m-%d")) == ["2020-01-02", "2020-01-09"]  # 7 gün, Pazar'a sabitleme yok
+    assert list(timestamps("2020-01-02", 2, "weekly").strftime("%Y-%m-%d")) == ["2020-01-02", "2020-01-09"]  # 7 days, no anchoring to Sunday
     assert str(timestamps("2020-01-01 00:00:00", 2, "half_hourly")[1]) == "2020-01-01 00:30:00"
 
 
 M5_DIR = Path(os.environ.get("TSFSTUDIO_DATA_DIR", "data/tsf"))
 
 
-@pytest.mark.skipif(not (M5_DIR / "m5_item_state_daily_dataset.tsf").is_file(), reason="M5 TSF dosyası yok")
+@pytest.mark.skipif(not (M5_DIR / "m5_item_state_daily_dataset.tsf").is_file(), reason="no M5 TSF file")
 def test_m5_level11_reads_and_roundtrips(tmp_path):
     p = M5_DIR / "m5_item_state_daily_dataset.tsf"
     ds = read_tsf(p)

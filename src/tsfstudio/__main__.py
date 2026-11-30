@@ -2,7 +2,7 @@ import sys
 
 from .cli import main
 
-# Koruma ZORUNLU: Windows'ta çok süreçli çalışma 'spawn' ile ana modülü yeniden içe aktarır; korumasız olsa her işçi
-# komut satırını yeniden çalıştırırdı.
+# The guard is REQUIRED: on Windows, multiprocessing with 'spawn' re-imports the main module; without the guard every
+# worker would run the command line again.
 if __name__ == "__main__":
     sys.exit(main())

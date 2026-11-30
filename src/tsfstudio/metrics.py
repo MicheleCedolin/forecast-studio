@@ -1,28 +1,27 @@
-"""Hata metrikleri.
+"""Error measures.
 
-Tanımlar kullanıcının R kodundan (utils/error_calculator_original.R ve error_calculator.R) birebir
-alınmıştır; yalnızca aşağıdaki NOKTALARDA bilinçli olarak farklıdır (hepsi orijinal R kodunda — python-edition
-dalının `reference/` klasöründe — hataya ya da hizasızlığa yol açıyordu):
+The definitions are taken one to one from the study's R code (utils/error_calculator_original.R and
+error_calculator.R); they differ deliberately only in the POINTS below (each caused an error or a misalignment in the
+original R code, kept in the `reference/` folder of the python-edition branch):
 
-  1. Tanımsız değer (0/0, sıfır ölçek, boş test) seri başına NaN olarak KALIR; MASE'te seriler
-     atılıp vektör kısaltılmaz. Böylece tüm metrik sütunları seri adıyla hizalı kalır.
-     Özetlerde ortalama/medyan yalnızca sonlu değerler üzerinden alınır ve kaç serinin dışarıda
-     kaldığı (`N_excluded`) raporlanır. (Orijinal MASE zaten sonsuz/NA serileri atıyordu.)
-  2. WAPE ve nRMSE'de payda 0 ise sonuç NaN'dır (R'da Inf olur ve `mean(na.rm=TRUE)` özeti Inf yapar).
-  3. MASE'te tahmin/gerçek çifti, NaN içermeyen çiftler üzerinden hizalanır (orijinal ikisini ayrı ayrı
-     süzüp uzunlukları uyuşmaz hale getirebilirdi). NaN içermeyen veride sonuç aynıdır.
-  4. MASE ölçeği: `mean(|diff(train, lag = min(mevsimsellik))|)`; gecikme tamsayıya kesilir
-     (örn. 365,25/7 -> 52), ölçek tanımsızsa lag 1'e düşülür — R kodundaki gibi.
-     `smooth::MASE` eski sürümlerde sonucu 3 haneye yuvarlıyordu; güncel greybox/smooth yuvarlamaz,
-     burada da yuvarlama yoktur (`mase_digits` ile isteğe bağlı açılabilir).
+  1. An undefined value (0/0, zero scale, empty test) STAYS NaN per series; for MASE series are not
+     dropped and the vector is not shortened, so every metric column stays aligned with the series names.
+     Summaries take the mean/median over finite values only and report how many series were left out
+     (`N_excluded`). (The original MASE already dropped infinite/NA series.)
+  2. WAPE and nRMSE are NaN when the denominator is 0 (R gives Inf, and `mean(na.rm=TRUE)` makes the summary Inf).
+  3. For MASE, forecast/actual pairs are aligned over pairs without NaN (the original filtered the two separately
+     and could make their lengths differ). On data without NaN the result is the same.
+  4. MASE scale: `mean(|diff(train, lag = min(seasonality))|)`; the lag is truncated to an integer
+     (e.g. 365.25/7 -> 52) and falls back to lag 1 when the scale is undefined, as in the R code.
+     Old versions of `smooth::MASE` rounded the result to 3 digits; current greybox/smooth do not, and neither
+     does this module (rounding can be switched on with `mase_digits`).
 
-Girdi sözleşmesi: `forecasts` ve `actuals` (n_seri, ufuk) biçiminde; farklı uzunlukta test kümeleri NaN ile
-sağdan doldurulur. `train` her seri için eğitim dizisi (ragged liste).
+Input contract: `forecasts` and `actuals` are (n_series, horizon); test sets of different lengths are padded on
+the right with NaN. `train` holds each series' training array (a ragged list).
 """
 from __future__ import annotations
 
 import warnings
-from dataclasses import dataclass
 from typing import Callable, Sequence
 
 import numpy as np
@@ -31,12 +30,12 @@ import pandas as pd
 from .seasonality import primary_period
 
 ORIGINAL_METRICS = ("SMAPE", "mSMAPE", "MASE", "MAE", "RMSE")
-DEFAULT_METRICS = ORIGINAL_METRICS + ("WAPE", "nRMSE_Mean", "nRMSE_Range")  # error_calculator.R ile aynı küme
-# 2026-11-22: isteğe bağlı ek metrikler (varsayılan kümeyi DEĞİŞTİRMEZ; R çıktısıyla karşılaştırma bozulmasın diye).
-# Tanımlar ve kaynaklar: docs/METRICS.md.
+DEFAULT_METRICS = ORIGINAL_METRICS + ("WAPE", "nRMSE_Mean", "nRMSE_Range")  # the same set as error_calculator.R
+# 2026-11-22: optional further metrics (they do NOT change the default set, so the comparison with R's output holds).
+# Definitions and sources: docs/METRICS.md.
 EXTRA_METRICS = ("RMSSE", "MSE", "MAPE", "MAAPE", "MedAE", "RMSLE", "ME", "PBias")
 ALL_METRICS = DEFAULT_METRICS + EXTRA_METRICS
-_TRAIN_METRICS = ("MASE", "RMSSE")                     # örnek-içi ölçek gerektirenler
+_TRAIN_METRICS = ("MASE", "RMSSE")                     # those that need an in-sample scale
 MSMAPE_EPSILON = 0.1
 
 
@@ -55,7 +54,7 @@ def _check(forecasts, actuals) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _row_nanmean(x: np.ndarray) -> np.ndarray:
-    """R: rowMeans(x, na.rm = TRUE) — tamamı NaN olan satır NaN verir (uyarısız)."""
+    """R: rowMeans(x, na.rm = TRUE); an all-NaN row gives NaN (without a warning)."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         return np.nanmean(x, axis=1)
@@ -97,7 +96,7 @@ def wape(forecasts, actuals) -> np.ndarray:
 
 
 def nrmse_mean(forecasts, actuals) -> np.ndarray:
-    """RMSE / mean(gerçek). Ortalama 0 ise NaN (R: calculate_nrmse_mean)."""
+    """RMSE / mean(actual). NaN when the mean is 0 (R: calculate_nrmse_mean)."""
     f, a = _check(forecasts, actuals)
     r = rmse(f, a)
     with warnings.catch_warnings():
@@ -110,7 +109,7 @@ def nrmse_mean(forecasts, actuals) -> np.ndarray:
 
 
 def nrmse_range(forecasts, actuals) -> np.ndarray:
-    """RMSE / (max-min of gerçek). Aralık 0 ise NaN (R: calculate_nrmse_range)."""
+    """RMSE / (max - min of actual). NaN when the range is 0 (R: calculate_nrmse_range)."""
     f, a = _check(forecasts, actuals)
     r = rmse(f, a)
     with warnings.catch_warnings():
@@ -143,7 +142,7 @@ def mase(
     seasonality: Sequence[float] | float,
     digits: int | None = None,
 ) -> np.ndarray:
-    """Seri başına MASE (Hyndman & Koehler, 2006), ölçek = mevsimsel naif örnek-içi MAE."""
+    """MASE per series (Hyndman & Koehler, 2006); scale = in-sample MAE of the seasonal naive."""
     f, a = _check(forecasts, actuals)
     if len(train) != f.shape[0]:
         raise ValueError(f"the length of train ({len(train)}) does not match the number of series ({f.shape[0]})")
@@ -160,7 +159,7 @@ def mase(
         m = _ratio(err, _mase_scale(tr, lag))
         if np.isnan(m):
             m = _ratio(err, _mase_scale(tr, 1))
-        if np.isfinite(m):                    # Inf/NaN -> NaN bırakılır (özette dışarıda kalır; R vektörden atıyordu)
+        if np.isfinite(m):                    # Inf/NaN -> stays NaN (left out of the summary; R dropped it from the vector)
             out[k] = m
     if digits is not None:
         out = np.round(out, digits)
@@ -168,7 +167,7 @@ def mase(
 
 
 # ---------------------------------------------------------------------------------------------
-# Ek metrikler (2026-11-22). Hepsi seri başına; tanımsız durum NaN (özette N_excluded olarak sayılır).
+# Further metrics (2026-11-22). All per series; an undefined case is NaN (counted as N_excluded in the summary).
 # ---------------------------------------------------------------------------------------------
 def mse(forecasts, actuals) -> np.ndarray:
     f, a = _check(forecasts, actuals)
@@ -176,7 +175,7 @@ def mse(forecasts, actuals) -> np.ndarray:
 
 
 def mape(forecasts, actuals) -> np.ndarray:
-    """100 · mean(|f − a| / |a|). Gerçek değeri 0 olan noktalar tanımsızdır ve dışarıda kalır (Hyndman & Koehler 2006)."""
+    """100 · mean(|f − a| / |a|). Points whose actual value is 0 are undefined and left out (Hyndman & Koehler 2006)."""
     f, a = _check(forecasts, actuals)
     with np.errstate(divide="ignore", invalid="ignore"):
         e = np.abs(f - a) / np.abs(a)
@@ -185,7 +184,7 @@ def mape(forecasts, actuals) -> np.ndarray:
 
 
 def maape(forecasts, actuals) -> np.ndarray:
-    """mean(arctan(|f − a| / |a|)) radyan, [0, π/2] (Kim & Kim 2016). a = 0 ve f ≠ 0 -> π/2; a = f = 0 -> 0."""
+    """mean(arctan(|f − a| / |a|)) in radians, [0, π/2] (Kim & Kim 2016). a = 0 and f ≠ 0 -> π/2; a = f = 0 -> 0."""
     f, a = _check(forecasts, actuals)
     with np.errstate(divide="ignore", invalid="ignore"):
         e = np.arctan(np.abs(f - a) / np.abs(a))          # x/0 -> inf -> arctan = π/2
@@ -201,7 +200,7 @@ def medae(forecasts, actuals) -> np.ndarray:
 
 
 def rmsle(forecasts, actuals) -> np.ndarray:
-    """sqrt(mean((ln(1+f) − ln(1+a))²)). Negatif tahmin/gerçek içeren seri NaN (kırpma yapılmaz; sessiz düzeltme olmasın)."""
+    """sqrt(mean((ln(1+f) − ln(1+a))²)). A series with a negative forecast/actual is NaN (no clipping, so nothing is corrected silently)."""
     f, a = _check(forecasts, actuals)
     with np.errstate(invalid="ignore"):
         bad = np.nansum((f < 0) | (a < 0), axis=1) > 0
@@ -211,7 +210,7 @@ def rmsle(forecasts, actuals) -> np.ndarray:
 
 
 def me(forecasts, actuals) -> np.ndarray:
-    """Ortalama hata, mean(f − a): pozitif = aşırı tahmin (yanlılık)."""
+    """Mean error, mean(f − a): positive = over-forecast (bias)."""
     f, a = _check(forecasts, actuals)
     return _row_nanmean(f - a)
 
@@ -229,10 +228,10 @@ def pbias(forecasts, actuals) -> np.ndarray:
 
 
 def rmsse(forecasts, actuals, train: Sequence[np.ndarray]) -> np.ndarray:
-    """RMSSE (M5; Makridakis, Spiliotis & Assimakopoulos 2022): sqrt(mean(e²) / mean((y_t − y_{t−1})², örnek içi)).
+    """RMSSE (M5; Makridakis, Spiliotis & Assimakopoulos 2022): sqrt(mean(e²) / mean((y_t − y_{t−1})², in sample)).
 
-    Ölçek tüm eğitim kısmı üzerinden alınır. M5 resmi tanımında ölçek ilk sıfır olmayan satıştan başlar; bu fark
-    yalnızca başında sıfırlar olan serileri etkiler (docs/METRICS.md). Ölçek 0 -> NaN."""
+    The scale is taken over the whole training part. In the official M5 definition it starts at the first non-zero
+    sale; the difference affects only series with leading zeros (docs/METRICS.md). Scale 0 -> NaN."""
     f, a = _check(forecasts, actuals)
     if len(train) != f.shape[0]:
         raise ValueError(f"the length of train ({len(train)}) does not match the number of series ({f.shape[0]})")
@@ -250,7 +249,7 @@ def rmsse(forecasts, actuals, train: Sequence[np.ndarray]) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------------------------
-# Toplu hesap + özet + Excel
+# Batch computation + summary + Excel
 # ---------------------------------------------------------------------------------------------
 _SIMPLE: dict[str, Callable] = {
     "SMAPE": smape, "mSMAPE": msmape, "MAE": mae, "RMSE": rmse,
@@ -268,7 +267,7 @@ def compute_error_table(
     metrics: Sequence[str] = DEFAULT_METRICS,
     mase_digits: int | None = None,
 ) -> pd.DataFrame:
-    """Seri başına metrik tablosu (satır = seri, sütun = metrik)."""
+    """Metric table per series (row = series, column = metric)."""
     f, a = _check(forecasts, actuals)
     unknown = [m for m in metrics if m not in _TRAIN_METRICS and m not in _SIMPLE]
     if unknown:
@@ -286,7 +285,7 @@ def compute_error_table(
 
 
 def summarize(per_series: pd.DataFrame) -> pd.DataFrame:
-    """Metrik başına Mean/Median (yalnızca sonlu değerler) ile geçerli/dışarıda kalan seri sayıları."""
+    """Mean/Median per metric (finite values only) with the numbers of valid and left-out series."""
     rows = []
     for m in per_series.columns:
         v = per_series[m].to_numpy(dtype=np.float64)
@@ -307,7 +306,7 @@ def write_metrics_xlsx(
     summary: pd.DataFrame,
     run_info: dict | None = None,
 ) -> None:
-    """Orijinal R çıktısıyla aynı sayfa adları (Errors_Per_Series, Summary) + Run_Info."""
+    """The same sheet names as the original R output (Errors_Per_Series, Summary) + Run_Info."""
     with pd.ExcelWriter(path, engine="xlsxwriter") as xw:
         per_series.reset_index().to_excel(xw, sheet_name="Errors_Per_Series", index=False)
         summary.to_excel(xw, sheet_name="Summary", index=False)

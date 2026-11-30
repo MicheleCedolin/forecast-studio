@@ -179,6 +179,32 @@ def _cmd_run(a) -> int:
     return 0
 
 
+def _csv_items(values) -> list[str]:
+    """--x a,b --x c  ->  [a, b, c]"""
+    return [v.strip() for item in (values or []) for v in str(item).split(",") if v.strip()]
+
+
+def _cmd_reconcile(a) -> int:
+    from . import hierarchy as HY
+    from .engines.registry import get_engine
+    from .runner import RunError
+
+    ds, cfg, _ = _load_for_run(a)
+    methods = tuple(_csv_items(a.rec)) or HY.METHODS
+    try:
+        out = HY.run(ds, cfg, _csv_items(a.levels), methods, engine=get_engine(cfg.engine), dataset_id=a.dataset,
+                     progress=lambda st, d, t: print(f"[{st}] {d}/{t}", flush=True))
+    except RunError as exc:
+        print("ERROR:", exc)
+        return 2
+    print(f"\nDone -> {out['run_dir']}")
+    s = out["summary"]
+    print(s[s["level"] == "all"].to_string(index=False, float_format=lambda x: f"{x:.4f}"))
+    for w in out["manifest"]["warnings"]:
+        print("WARNING:", w)
+    return 0
+
+
 def _cmd_engines(a) -> int:
     from .engines import cpp_engine as CE
     from .engines.registry import engine_status
@@ -303,7 +329,9 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("doctor", help="environment check + quick live test of every method")
     sp.add_argument("--data-dir", default=None)
     sp.set_defaults(fn=_cmd_doctor)
-    for name, fn, helptext in (("estimate", _cmd_estimate, "memory/time estimate"), ("run", _cmd_run, "run a model")):
+    for name, fn, helptext in (("estimate", _cmd_estimate, "memory/time estimate"), ("run", _cmd_run, "run a model"),
+                               ("reconcile", _cmd_reconcile, "hierarchical reconciliation: base forecasts on every level of a "
+                                "hierarchy built from attribute columns, reconciled (bu, td, ols, wls_struct, mint_shrink)")):
         sp = sub.add_parser(name, help=helptext)
         g = sp.add_mutually_exclusive_group(required=True)
         g.add_argument("--dataset", help="catalogue id (e.g. nn5_weekly)")
@@ -327,6 +355,11 @@ def main(argv: list[str] | None = None) -> int:
         sp.set_defaults(fn=fn)
         if name == "estimate":
             sp.add_argument("--probe", action="store_true", help="measure the time by making a small trial run")
+        elif name == "reconcile":
+            sp.add_argument("--levels", action="append", required=True,
+                            help="comma list of attribute columns, one level each; join columns with * for a grouped level "
+                                 "(e.g. --levels state_id,store_id,cat_id*state_id)")
+            sp.add_argument("--rec", action="append", help="comma list of reconciliation methods (default: all)")
         else:
             sp.add_argument("--yes", action="store_true", help="skip the long-run confirmation")
     a = p.parse_args(argv)

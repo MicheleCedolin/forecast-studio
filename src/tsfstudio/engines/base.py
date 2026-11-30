@@ -9,27 +9,27 @@ from typing import Callable, Literal
 import numpy as np
 
 Task = Literal["local", "global"]
-ProgressFn = Callable[[str, int, int], None]  # (aşama, tamamlanan, toplam)
+ProgressFn = Callable[[str, int, int], None]  # (stage, done, total)
 
 
 class EngineError(RuntimeError):
-    """Motor çalışırken hata (ayrıntı mesajda)."""
+    """An error while the engine runs (details in the message)."""
 
 
 class EngineCancelled(EngineError):
-    """Kullanıcı işi iptal etti."""
+    """The user cancelled the job."""
 
 
 @dataclass
 class EngineJob:
     task: Task
     method: str
-    train: list[np.ndarray]                 # eğitim serileri (NaN içermez)
-    horizon: int                            # en büyük ufuk
+    train: list[np.ndarray]                 # training series (no NaN)
+    horizon: int                            # largest horizon
     seasonality: tuple[float, ...]
-    horizons: list[int] | None = None       # seri başına ufuk (yoksa hepsi `horizon`)
+    horizons: list[int] | None = None       # horizon per series (all `horizon` if None)
     integer_conversion: bool = False
-    lag: int | None = None                  # yalnızca global modeller
+    lag: int | None = None                  # global models only
     params: dict = field(default_factory=dict)
     seed: int = 1
     workers: int = 1
@@ -50,10 +50,10 @@ class EngineJob:
 
 @dataclass
 class EngineResult:
-    forecasts: np.ndarray                   # (n_seri, horizon); kısa ufuklu serilerde sağı NaN
+    forecasts: np.ndarray                   # (n_series, horizon); NaN on the right for series with a shorter horizon
     elapsed_sec: float
     fallbacks: list[dict] = field(default_factory=list)   # {"index": int, "message": str}
-    na_replaced: int = 0                    # NA -> 0 yapılan tahmin sayısı (orijinal davranış)
+    na_replaced: int = 0                    # number of forecasts set from NA to 0 (original behaviour)
     versions: dict = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
 
@@ -71,7 +71,7 @@ class Engine(ABC):
 
     @abstractmethod
     def available(self) -> tuple[bool, str]:
-        """(kullanılabilir mi, açıklama/sürüm)."""
+        """(available?, description/version)."""
 
     @abstractmethod
     def run(self, job: EngineJob, progress: ProgressFn | None = None,
