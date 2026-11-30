@@ -37,10 +37,10 @@ Windows SmartScreen may warn about an unsigned program the first time ("More inf
   otherwise the package stays unsigned. Every package lists its executable files and their signatures in `BINARIES.txt`.
 - **Microsoft Store (MSIX):** `make_msix.py` turns the finished app folder into `ForecastStudio-X.Y.Z-x64.msix` with
   `msix/AppxManifest.xml` and `makeappx.exe` (Windows SDK). The package is unsigned; the Store signs it on publication.
-  Its identity comes from Partner Center (the app's Product identity) through the repository variables
-  `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER` and `MSIX_PUBLISHER_DISPLAY_NAME`; without them a `-test` package with a
-  placeholder identity is built. Every workflow run keeps the `.msix` as the artifact `ForecastStudio-msix` (30 days);
-  it is uploaded to Partner Center by hand. Installed from the Store, the app folder is read-only, so the launcher
+  Its identity is the app's Product identity in Partner Center (Store ID 9MZMK7995VGT, publisher Michele Cedolin),
+  written in `make_msix.py`. Every workflow run keeps the `.msix` as the artifact `ForecastStudio-msix` (30 days); it
+  is uploaded to Partner Center by hand. For a Store upload, run the workflow by hand with the version (e.g. `v0.2.0`;
+  the MSIX version becomes 0.2.0.0, and each upload needs a higher one). Installed from the Store, the app folder is read-only, so the launcher
   writes runs and uploads to `%LOCALAPPDATA%\ForecastStudio` (it does the same for any read-only folder, e.g. Program Files).
 
 ## Publishing a release (no manual upload)
