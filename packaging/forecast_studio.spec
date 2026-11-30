@@ -62,6 +62,34 @@ HEAVY_EXCLUDES = [
 EXCLUDES = ["tkinter", "matplotlib", "IPython", "jupyter", "jupyter_client", "jupyter_core", "ipykernel", "notebook",
             "pytest", "_pytest"] + HEAVY_EXCLUDES
 
+# Icon and Windows version resource (Properties > Details of ForecastStudio.exe). FS_VERSION is set by the workflow
+# from the release tag (v0.2.0 -> 0.2.0); local and manual builds read 0.0.0.
+import re
+
+from PyInstaller.utils.win32.versioninfo import (FixedFileInfo, StringFileInfo, StringStruct, StringTable,
+                                                 VarFileInfo, VarStruct, VSVersionInfo)
+
+ICON = Path(SPECPATH).resolve() / "assets" / "ForecastStudio.ico"
+_ver = re.match(r"v?(\d+)\.(\d+)\.(\d+)", os.environ.get("FS_VERSION", ""))
+_nums = tuple(int(x) for x in _ver.groups()) + (0,) if _ver else (0, 0, 0, 0)
+_vstr = ".".join(str(n) for n in _nums)
+VERSION = VSVersionInfo(
+    ffi=FixedFileInfo(filevers=_nums, prodvers=_nums),
+    kids=[
+        StringFileInfo([StringTable("040904B0", [
+            StringStruct("CompanyName", "Michele Cedolin"),
+            StringStruct("FileDescription", "Forecast Studio"),
+            StringStruct("FileVersion", _vstr),
+            StringStruct("InternalName", "ForecastStudio"),
+            StringStruct("LegalCopyright", "Copyright (C) 2026 Michele Cedolin and the Forecast Studio authors. GPL-3.0-or-later."),
+            StringStruct("OriginalFilename", "ForecastStudio.exe"),
+            StringStruct("ProductName", "Forecast Studio"),
+            StringStruct("ProductVersion", _vstr),
+        ])]),
+        VarFileInfo([VarStruct("Translation", [0x0409, 1200])]),
+    ],
+)
+
 a = Analysis(
     ["launcher.py"],
     pathex=["../src"],
@@ -72,5 +100,6 @@ a = Analysis(
     noarchive=False,
 )
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="ForecastStudio", console=True, upx=False)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="ForecastStudio", console=True, upx=False,
+          icon=str(ICON), version=VERSION)
 coll = COLLECT(exe, a.binaries, a.datas, name="ForecastStudio", upx=False)
