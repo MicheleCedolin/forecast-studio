@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tsfstudio"
-version = "0.1.1"
+version = "0.2.0"
 description = "Forecast Studio (desktop edition): run forecasting models on TSF datasets with the C++ engine and get error measures and analysis outputs"
 requires-python = ">=3.10"
 dependencies = [
