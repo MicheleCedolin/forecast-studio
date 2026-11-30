@@ -1,6 +1,6 @@
 """Finish the PyInstaller output into the release folder and zip it.
 
-    python packaging/make_dist.py --dist dist/ForecastStudio --version v0.1.1 --out dist [--data-cache build/datasets]
+    python packaging/make_dist.py --dist dist/ForecastStudio --version v0.2.0 --out dist [--data-cache build/datasets]
 
 Adds README.txt (from packaging/README_dist.txt) and every catalogue dataset of at most 10 MB (28 files, about 36 MB;
 owner's decision, 29 Nov 2026) to data/tsf, so they work out of the box. The nine files of web/data are copied from there;
@@ -81,7 +81,7 @@ def bundle_datasets(dst: Path, cache: Path = DEFAULT_CACHE, max_bytes: int | Non
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dist", required=True, help="PyInstaller output folder (contains ForecastStudio.exe)")
-    ap.add_argument("--version", required=True, help="e.g. v0.1.1 or 0.1.1")
+    ap.add_argument("--version", required=True, help="e.g. v0.2.0 or 0.2.0")
     ap.add_argument("--out", required=True, help="folder for the zip")
     ap.add_argument("--data-cache", default=str(DEFAULT_CACHE), help="folder that keeps the downloaded datasets between builds")
     a = ap.parse_args()
