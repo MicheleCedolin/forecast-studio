@@ -47,4 +47,9 @@ $out = Join-Path $web "tsfcore.js"
 Write-Host "linking $out"
 cmd /c "em++ -O3 -fexceptions $($objects -join ' ') -o `"$out`" -sMODULARIZE=1 -sEXPORT_NAME=createTsfCore -sENVIRONMENT=web,worker,node -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sEXPORTED_FUNCTIONS=$exports -sEXPORTED_RUNTIME_METHODS=$runtime"
 if ($LASTEXITCODE -ne 0) { throw "linking failed" }
+# the licence texts the page links to (pages.yml does the same)
+Copy-Item (Join-Path $root "LICENSE") (Join-Path $web "LICENSE.txt") -Force
+Copy-Item (Join-Path $root "NOTICE") (Join-Path $web "NOTICE.txt") -Force
+New-Item -ItemType Directory -Force (Join-Path $web "licenses") | Out-Null
+Copy-Item (Join-Path $root "licenses\*") (Join-Path $web "licenses") -Recurse -Force
 Get-ChildItem $web -Filter "tsfcore.*" | ForEach-Object { Write-Host ("Built: {0} ({1:N0} KB)" -f $_.FullName, ($_.Length / 1KB)) }
