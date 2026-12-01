@@ -117,7 +117,8 @@ def _load_for_run(a):
     cfg = RunConfig(engine=a.engine, task=a.task, method=a.method, horizon=a.horizon, lag=a.lag,
                     missing_policy=a.missing_policy, params=_parse_params(a.param), seed=a.seed, workers=a.workers,
                     max_series=a.max_series, output_dir=a.out, force=a.force,
-                    integer_conversion={"auto": None, "on": True, "off": False}[a.integer_conversion])
+                    integer_conversion={"auto": None, "on": True, "off": False}[a.integer_conversion],
+                    xreg_path=getattr(a, "xreg", None))
     return ds, cfg, entry
 
 
@@ -178,6 +179,27 @@ def _cmd_run(a) -> int:
     print(f"\nDone -> {res.run_dir}")
     print(res.summary.to_string(index=False, float_format=lambda x: f"{x:.4f}"))
     for w in res.manifest["warnings"]:
+        print("WARNING:", w)
+    return 0
+
+
+def _cmd_reconcile(a) -> int:
+    from . import hierarchy as HY
+    from .engines.registry import get_engine
+    from .runner import RunError
+
+    ds, cfg, _ = _load_for_run(a)
+    methods = tuple(_csv_list(a.rec)) or HY.METHODS
+    try:
+        out = HY.run(ds, cfg, _csv_list(a.levels), methods, engine=get_engine(cfg.engine), dataset_id=a.dataset,
+                     progress=lambda st, d, t: print(f"[{st}] {d}/{t}", flush=True))
+    except RunError as exc:
+        print("ERROR:", exc)
+        return 2
+    print(f"\nDone -> {out['run_dir']}")
+    s = out["summary"]
+    print(s[s["level"] == "all"].to_string(index=False, float_format=lambda x: f"{x:.4f}"))
+    for w in out["manifest"]["warnings"]:
         print("WARNING:", w)
     return 0
 
@@ -250,6 +272,7 @@ def _cmd_engines(a) -> int:
 def _doctor_engine(eng, train, versions_out: dict, train_intermittent=None) -> int:
     from .engines import EngineJob
     from .engines.py_sf import INTERMITTENT
+    from .xreg import XREG_METHODS
 
     bad = 0
     ok, msg = eng.available()
@@ -261,8 +284,11 @@ def _doctor_engine(eng, train, versions_out: dict, train_intermittent=None) -> i
         for m in methods:
             try:
                 tr = train_intermittent if (train_intermittent is not None and m in INTERMITTENT) else train
+                xr = None
+                if m in XREG_METHODS:            # a synthetic regressor: a 0/1 pattern every 4 steps, training part + horizon
+                    xr = [((np.arange(len(t) + 6) % 4) == 0).astype(float).reshape(-1, 1) for t in tr]
                 r = eng.run(EngineJob(task=task, method=m, train=tr, horizon=6, seasonality=(12.0,),
-                                      lag=12 if task == "global" else None))
+                                      lag=12 if task == "global" else None, xreg=xr, xreg_names=("pattern",) if xr else ()))
                 fin = bool(np.isfinite(r.forecasts).all())
                 note = f"fallback={len(r.fallbacks)}" + ("" if fin else " | NON-FINITE VALUE")
                 if r.fallbacks:
@@ -644,7 +670,9 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("doctor", help="environment check + quick live R test")
     sp.add_argument("--data-dir", default=None)
     sp.set_defaults(fn=_cmd_doctor)
-    for name, fn, helptext in (("estimate", _cmd_estimate, "memory/time estimate"), ("run", _cmd_run, "run a model")):
+    for name, fn, helptext in (("estimate", _cmd_estimate, "memory/time estimate"), ("run", _cmd_run, "run a model"),
+                               ("reconcile", _cmd_reconcile, "hierarchical reconciliation: base forecasts on every level of a "
+                                "hierarchy built from attribute columns, reconciled (bu, td, ols, wls_struct, mint_shrink)")):
         sp = sub.add_parser(name, help=helptext)
         g = sp.add_mutually_exclusive_group(required=True)
         g.add_argument("--dataset", help="catalogue id (e.g. nn5_weekly)")
@@ -663,11 +691,17 @@ def main(argv: list[str] | None = None) -> int:
         sp.add_argument("--integer-conversion", choices=("auto", "on", "off"), default="auto",
                         help="round forecasts to integers: auto = the value in the catalogue (ON for count data such as car_parts and M5)")
         sp.add_argument("--seed", type=int, default=1)
+        sp.add_argument("--xreg", default=None, help="external regressors CSV for arima_xreg (default: <data stem>.xreg.csv next to the data)")
         sp.add_argument("--out", default=None, help="output folder (default: $TSFSTUDIO_RUNS_DIR or ./runs)")
         sp.add_argument("--force", action="store_true", help="override the memory block (not recommended)")
         sp.set_defaults(fn=fn)
         if name == "estimate":
             sp.add_argument("--probe", action="store_true", help="measure the time by making a small trial run")
+        elif name == "reconcile":
+            sp.add_argument("--levels", action="append", required=True,
+                            help="comma list of attribute columns, one level each; join columns with * for a grouped level "
+                                 "(e.g. --levels state_id,store_id,cat_id*state_id)")
+            sp.add_argument("--rec", action="append", help="comma list of reconciliation methods (default: all)")
         else:
             sp.add_argument("--yes", action="store_true", help="skip the long-run confirmation")
     sp = sub.add_parser("sweep", help="batch (HPC): all chosen datasets x methods, with times and per-series outputs")

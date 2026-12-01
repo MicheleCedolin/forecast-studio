@@ -423,6 +423,23 @@ MODELS: dict[str, dict] = {
         "refs": ["hyndman2008", "fpp3"],
         "cost": "NN5 weekly, 111 series: 10 s in R.",
     },
+    "arima_xreg": {
+        "name": "ARIMA with external regressors", "group": "yerel", "task": "local",
+        "summary": "Regression on your own explanatory variables (prices, promotions, holidays, …) with ARIMA errors.",
+        "how": "The series is regressed on the external regressors and the remaining errors are modelled by auto ARIMA (seasonal "
+               "first, non-seasonal if that fails). The regressors come from a CSV file next to the data, <data name>.xreg.csv, "
+               "with a date column, an optional series_name column (empty = every series) and one column per regressor.",
+        "use": "When you know what drives the series and its values for the forecast period (planned prices, a promotion "
+               "calendar, public holidays).",
+        "caution": "Needs a regressor value for every training date and for the whole forecast horizon. A test run takes the horizon's "
+                   "regressor values as known; if they are forecasts themselves, the accuracy shown is optimistic. Regressors "
+                   "that are constant over the training part are left out.",
+        "engines": {PY: "statsforecast AutoARIMA with X / X_future; follows R's auto.arima(xreg = X)."},
+        "params": [P("arima_max_season", "Largest seasonal period", "int", 200,
+                     "If the period exceeds this value the ARIMA errors are non-seasonal.", min=2, max=2000, engines=(PY,), advanced=True)],
+        "refs": ["hyndman2008", "fpp3"],
+        "cost": "About the cost of Auto ARIMA.",
+    },
     # ---------------------------------------------------------------- intermittent demand (Python only)
     "croston_classic": {
         "name": "Croston (classic)", "group": "aralikli", "task": "local",

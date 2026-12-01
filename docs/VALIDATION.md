@@ -1,5 +1,30 @@
 # Validation
 
+## 0. Tolerance policy
+
+Every comparison of a port with its reference uses one of four tiers. The tier follows from how the two computations
+differ, never from how close they happened to come. A test states its tier in its docstring and uses that tier's bound.
+
+| Tier | When | Bound on the relative difference of forecasts |
+|:--|:--|:--|
+| A. Same arithmetic | closed forms and fixed recursions: naive family, theta, STL, loess, tslm, the measures, catch22, WebAssembly against native for these | ≤ 1e-12 (most are bit for bit) |
+| B. Same optimiser | the reference's optimiser is ported line by line (R's Nelder-Mead, L-BFGS-B, BFGS; statsforecast's routines): ETS, ARIMA, TBATS/BATS, DHR, bagged ETS, thief, MAPA | ≤ 1e-10 (1e-9 where the docstring explains a longer chain, e.g. many refits) |
+| C. Different stopping rule or summation order | the same model fitted by a different minimiser or with a different reduction order: SES/Theta (Brent, xatol 1e-10) against scipy, nnetar across C libraries | ≤ 1e-6 |
+| D. Different implementation | the reference library implements the method differently (e.g. Python engine TBATS, Croston variants in R): forecasts are not compared | model choice, fallback count and mean MASE within 1 % (`tools/compare_engines.py`) |
+
+Rules:
+
+* **Validated tool chains.** Tiers A and B hold for the tool chains the references were checked on: Windows with MinGW-w64
+  GCC (WinLibs / MSYS2 UCRT64, as `cpp/build.ps1` and the Windows CI job use) and Ubuntu 24.04 with GCC 13 / glibc 2.39
+  (the Linux CI job is pinned to it). A newer compiler or C library can move the last bits of `exp`, `log` or `hypot`;
+  on ubuntu-latest (GCC 15) 19 checks differed at 1e-12 to 1e-9.
+* **No global loosening.** When a single series cannot meet its tier on some platform, the test names that series and
+  platform in a dictionary with the reason next to it (example: `TEMPORAL_LIBM_SENSITIVE` in `tests/test_cpp_engine.py`,
+  section 2c below), gives it the next tier's bound, and keeps the tier bound for every other series.
+* **A failure on a new tool chain is investigated before it is accepted.** Find the first diverging step (usually an
+  optimiser accepting a different trial point). Accept a named exception only if the cause is the C library or compiler
+  and not the port, and record it here.
+
 ## 1. Metrics — against the user's real R outputs (done)
 For NN5 weekly (111 series, training 105, horizon 8) and NN5 daily (111 series, training 735, horizon 56), the user's R error
 files (`smape, msmape, mase, mae, rmse`; per series) against `tsfstudio.metrics`:

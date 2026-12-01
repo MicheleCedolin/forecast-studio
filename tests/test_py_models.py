@@ -1,4 +1,4 @@
-"""py_models: R `forecast` basit modellerinin numpy karşılıkları (birim testleri)."""
+"""py_models: numpy counterparts of the simple R `forecast` models (unit tests)."""
 import numpy as np
 import pytest
 from scipy.optimize import minimize_scalar
@@ -15,8 +15,8 @@ def test_r_frequency_is_floor_of_max():
 def test_naive_and_snaive_phase():
     y = np.arange(1.0, 11.0)                      # 1..10
     np.testing.assert_array_equal(M.naive(y, 3), [10, 10, 10])
-    np.testing.assert_array_equal(M.snaive(y, 5, 4), [7, 8, 9, 10, 7])      # mevsim 4: son 4 değer tekrarlanır
-    np.testing.assert_array_equal(M.snaive(y[:3], 2, 4), [3, 3])            # seri m'den kısa -> naif
+    np.testing.assert_array_equal(M.snaive(y, 5, 4), [7, 8, 9, 10, 7])      # season 4: the last 4 values repeat
+    np.testing.assert_array_equal(M.snaive(y[:3], 2, 4), [3, 3])            # series shorter than m -> naive
 
 
 def test_ses_profile_matches_brute_force_recursion():
@@ -44,7 +44,7 @@ def test_ses_constant_and_random_walk_limits():
     assert lvl == 7.0
     rw = np.cumsum(np.random.default_rng(1).normal(0, 1, 400))
     alpha, level = M.ses_fit(rw)
-    assert alpha > 0.7 and abs(level - rw[-1]) < 1.0           # rassal yürüyüşte alfa ~ 1, düzey ~ son değer
+    assert alpha > 0.7 and abs(level - rw[-1]) < 1.0           # random walk: alpha ~ 1, level ~ last value
 
 
 def test_acf_matches_definition():
@@ -60,7 +60,7 @@ def test_multiplicative_decompose_recovers_seasonal_figure():
     t = np.arange(40)
     y = (100 + 2 * t) * figure[t % m]
     seas = M._decompose_multiplicative(y, m)
-    np.testing.assert_allclose(seas[:m], figure, rtol=5e-3)   # klasik ayrıştırma eğilim varlığında küçük sapma verir
+    np.testing.assert_allclose(seas[:m], figure, rtol=5e-3)   # classical decomposition deviates a little when there is a trend
     assert seas.shape == y.shape
 
 
@@ -78,7 +78,7 @@ def test_theta_seasonal_branch_keeps_seasonal_shape():
     m, t = 7, np.arange(210)
     y = (50 + 0.05 * t) * (1 + 0.4 * np.sin(2 * np.pi * t / m)) + rng.normal(0, 0.3, len(t))
     f = M.theta_forecast(y, 14, m)
-    # tahmin haftalık deseni sürdürmeli: 7 adım arayla aynı yönde değişim
+    # the forecast must keep the weekly pattern: changes in the same direction 7 steps apart
     assert np.corrcoef(f[:7], f[7:])[0, 1] > 0.99
     assert np.corrcoef(f[:7], y[-7:])[0, 1] > 0.9
 

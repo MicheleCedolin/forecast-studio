@@ -1,8 +1,8 @@
-"""R motoru iş protokolü testleri.
+"""Tests of the R engine's job protocol.
 
-Gerçek R bu ortamda yoktur; bu testler `Rscript` yerine protokolü taklit eden bir betik (stub) kullanır.
-Doğrulananlar: job.json/series.bin yazımı, sütun-ana tahmin okuma, yedek/NA sayaçları, ilerleme geri çağrısı,
-hata ve çökme mesajları, iptal. Gerçek R işçisi `tests/test_r_engine_live.py` ile Docker içinde sınanır.
+These tests need no R: a stub script that imitates the protocol stands in for `Rscript`.
+Checked: writing job.json/series.bin, reading column-major forecasts, fallback/NA counters, the progress callback,
+error and crash messages, cancellation. The real R worker is tested by `tests/test_r_engine_live.py` (Docker).
 """
 import json
 import os
@@ -90,7 +90,7 @@ def test_unavailable_when_rscript_missing(tmp_path, monkeypatch):
 def test_roundtrip_column_major_and_counters(engine):
     seen = []
     res = engine.run(job(), progress=lambda s, d, t: seen.append((s, d, t)))
-    np.testing.assert_allclose(res.forecasts, [[3.5] * 3, [40.4] * 3])      # sütun-ana düzen doğru çözülüyor
+    np.testing.assert_allclose(res.forecasts, [[3.5] * 3, [40.4] * 3])      # the column-major layout is decoded correctly
     assert res.forecasts.shape == (2, 3)
     assert res.fallbacks == [{"index": 1, "message": "ets: stub hatasi"}]
     assert res.na_replaced == 2 and res.elapsed_sec == 1.5

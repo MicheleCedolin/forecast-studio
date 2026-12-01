@@ -1,4 +1,4 @@
-"""Monash .tsf yazıcı (ASCII, `\\n` satır sonu; eksik değer `?`)."""
+"""Monash .tsf writer (ASCII, `\\n` line ends; missing value `?`)."""
 from __future__ import annotations
 
 import re
@@ -50,7 +50,7 @@ def write_tsf(
     equal_length: bool,
     comments: Sequence[str] = (),
 ) -> Path:
-    """Düşük seviyeli yazıcı. `attr_rows[i]` ve `values[i]` aynı seriye aittir."""
+    """Low-level writer. `attr_rows[i]` and `values[i]` belong to the same series."""
     path = Path(path)
     for name, typ in attributes:
         if not _NAME_RE.match(name):
@@ -79,7 +79,7 @@ def write_tsf(
 
 
 def write_dataset(path: str | Path, ds: TSFDataset, comments: Sequence[str] | None = None) -> Path:
-    """Okunmuş bir TSFDataset'i yeniden yazar (tam geri dönüşüm testi için)."""
+    """Writes a TSFDataset that was read back out (for the round-trip test)."""
     h = ds.header
     rows = ds.attrs.itertuples(index=False, name=None)
     return write_tsf(
