@@ -1,6 +1,6 @@
 schema: 1
-source_note: lag/ufuk/tamsayı dönüşümü/yöntem listeleri kullanıcının fixed_horizon.R ve deep_learning_experiments.py dosyalarından
-  çıkarıldı; lag_origin=suggested olanlar çalışmada yoktur.
+source_note: lag, horizon, integer conversion and method lists were taken from the study's fixed_horizon.R and
+  deep_learning_experiments.py; entries with lag_origin=suggested are not in the study.
 datasets:
 - id: aus_elecdemand
   file: australian_electricity_demand_dataset.tsf

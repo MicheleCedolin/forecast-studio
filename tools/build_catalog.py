@@ -1,12 +1,12 @@
-"""catalog.yaml üretici (tek seferlik, izlenebilirlik için depoda tutulur).
+"""Builds catalog.yaml (run once; kept in the repository for traceability).
 
 Girdiler
-  * reference/experiments/fixed_horizon.R            -> lag, ufuk, tamsayı dönüşümü, yerel/global yöntem listesi
-  * reference/experiments/deep_learning_experiments.py -> derin model listesi (ve lag/ufuk çapraz kontrolü)
-  * DRIVE_FILES (aşağıda)                            -> Drive `tsf_data` klasöründeki gerçek dosya adları/boyutları
-Çıktı: src/tsfstudio/data/catalog.yaml
+  * reference/experiments/fixed_horizon.R            -> lag, horizon, integer conversion, local/global method lists
+  * reference/experiments/deep_learning_experiments.py -> deep model list (and a cross-check of lag/horizon)
+  * DRIVE_FILES (aşağıda)                            -> real file names/sizes of the Drive `tsf_data` folder
+Output: src/tsfstudio/data/catalog.yaml
 
-Kullanım: python3 -I tools/build_catalog.py
+Usage: python3 -I tools/build_catalog.py
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# (dosya adı, bayt, paket) — Drive `tsf_data` (main) ve `tsf_data/not used` (extra) dökümünden
+# (file name, bytes, package) from the listing of Drive `tsf_data` (main) and `tsf_data/not used` (extra)
 DRIVE_FILES = [
     ("traffic_hourly_dataset.tsf", 103476945, "main"), ("nn5_daily_dataset_without_missing_values.tsf", 1479606, "main"),
     ("m4_weekly_dataset.tsf", 2736081, "main"), ("m4_hourly_dataset.tsf", 1688095, "main"),
@@ -89,7 +89,7 @@ def source_fields(file: str) -> dict:
     return {"source_url": url, "source_note": why}
 
 
-# M5 (bu çalışmada üretildi; boyutlar m5_tsf/out ile aynı)
+# M5 (made in this work; sizes as in m5_tsf/out)
 M5_FILES = [("m5_daily_dataset.tsf", 99129403), ("m5_item_state_daily_dataset.tsf", 31992314)]
 
 DOMAIN = {
@@ -143,7 +143,7 @@ def extras(extra: list[str]):
     key = index = None
     horizon = None
     integer = False
-    # sıra: key, index, horizon, integer_conversion
+    # order: key, index, horizon, integer_conversion
     if len(extra) >= 1 and extra[0] != "NULL":
         key = extra[0].strip('"')
     if len(extra) >= 2 and extra[1] != "NULL":
@@ -177,16 +177,16 @@ def main():
             continue
         size, grp = file_info[ref_file]
         seen_files.add(ref_file)
-        # yerel/global/derin ayarları çapraz kontrol et
+        # cross-check the local/global/deep settings
         ex_sets = {tuple(map(str, extras(e)[:4])) for (_, e) in loc.get(ds_id, {}).values()}
         ex_sets |= {tuple(map(str, extras(e)[:4])) for (_, _, e) in glo.get(ds_id, {}).values()}
         if len(ex_sets) > 1:
-            problems.append(f"{ds_id}: yerel/global çağrılarda farklı key/index/ufuk/tamsayı: {ex_sets}")
+            problems.append(f"{ds_id}: different key/index/horizon/integer in the local/global calls: {ex_sets}")
         ex = (next(iter(loc[ds_id].values()))[1] if ds_id in loc else next(iter(glo[ds_id].values()))[2])
         key, index, horizon, integer = extras(ex)
         lags = {v[0] for v in glo.get(ds_id, {}).values()}
         if len(lags) != 1:
-            problems.append(f"{ds_id}: global lag tutarsız/yok: {lags}")
+            problems.append(f"{ds_id}: global lag inconsistent/missing: {lags}")
         lag = next(iter(lags)) if lags else None
         dl_lags = {v[0] for v in dl.get(ds_id, {}).values()}
         if dl_lags and dl_lags != lags:
@@ -207,7 +207,7 @@ def main():
             "deep_methods": sorted(dl.get(ds_id, {}), key=["feed_forward", "deepar", "nbeats", "wavenet", "transformer"].index),
             **source_fields(ref_file),
         })
-    # çalışmada kullanılmamış ama elimizdeki dosyalar
+    # files we have that the study did not use
     for name, size, grp in DRIVE_FILES:
         if name in seen_files:
             continue
@@ -229,14 +229,14 @@ def main():
         })
     out = {
         "schema": 1,
-        "source_note": ("lag/ufuk/tamsayı dönüşümü/yöntem listeleri kullanıcının fixed_horizon.R ve "
-                        "deep_learning_experiments.py dosyalarından çıkarıldı; lag_origin=suggested olanlar çalışmada yoktur."),
+        "source_note": ("lag, horizon, integer conversion and method lists were taken from the study's fixed_horizon.R and "
+                        "deep_learning_experiments.py; entries with lag_origin=suggested are not in the study."),
         "datasets": sorted(entries, key=lambda e: (e["bundle"], e["id"])),
         "referenced_but_not_bundled": [m | source_fields(m["file"]) for m in missing],
     }
     dst = ROOT / "src/tsfstudio/data/catalog.yaml"
     dst.write_text(yaml.safe_dump(out, sort_keys=False, allow_unicode=True, width=120), encoding="utf-8")
-    print(f"yazıldı: {dst}  | veri kümesi: {len(entries)} | pakette olmayan: {[m['id'] for m in missing]}")
+    print(f"written: {dst}  | datasets: {len(entries)} | not in the package: {[m['id'] for m in missing]}")
     for p in problems:
         print("UYARI:", p)
     total = sum(e["bytes"] for e in entries)

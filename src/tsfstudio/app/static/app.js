@@ -302,7 +302,7 @@ async function init() {
   document.addEventListener("keydown", ev => { if (ev.key === "Escape" && Note.pin && !ev.defaultPrevented) Note.unpin(false); });
   try {
     const [sys, models, ds] = await Promise.all([api("system"), api("models"), api("datasets")]);
-    S.sys = sys; S.models = models; S.datasets = ds;
+    S.sys = sys; S.models = models; S.datasets = ds; S.queue = sys.queue || [];
     applyEngineSet();
     if (S.sys.cpp_only) S.sel.engine = "cpp";
   } catch (e) {
@@ -542,6 +542,7 @@ function renderDetail() {
     d.data_source ? el("p", { class: "hint dsrc" }, sourceLine(d.data_source) + ". Request: ", (d.data_source.urls || []).slice(0, 1).map(u => el("code", { text: u })),
       (d.data_source.urls || []).length > 1 ? ` and ${d.data_source.urls.length - 1} more` : "") : null,
     d.consistency.map(w => el("p", { class: "note soft", text: w })),
+    xregBlock(d),
     prof.n ? bindNote(el("div", { class: "profile", tabindex: 0 },
       el("div", { class: "hint", text: `Demand pattern (first ${prof.n} series)` }),
       el("div", { class: "bar", role: "img", "aria-label": "Distribution of demand patterns" }, PROFILE.map(([k, , c]) => prof.share[k] > 0 ? el("i", { style: `width:${prof.share[k] * 100}%;background:${c}` }) : null)),
@@ -549,6 +550,31 @@ function renderDetail() {
       () => profileNote()) : null,
     el("div", { class: "sparks" }, pv.series.map(s => spark(s))),
   );
+}
+// External regressors (tsfstudio/xreg.py) for "ARIMA with external regressors": what the dataset has, and an upload.
+function xregBlock(d) {
+  const x = d.xreg, info = el("span", { class: "hint" });
+  const input = el("input", { type: "file", accept: ".csv", hidden: true, onchange: async ev => {
+    const f = ev.target.files[0]; ev.target.value = "";
+    if (!f) return;
+    info.textContent = ` Checking ${f.name}…`;
+    try {
+      const r = await fetch(`/api/upload?name=${encodeURIComponent(f.name)}&xreg_for=${encodeURIComponent(d.id)}`,
+        { method: "POST", headers: { "X-TSF-Token": TOKEN }, body: f });
+      const j = await r.json();
+      if (!r.ok || !j.ok) { info.textContent = " " + ((j.errors || []).join(" ") || j.error || "The file was not accepted."); info.className = "note err"; return; }
+      S.detail.xreg = j.xreg; renderDetail(); toast(`Regressors: ${j.xreg.names.join(", ")}`);
+    } catch (e) { info.textContent = " " + e.message; info.className = "note err"; }
+  } });
+  const what = !x ? "No external regressors." : x.error ? `Regressor file ${x.file}: ${x.error}` :
+    `External regressors (${x.file}): ${x.names.join(", ")}.`;
+  return bindNote(el("p", { class: x && x.error ? "note err" : "hint", tabindex: 0 }, what + " ",
+    el("button", { type: "button", class: "btn ghost small", onclick: () => input.click() }, x ? "Replace" : "Add regressors"), input, info),
+    () => el("div", {}, el("h3", { text: "External regressors" }),
+      el("p", { class: "lead", text: "Explanatory variables such as prices, promotions or holidays, used by “ARIMA with external regressors”." }),
+      el("p", { text: "A CSV file with a date column, an optional series_name column (empty = every series) and one column per regressor. " +
+        "It must hold a value for every training date and for the whole forecast horizon (for a forecast of the future: the dates after the data)." }),
+      runIn("Caution.", "A test run takes the regressor values of the test window as known in advance; if they are forecasts themselves, the accuracy shown is optimistic.", "caution")));
 }
 function profileNote() {
   const r = S.models.ref_table.syntetos2005cat;
@@ -1093,24 +1119,45 @@ function renderKosu() {
   const needConfirm = !!(est && (est.ok || est.study) && est.long_running);
   if (needConfirm) parts.push(el("label", { class: "confirm" }, el("input", { type: "checkbox", checked: S.confirmLong, onchange: ev => { S.confirmLong = ev.target.checked; renderKosu(); } }),
     el("span", { text: study ? "This study will take long; I have read the time estimates above and confirm that it should start." : "This run will take long; I have read the time estimate above and confirm that it should start." })));
-  const canRun = ready() && methodAvailable() && est && est.ok && !est.blocked && (!needConfirm || S.confirmLong) && !running;
+  const runnable = ready() && methodAvailable() && est && est.ok && !est.blocked && (!needConfirm || S.confirmLong);
+  const canRun = runnable && !running;
   const canProbe = !study && ready() && methodAvailable() && !running && !S.estBusy && (!est || !est.needsManual) && curModel().task === "local";
   const label = study ? `Start study (${S.ticked.length} models)` : future ? "Start forecast" : "Start run";
   parts.push(el("div", { class: "row-actions" },
-    el("button", { type: "button", class: "btn big", disabled: !canRun, onclick: startRun }, label),
+    el("button", { type: "button", class: "btn big", disabled: !canRun, onclick: () => startRun(false) }, label),
+    // the queue (service.py): while a run is going, this one can wait its turn and starts by itself
+    running ? el("button", { type: "button", class: "btn ghost", disabled: !runnable, onclick: () => startRun(true),
+      title: "Starts by itself when the runs before it have finished" }, "Add to queue") : null,
     study ? null : el("button", { type: "button", class: "btn ghost", disabled: !canProbe, onclick: () => refreshEstimate(true, true),
       title: "Measures the time with a real trial run on 8 series" }, "Measure time (8 series)")));
+  if (S.queue && S.queue.length) parts.push(el("div", { class: "hint" }, el("b", { text: "Queue: " }),
+    S.queue.map((q, k) => el("span", {}, k ? "; " : "", `${q.position}. ${runText(q.dataset, q.method, q.engine)} `,
+      el("button", { type: "button", class: "btn ghost small", onclick: () => api(`jobs/${q.id}/cancel`, {}).then(refreshQueue).catch(e => toast(e.message, true)) }, "Remove")))));
   parts.push(el("div", { id: "progress" }));
   sec.replaceChildren(...parts);
   renderProgress(true);
 }
-async function startRun() {
+async function startRun(queue) {
   try {
-    S.job = isStudy()
-      ? await api("study", { configs: studyPairs().map(([id, e]) => buildConfigFor(id, e, false)), confirm_long: S.confirmLong })
-      : await api("run", { config: buildConfig(), confirm_long: S.confirmLong });
+    const j = isStudy()
+      ? await api("study", { configs: studyPairs().map(([id, e]) => buildConfigFor(id, e, false)), confirm_long: S.confirmLong, queue })
+      : await api("run", { config: buildConfig(), confirm_long: S.confirmLong, queue });
+    if (j.status === "queued") { toast(`Added to the queue (position ${j.position}); it starts by itself.`); refreshQueue(); return; }
+    S.job = j;
     S.run = null; renderSonuc(); renderKosu(); pollJob();
   } catch (e) { toast(e.message, true); }
+}
+// The waiting jobs (GET /api/queue). When the running job ends, the next one has started on the server: follow it.
+async function refreshQueue() {
+  try { S.queue = (await api("queue")).queue; } catch (_) { return; }
+  renderKosu();
+}
+async function followNextJob() {
+  await refreshQueue();
+  let sys;
+  try { sys = await api("system"); } catch (_) { return; }
+  S.queue = sys.queue || [];
+  if (sys.job && (!S.job || sys.job.id !== S.job.id)) { S.job = sys.job; renderKosu(); pollJob(); }
 }
 // UI review M8 (22 Nov): one failed poll no longer stops progress for good; retry with backoff, then say the server is unreachable.
 function pollJob(failures = 0) {
@@ -1129,6 +1176,7 @@ function pollJob(failures = 0) {
     renderProgress();
     if (S.job.status === "running") return pollJob(0);
     renderKosu();
+    if (S.queue && S.queue.length) setTimeout(followNextJob, 400);
     if (S.job.status === "done" && S.job.study) {
       // UI review H1: a finished study opens the comparison of its runs (the last run is also loaded into Results)
       const ids = S.job.study.run_ids;
@@ -1292,7 +1340,9 @@ function renderSonuc() {
       el("h3", { text: "Errors by series" }), el("div", { id: "errtable" })],
     el("h3", { text: "Files" }),
     // UI review M8: one line per file, and the whole run as one zip
-    el("div", { class: "row-actions" }, el("a", { class: "btn ghost small", href: `/api/runs/${encodeURIComponent(r.id)}/zip?t=${encodeURIComponent(TOKEN)}`, download: `${r.id}.zip` }, "Download all (.zip)")),
+    el("div", { class: "row-actions" }, el("a", { class: "btn ghost small", href: `/api/runs/${encodeURIComponent(r.id)}/zip?t=${encodeURIComponent(TOKEN)}`, download: `${r.id}.zip` }, "Download all (.zip)"),
+      // one printable page (app/report.py); opens in a new tab, where the browser can print it or save it as PDF
+      el("a", { class: "btn ghost small", href: `/api/runs/${encodeURIComponent(r.id)}/report?t=${encodeURIComponent(TOKEN)}`, target: "_blank", rel: "noopener" }, "Report (print / PDF)")),
     el("dl", { class: "files" }, d.files.map(f => el("div", {}, el("dt", {}, el("a", { href: fileUrl(r.id, f.key), download: f.name }, f.name)), el("dd", { text: f.about || "" })))));
   renderStaleNote();
   renderChartBar();

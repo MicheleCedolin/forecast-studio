@@ -246,7 +246,8 @@ def test_cpp_only_lists_only_models_an_available_engine_offers(tmp_path, monkeyp
     ids = {m["id"] for m in models}
     assert all(any(e["available"] for e in m["engines"].values()) for m in models)
     assert not ids & set(DEEP) and "zero_model" not in ids
-    if CPP.catboost_paths() is None:
+    r = svc.engines()["r"]      # R's own catboost package also offers it (an R with it installed)
+    if CPP.catboost_paths() is None and not (r["available"] and "catboost" in r["methods"]["global"]):
         assert "catboost" not in ids
     if CPP.load_lib() is not None:
         assert {"ets", "theta", "croston_sba", "pooled_regression"} <= ids

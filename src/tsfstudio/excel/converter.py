@@ -1,16 +1,18 @@
-"""Excel -> TSF dönüştürücü.
+"""Excel -> TSF converter.
 
-Beklenen çalışma kitabı (şablon `build_template` ile üretilir):
-  * `Meta`       : anahtar/değer satırları — dataset_name, frequency, horizon, (opsiyonel) description
-  * `Veri_Uzun`  : uzun biçim — series_name | date | value | [ek öznitelik sütunları]
-  * `Veri_Genis` : geniş biçim — ilk sütun date, diğer sütun başlıkları seri adı
-İkisinden yalnızca biri dolu olmalıdır.
+Expected workbook (the template is written by `build_template`):
+  * `Meta`       : key/value rows: dataset_name, frequency, horizon, (optional) description
+  * `Veri_Uzun`  : long format: series_name | date | value | [extra attribute columns]
+  * `Veri_Genis` : wide format: first column date, the other column headers are series names
+Only one of the two may hold data. (The sheet names are kept as they are so that filled-in templates keep working.)
 
-Doğrulamalar (hatalar satır/sütun numarasıyla Excel sayfasına göre bildirilir):
-  frekans geçerli mi, ufuk pozitif tamsayı mı, tarihler çözümlenebilir/tekil/düzenli mi, değerler sayısal mı,
-  seri tamamen eksik mi, eğitim kısmı kalıyor mu, seri adları (ASCII'ye çevrilir) tekil mi.
-Aylık/çeyreklik/yıllık veride tarihler dönemin 1. gününe çekilir (R `seq(by="1 month")` ay sonu tarihlerinde
-kayar ve tsibble indeksini bozar; bu nedenle normalize edilir ve uyarı verilir).
+Checks (errors are reported with the row/column of the Excel sheet):
+  valid frequency, horizon a positive integer, dates parseable/unique/regular, values numeric, a series not entirely
+  missing, some training data left, series names (converted to ASCII) unique.
+Monthly/quarterly/yearly dates are moved to the first day of the period (R's `seq(by="1 month")` drifts on month-end
+dates and breaks the tsibble index; hence the normalisation, with a warning).
+
+Messages exist in English (`lang="en"`, the default) and Turkish (`lang="tr"`).
 """
 from __future__ import annotations
 
@@ -25,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 from .. import __version__
-from ..seasonality import FREQUENCIES, HIGH_FREQUENCIES, has_time_of_day, timestamps
+from ..seasonality import FREQUENCIES, HIGH_FREQUENCIES, timestamps
 from ..tsf import TSFDataset, TSFHeader
 from ..tsf.writer import write_dataset
 
@@ -37,7 +39,7 @@ MISSING_TOKENS = {"", "?", "na", "n/a", "nan", "null", "none"}
 _PERIOD = {"monthly": "M", "quarterly": "Q", "yearly": "Y"}
 _TR_MAP = str.maketrans({"ı": "i", "İ": "I", "ş": "s", "Ş": "S", "ğ": "g", "Ğ": "G", "ü": "u", "Ü": "U",
                          "ö": "o", "Ö": "O", "ç": "c", "Ç": "C"})
-MAX_LISTED = 12  # her hata/uyarı kodu için en çok kaç örnek yazılır
+MAX_LISTED = 12  # at most this many examples are listed per error/warning code
 
 MSG = {
     "tr": {
@@ -113,7 +115,7 @@ MSG = {
 
 @dataclass
 class ConversionReport:
-    lang: str = "tr"
+    lang: str = "en"
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     info: dict = field(default_factory=dict)
@@ -131,7 +133,7 @@ class ConversionReport:
         if n < MAX_LISTED:
             bucket.append(MSG[self.lang][code].format(**kw))
         elif n == MAX_LISTED:
-            bucket.append("")  # yer tutucu; finalize() kalan sayıyı yazar
+            bucket.append("")  # placeholder; finalize() writes how many more there are
             self._extra_pos[key] = len(bucket) - 1
 
     def error(self, code: str, **kw) -> None:
@@ -163,7 +165,7 @@ def sanitize_name(name: str) -> str:
 
 
 def _ascii_text(text: str) -> str:
-    """Serbest metin (açıklama) için: Türkçe karakterleri ASCII'ye çevir, noktalama ve boşlukları koru."""
+    """For free text (the description): convert Turkish letters to ASCII, keep punctuation and spaces."""
     t = str(text).translate(_TR_MAP)
     t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode("ascii")
     return re.sub(r"\s+", " ", t).strip()
@@ -229,7 +231,7 @@ def _read_sheets(src, report: ConversionReport) -> dict[str, pd.DataFrame] | Non
         if isinstance(src, (bytes, bytearray)):
             src = io.BytesIO(src)
         return pd.read_excel(src, sheet_name=None, header=None, dtype=object, engine="openpyxl")
-    except Exception as exc:  # noqa: BLE001 — kullanıcıya anlaşılır mesaj
+    except Exception as exc:  # noqa: BLE001 - a message the user can understand
         report.error("read_fail", v=str(exc)[:200])
         return None
 
@@ -255,9 +257,9 @@ def excel_to_tsf(
     out_path: str | Path | None = None,
     *,
     fill_gaps: bool = False,
-    lang: str = "tr",
+    lang: str = "en",
 ) -> tuple[TSFDataset | None, ConversionReport]:
-    """Şablona uygun Excel'i TSFDataset'e çevirir; `out_path` verilir ve hata yoksa .tsf dosyası da yazılır."""
+    """Converts a workbook that follows the template to a TSFDataset; with `out_path` and no errors the .tsf file is written too."""
     rep = ConversionReport(lang=lang)
     sheets = _read_sheets(src, rep)
     if sheets is None:
@@ -320,7 +322,7 @@ def excel_to_tsf(
 
 
 # ----------------------------------------------------------------------------------------------
-# Satır toplama (uzun / geniş)
+# Collecting rows (long / wide)
 # ----------------------------------------------------------------------------------------------
 @dataclass
 class _Raw:
@@ -328,7 +330,7 @@ class _Raw:
     attrs: dict
     dates: list
     values: list
-    rows: list  # Excel satır numaraları (hata mesajları için)
+    rows: list  # Excel row numbers (for the error messages)
 
 
 def _collect_long(df: pd.DataFrame, rep: ConversionReport, freq, flags) -> list[_Raw]:
@@ -351,7 +353,7 @@ def _collect_long(df: pd.DataFrame, rep: ConversionReport, freq, flags) -> list[
         row = df.iloc[r].tolist()
         if all(_is_blank(c) for c in row):
             continue
-        xl = r + 1  # Excel satırı (başlık = 1)
+        xl = r + 1  # Excel row (header = 1)
         name = row[ci["series_name"]]
         if _is_blank(name):
             rep.error("blank_series", where=f"{SHEET_LONG}!A{xl}")
@@ -419,7 +421,7 @@ def _collect_wide(df: pd.DataFrame, rep: ConversionReport, freq, flags) -> list[
             raws[n].dates.append(d)
             raws[n].values.append(v)
             raws[n].rows.append(xl)
-    # geniş biçimde boş hücre = eksik değer; baştaki/sondaki tamamen boş kısımlar kırpılır
+    # wide format: an empty cell is a missing value; leading/trailing all-empty parts are trimmed
     out = []
     for _, n in cols:
         g = raws[n]
@@ -432,10 +434,10 @@ def _collect_wide(df: pd.DataFrame, rep: ConversionReport, freq, flags) -> list[
 
 
 # ----------------------------------------------------------------------------------------------
-# Düzenlilik denetimi ve TSFDataset üretimi
+# Regularity check and building the TSFDataset
 # ----------------------------------------------------------------------------------------------
 def _regularize(raw: _Raw, freq: str, rep: ConversionReport, fill_gaps: bool):
-    """-> (start Timestamp, değer dizisi) ya da None (hata)."""
+    """-> (start Timestamp, value array) or None (error)."""
     s = raw.name
     dates = pd.DatetimeIndex(raw.dates)
     vals = np.array(raw.values, dtype=float)
@@ -476,7 +478,7 @@ def _regularize(raw: _Raw, freq: str, rep: ConversionReport, fill_gaps: bool):
         start = dates[0]
     if n_full != len(dates):
         missing_pos = np.setdiff1d(np.arange(n_full), idx)
-        first_missing = (timestamps(start, n_full, freq)[missing_pos[0]] if not freq in _PERIOD
+        first_missing = (timestamps(start, n_full, freq)[missing_pos[0]] if freq not in _PERIOD
                          else (pd.Period(start, freq=_PERIOD[freq]) + int(missing_pos[0])).start_time)
         if not fill_gaps:
             rep.error("gap", s=s, n=len(missing_pos), d=str(first_missing.date() if freq in HIGH_FREQUENCIES else first_missing))
@@ -491,7 +493,7 @@ def _regularize(raw: _Raw, freq: str, rep: ConversionReport, fill_gaps: bool):
 def _build_dataset(raws: list[_Raw], relation, freq, horizon, meta, rep: ConversionReport, fill_gaps: bool) -> TSFDataset | None:
     if freq is None or horizon is None:
         return None
-    # seri adları
+    # series names
     san = [sanitize_name(r.name) for r in raws]
     changed = [f"{r.name!r}->{s!r}" for r, s in zip(raws, san) if r.name != s]
     if changed:

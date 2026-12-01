@@ -66,7 +66,7 @@ console.log(JSON.stringify([
   F.isoDate(Date.UTC(2026, 10, 28), true), F.isoDateTime(Date.UTC(2026, 10, 28, 7, 42), true), F.metricName("nRMSE_Mean"),
   F.metricName("Coverage90"), F.better("PBias", -1, 2), F.duration(187), F.int(-12345)]));
 """
-    out = subprocess.run(["node", "-e", js, str(SRC / "format.js")], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(["node", "-e", js, str(SRC / "format.js")], capture_output=True, text=True, encoding="utf-8", check=True).stdout
     got = json.loads(out)
     M = "−"
     assert got == [f"{M}3.2%", "11.7%", "0.120", "81.2%", "1,235", f"{M}2.50", "—", "0.0567", "128.8", "2", "0.00", "+3.2%",

@@ -86,12 +86,28 @@ bounds that fall on the wrong side of the forecast are moved to it and counted i
 `forecast_table.csv` (one row per series and step, with the date and the bounds), `intervals.csv`, `fallbacks.csv`, `manifest.json`
 (`"mode": "future"`); no actuals or measures. Rolling origin is not available in this mode.
 
+**External regressors.** The Data step shows whether the chosen dataset has a regressor file and offers **Add regressors** /
+**Replace**: a CSV with a `date` column, an optional `series_name` column (empty = every series) and one column per regressor
+(`tsfstudio/xreg.py`). It is checked against the data's frequency and kept next to an uploaded dataset
+(`uploads/<name>.xreg.csv`) or in `uploads/_xreg/` for a catalogue dataset. *ARIMA with external regressors* (`arima_xreg`)
+needs it; it must cover every training date and the forecast horizon. The manifest records the file and its SHA-256.
+
+**Run report.** The files of a run include **Report (print / PDF)**: one HTML page with the run's settings, data, engine and
+versions, the accuracy table, warnings, fallbacks and charts of the first series plus the best and the worst one
+(`GET /api/runs/<id>/report`, `app/report.py`). It has no scripts and loads nothing from elsewhere; the browser prints it or saves it
+as PDF.
+
+**Queue.** While a run is going, **Add to queue** puts the next run (or study) in a queue of at most 20 jobs; each starts by itself
+when the one before it ends, also when that one failed. The Run step lists the queue with **Remove** for each waiting job
+(`GET /api/queue`; the queue is also part of `GET /api/system`).
+
 ## Design decisions and their rationale
 
 * **Standard library only, instead of Streamlit.** No extra package installation is needed (one dependency fewer on an 8 GB machine and in a OneDrive folder); the interface could be
   tested automatically in a real browser. The price: more code. If wished, the same `service.py` can later be put behind a
   Streamlit/FastAPI layer.
-* **A single concurrent run.** Because the machine is limited in memory and cores, a second run is rejected (HTTP 409).
+* **A single concurrent run.** Because the machine is limited in memory and cores, runs never overlap: a second run is rejected
+  (HTTP 409) unless it is sent with `"queue": true`, in which case it waits in the queue.
 * **Reproducibility.** Every parameter that has a default is written explicitly to the manifest; parameters whose default is left to the library (e.g. CatBoost
   `iterations`) are not sent and do not appear in the manifest. Two runs that finish in the same second do not overwrite each other (the second gets `-2`).
 * **Typeface.** Latin Modern (GUST Font License; `static/fonts/LICENSE-LatinModern.txt`) is served from files; no internet is needed.

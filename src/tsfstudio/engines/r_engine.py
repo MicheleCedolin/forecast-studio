@@ -1,9 +1,9 @@
-"""R motoru: orijinal R modellerini `Rscript` ile çalıştırır.
+"""R engine: runs the R models with `Rscript`.
 
-İş protokolü (Python <-> R), temp bir klasörde:
-  yazılır  : job.json, series.bin (little-endian float64, seriler art arda)
-  okunur   : forecasts.bin (float64, SÜTUN-ana), summary.json, progress.json, error.txt
-Hiçbir `rm`/`os.system` kullanılmaz; klasör Python tarafından temizlenir (Windows/Linux uyumlu).
+Job protocol (Python <-> R), in a temporary folder:
+  written : job.json, series.bin (little-endian float64, series back to back)
+  read    : forecasts.bin (float64, COLUMN-major), summary.json, progress.json, error.txt
+No `rm`/`os.system` is used; Python removes the folder (works on Windows and Linux).
 """
 from __future__ import annotations
 
@@ -46,6 +46,7 @@ class REngine(Engine):
                 "stm": ("forecTheta",), "otm": ("forecTheta",), "dstm": ("forecTheta",)}
     LOCAL_METHODS = STUDY_LOCAL + EXTRA_LOCAL          # superset; `methods()` leaves out what the R library lacks
     GLOBAL_METHODS = ("pooled_regression", "catboost")
+    REQUIRED = ("jsonlite", "forecast")                # loaded by worker.R for every job
     _installed: dict[str, frozenset[str] | None] = {}  # Rscript path -> installed R packages (None: could not ask)
 
     def __init__(self, rscript: str | None = None, worker: str | Path | None = None,
@@ -63,9 +64,15 @@ class REngine(Engine):
             return False, f"R worker not found: {self.worker}"
         try:
             out = subprocess.run([self.rscript, "--version"], capture_output=True, text=True, timeout=30)
-            return True, (out.stderr or out.stdout).strip().splitlines()[0]
+            version = (out.stderr or out.stdout).strip().splitlines()[0]
         except Exception as exc:  # noqa: BLE001
             return False, f"Rscript could not be run: {exc}"
+        have = self._packages()
+        missing = [p for p in self.REQUIRED if have is not None and p not in have]
+        if missing:   # an R without them (e.g. the one on GitHub's Windows runners) would stop every job at start-up
+            pkgs = ", ".join(f'"{p}"' for p in missing)
+            return False, f"{version}, but the R package(s) {', '.join(missing)} are missing: install.packages(c({pkgs}))"
+        return True, version
 
     def _packages(self) -> frozenset[str] | None:
         """Names of the R packages this Rscript can load, asked once per interpreter; None when R cannot be asked."""
@@ -88,7 +95,8 @@ class REngine(Engine):
         have = self._packages()
         local = tuple(m for m in self.LOCAL_METHODS
                       if have is None or all(p in have for p in self.PACKAGES.get(m, ())))
-        return {"local": local, "global": self.GLOBAL_METHODS}
+        glob = tuple(m for m in self.GLOBAL_METHODS if m != "catboost" or have is None or "catboost" in have)
+        return {"local": local, "global": glob}
 
     # ------------------------------------------------------------------ run
     def run(self, job: EngineJob, progress: ProgressFn | None = None,
@@ -197,7 +205,7 @@ class REngine(Engine):
         arr = np.fromfile(fpath, dtype="<f8")
         if arr.size != n * h:
             raise EngineError(f"The forecast file does not have the expected size: {arr.size} != {n}x{h}")
-        forecasts = arr.reshape((n, h), order="F")       # R: as.vector(matrix) sütun-ana
+        forecasts = arr.reshape((n, h), order="F")       # R: as.vector(matrix) is column-major
         summary = json.loads((job_dir / "summary.json").read_text(encoding="utf-8")) if (job_dir / "summary.json").is_file() else {}
         notes = []
         fb = summary.get("fallbacks") or []

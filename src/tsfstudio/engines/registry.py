@@ -1,4 +1,4 @@
-"""Motor kaydı: ad -> Engine. Yeni motorlar (Python/statsforecast, PyTorch GluonTS) buraya eklenir."""
+"""Engine registry: name -> Engine. New engines are added here."""
 from __future__ import annotations
 
 from .base import Engine
@@ -32,7 +32,7 @@ def get_engine(name: str) -> Engine:
 
 
 def engine_status() -> dict[str, tuple[bool, str]]:
-    """Arayüz için: motor -> (kullanılabilir mi, sürüm/açıklama).
+    """For the interface: engine -> (available?, version/description).
 
     Never raises: an engine whose optional library is missing or broken (e.g. statsforecast not installed, as in the
     Windows package, which ships the C++ engine only) is reported as unavailable with the reason."""
