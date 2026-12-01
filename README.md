@@ -151,7 +151,10 @@ Some source comments are still in Turkish.
 
 ## Licence and citation
 
-GNU General Public License v3.0 (`LICENSE`); third-party notices in `NOTICE`. A software paper describing Forecast
+Forecast Studio is open source under the GNU General Public License, version 3 or later (`LICENSE`). Parts of it are
+translated or adapted from other open-source projects: `NOTICE` names each one, its licence and the files concerned,
+and `licenses/` holds the licence texts. If you use a method in published work, please also cite the original
+software and papers (below and in the application's Learn view). A software paper describing Forecast
 Studio is in preparation; until it is published, please cite the repository and the release you used.
 
 ## References
@@ -160,3 +163,23 @@ Studio is in preparation; until it is published, please cite the repository and 
 - Hyndman, R. J., Khandakar, Y. (2008). Automatic time series forecasting: the forecast package for R. Journal of Statistical Software, 27(3).
 - Hyndman, R. J., Koehler, A. B. (2006). Another look at measures of forecast accuracy. International Journal of Forecasting, 22(4).
 - Makridakis, S., Spiliotis, E., Assimakopoulos, V. (2022). M5 accuracy competition: Results, findings, and conclusions. International Journal of Forecasting, 38(4).
+
+Software and methods that parts of the code come from or use:
+
+- R Core Team. R: A language and environment for statistical computing. R Foundation for Statistical Computing. https://www.r-project.org
+- Garza, A., Mergenthaler Canseco, M., Challú, C., Olivares, K. G. (2022). StatsForecast: Lightning fast forecasting with statistical and econometric models. PyCon US. https://github.com/Nixtla/statsforecast
+- Athanasopoulos, G., Hyndman, R. J., Kourentzes, N., Petropoulos, F. (2017). Forecasting with temporal hierarchies. European Journal of Operational Research, 262(1). (R package thief)
+- Kourentzes, N., Petropoulos, F., Trapero, J. R. (2014). Improving forecasting by estimating time series structural components across multiple frequencies. International Journal of Forecasting, 30(2). (R package MAPA)
+- Venables, W. N., Ripley, B. D. (2002). Modern Applied Statistics with S, 4th ed. Springer. (R package nnet)
+- Zeileis, A., Grothendieck, G. (2005). zoo: S3 infrastructure for regular and irregular time series. Journal of Statistical Software, 14(6).
+- Lubba, C. H., Sethi, S. S., Knaute, P., Schultz, S. R., Fulcher, B. D., Jones, N. S. (2019). catch22: CAnonical Time-series CHaracteristics. Data Mining and Knowledge Discovery, 33.
+- Hyndman, R. J., Kang, Y., Montero-Manso, P., O'Hara-Wild, M., Talagala, T., Wang, E., Yang, Y. tsfeatures: Time series feature extraction. R package. https://cran.r-project.org/package=tsfeatures
+- The R packages fracdiff, urca and tseries: authors, licences and the parts used are in `NOTICE`.
+- Goerg, G. M. (2013). Forecastable component analysis. ICML, PMLR 28(2). (spectral entropy)
+- Ke, G., et al. (2017). LightGBM: A highly efficient gradient boosting decision tree. NeurIPS, 30.
+- Prokhorenkova, L., et al. (2018). CatBoost: Unbiased boosting with categorical features. NeurIPS, 31.
+- Anderson, E., et al. (1999). LAPACK Users' Guide, 3rd ed. SIAM.
+- Harris, C. R., et al. (2020). Array programming with NumPy. Nature, 585.
+- Virtanen, P., et al. (2020). SciPy 1.0: Fundamental algorithms for scientific computing in Python. Nature Methods, 17.
+- Pedregosa, F., et al. (2011). Scikit-learn: Machine learning in Python. Journal of Machine Learning Research, 12.
+- Seabold, S., Perktold, J. (2010). statsmodels: Econometric and statistical modeling with Python. Proceedings of the 9th Python in Science Conference.

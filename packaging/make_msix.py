@@ -67,6 +67,10 @@ def main() -> int:
     if not (dist / "ForecastStudio.exe").is_file():
         print(f"ForecastStudio.exe not found in {dist}", file=sys.stderr)
         return 2
+    missing = [n for n in ("LICENSE", "NOTICE", "licenses") if not (dist / n).exists()]
+    if missing:
+        print(f"{', '.join(missing)} not found in {dist}: run make_dist.py first", file=sys.stderr)
+        return 2
     version = msix_version(a.version)
     out = Path(a.out)
     layout = out / "msix-layout"
