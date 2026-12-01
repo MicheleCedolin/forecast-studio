@@ -1,13 +1,13 @@
-# Yerel (seri başına) tek değişkenli modeller.
+# Local (per series) univariate models.
 #
-# KAYNAK: reference/models/local_univariate_models.R (kullanıcının orijinal kodu).
-# Model çağrıları (forecast::ets, ses, thetaf, auto.arima, tbats, ...) ve parametreleri DEĞİŞTİRİLMEDİ.
-# Tek fark: orijinaldeki sessiz "hata -> SNaive" geri dönüşü artık SAYILIR (note_fallback), böylece
-# çalışmanın sonunda kaç serinin gerçekte model değil SNaive tahmini aldığı raporlanabilir.
-# Orijinaldeki `warning(e)` çağrıları günlüğü doldurduğundan kaldırıldı; mesaj fallback kaydında tutulur.
+# SOURCE: reference/models/local_univariate_models.R (the study's original code).
+# The model calls (forecast::ets, ses, thetaf, auto.arima, tbats, ...) and their parameters are UNCHANGED.
+# One difference: the original's silent "error -> SNaive" fallback is now COUNTED (note_fallback), so a run can report
+# how many series really got the SNaive forecast instead of the model's.
+# The original's `warning(e)` calls flooded the log and were removed; the message is kept in the fallback record.
 #
-# Her fonksiyon: (time_series: ts/msts, forecast_horizon) -> ts. ARIMA ve DHR-ARIMA ayrıca (tahmin, model)
-# listesi döndürebilir (rolling origin için model yeniden kullanımı).
+# Every function: (time_series: ts/msts, forecast_horizon) -> ts. ARIMA and DHR-ARIMA can also return a list
+# (forecast, model) so that the model can be reused (rolling origin).
 
 .fb <- new.env(parent = emptyenv())
 .fb$msg <- NULL
@@ -51,7 +51,7 @@ get_theta_forecasts <- function(time_series, forecast_horizon){
 
 
 # Calculate auto.arima forecasts
-# model: önceden uydurulmuş model (rolling origin'de yeniden kullanım); NULL ise yeni uydurulur.
+# model: a previously fitted model (reused for rolling origin); NULL fits a new one.
 get_arima_forecasts <- function(time_series, forecast_horizon, model = NULL){
   if(is.null(model)){
     fit <- NULL
@@ -96,10 +96,10 @@ get_tbats_forecasts <- function(time_series, forecast_horizon){
 
 
 # Calculate dynamic harmonic regression arima forecasts
-# K: Fourier terim sayısı. Orijinal kod K = 1 (skaler) kullanır; msts nesnesinde birden çok mevsimsel
-#    periyot varsa forecast::fourier bazı sürümlerde "periyot sayısı ile mertebe sayısı uyuşmuyor"
-#    hatası verebilir ve bu durumda seri SNaive'e düşer. Düşme sayısı raporlanır; isterseniz K'yi
-#    periyot sayısı kadar tekrarlatabilirsiniz (worker parametresi fourier_k_per_period).
+# K: number of Fourier terms. The original code uses K = 1 (scalar); when the msts object has several seasonal
+#    periods, forecast::fourier can fail in some versions ("number of periods and orders differ") and the series
+#    falls back to SNaive. The fallbacks are counted; K can be repeated per period instead (worker parameter
+#    fourier_k_per_period).
 get_dhr_arima_forecasts <- function(time_series, forecast_horizon, model = NULL, K = 1){
   if(is.null(model)){
     tryCatch({

@@ -10,10 +10,10 @@ Methods run on three engines:
 | Engine | What it is | Methods |
 |:--|:--|--:|
 | `cpp` | **tsfcore**, a C++17 library with a plain C interface (`cpp/`). Ports of R `forecast` (ETS, auto ARIMA, TBATS, BATS, STL, bagged ETS, thief, MAPA, …) and of statsforecast models, checked series by series against their reference (`cpp/README.md`). Multi-threaded. Also compiled to WebAssembly for the browser page. | 49 |
-| `python` | statsforecast, LightGBM, CatBoost, neuralforecast / GluonTS (N-HiTS, N-BEATS, DeepAR, LSTM, GRU, RNN, FFNN, WaveNet), Chronos, and built-in ports of R's ses / theta / pooled regression | 54 |
+| `python` | statsforecast, LightGBM, CatBoost, neuralforecast / GluonTS (N-HiTS, N-BEATS, DeepAR, LSTM, GRU, RNN, FFNN, WaveNet), Chronos, built-in ports of R's ses / theta / pooled regression, and ARIMA with your own external regressors (`src/tsfstudio/xreg.py`) | 55 |
 | `r` | Rscript worker calling `forecast`, `thief`, `MAPA`, `smooth`, `tsintermittent` and `forecTheta` (`src/tsfstudio/r/`) | 39 |
 
-Together these are 59 methods (44 local, 15 global). `python -m tsfstudio engines` lists what is available on a
+Together these are 60 methods (45 local, 15 global). `python -m tsfstudio engines` lists what is available on a
 machine; `src/tsfstudio/app/models_info.py` holds every method's engines, parameters and references.
 
 ## Editions
@@ -44,6 +44,17 @@ machine; `src/tsfstudio/app/models_info.py` holds every method's engines, parame
 - **Ranking analyses** (command line): Friedman and Nemenyi tests, AvgRelMAE, OWA and bootstrap rank stability within a
   task (`rank`); ranking reliability across tasks with incomplete method coverage (`reliability`); disagreement between
   measures inside single series (`instability`).
+- **External regressors:** `arima_xreg` (regression with ARIMA errors, Python engine) on your own explanatory variables
+  from `<data name>.xreg.csv` next to the data (columns `date`, optional `series_name`, one column per regressor), uploaded
+  in the desktop interface or given with `--xreg`. The file must cover the training dates and the forecast horizon
+  (`src/tsfstudio/xreg.py`).
+- **Hierarchical reconciliation** (command line): `python -m tsfstudio reconcile --levels state_id,store_id ...` builds
+  the hierarchy from attribute columns, forecasts every level with one local method and reconciles the forecasts
+  (bottom-up, top-down, OLS, structural WLS, MinT shrink); it reports the measures per level for the base and every
+  reconciled variant (`src/tsfstudio/hierarchy.py`).
+- **Run report:** a one-page HTML report of any run (settings, accuracy, warnings, charts), opened from the run's files in
+  the desktop interface and printable as PDF.
+- **Queue:** while a run is going, the desktop interface can queue further runs; they start one after another.
 - **Files:** `runs/<data>__<engine>-<method>__<time>/` holds `forecasts.csv`, `test_actuals.csv`,
   `errors_per_series.csv`, `summary.csv`, `metrics.xlsx`, `fallbacks.csv` and `manifest.json`. The manifest records the
   configuration, seed, software versions, the SHA-256 of the data file, skipped series and fallback counts.

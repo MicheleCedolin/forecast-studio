@@ -1,22 +1,22 @@
 #!/usr/bin/env Rscript
-# Forecast Studio R işçisi.
+# Forecast Studio R worker.
 #
-# Kullanım: Rscript --vanilla worker.R <iş_klasörü>
+# Usage: Rscript --vanilla worker.R <job_folder>
 #
-# Girdi (Python tarafından yazılır, bkz. tsfstudio/engines/r_engine.py):
-#   job.json    : task ("local"|"global"), method, horizon, horizons (veya null), seasonality, lengths,
+# Input (written by Python, see tsfstudio/engines/r_engine.py):
+#   job.json    : task ("local"|"global"), method, horizon, horizons (or null), seasonality, lengths,
 #                 integer_conversion, seed, workers, lag, params
-#   series.bin  : tüm eğitim serileri art arda, little-endian float64 (eksik = NaN)
-# Çıktı (aynı klasör):
-#   forecasts.bin  : (n_seri x horizon) float64, SÜTUN-ana sıralı (R'ın as.vector(matrix) düzeni)
-#   summary.json   : süre, sürümler, yedek (fallback) kayıtları, NA→0 sayısı
-#   progress.json  : ilerleme (çalışırken güncellenir)
-#   error.txt      : hata olursa mesaj (çıkış kodu 2)
+#   series.bin  : all training series back to back, little-endian float64 (missing = NaN)
+# Output (same folder):
+#   forecasts.bin  : (n_series x horizon) float64, COLUMN-major (R's as.vector(matrix) layout)
+#   summary.json   : time, versions, fallback records, number of NA->0 replacements
+#   progress.json  : progress (updated while running)
+#   error.txt      : the message on an error (exit code 2)
 
 options(warn = 1)
 
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 1) stop("Kullanım: worker.R <iş_klasörü>")
+if (length(args) != 1) stop("Usage: worker.R <job_folder>")
 job_dir <- normalizePath(args[1], mustWork = TRUE)
 
 file_arg <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
@@ -41,7 +41,7 @@ read_series <- function(job) {
   con <- file(file.path(job_dir, "series.bin"), "rb")
   on.exit(close(con))
   all_vals <- readBin(con, what = "double", n = sum(lengths), size = 8, endian = "little")
-  if (length(all_vals) != sum(lengths)) stop("series.bin beklenenden kısa/uzun.")
+  if (length(all_vals) != sum(lengths)) stop("series.bin is shorter/longer than expected.")
   ends <- cumsum(lengths)
   starts <- c(1, head(ends, -1) + 1)
   lapply(seq_along(ends), function(i) all_vals[starts[i]:ends[i]])
@@ -69,13 +69,13 @@ run_local <- function(job, series) {
   hs <- if (is.null(job$horizons)) rep(H, n) else as.integer(job$horizons)
   method <- job$method
   fun_name <- paste0("get_", method, "_forecasts")
-  if (!exists(fun_name, mode = "function")) stop(paste0("Bilinmeyen yerel yöntem: ", method))
+  if (!exists(fun_name, mode = "function")) stop(paste0("Unknown local method: ", method))
   fun <- get(fun_name, mode = "function")
   seasonality <- as.numeric(job$seasonality)
   workers <- max(1L, as.integer(job$workers))
   if (.Platform$OS.type == "windows" && workers > 1L) {
-    # parallel::mclapply Windows'ta mc.cores > 1'i desteklemez (hata verir). PSOCK kümesi henüz eklenmedi -> tek çekirdek.
-    message("UYARI: Windows'ta R motoru tek çekirdekte çalışır (mclapply desteklenmiyor); işçi sayısı 1'e indirildi.")
+    # parallel::mclapply does not support mc.cores > 1 on Windows (it fails). No PSOCK cluster yet -> one core.
+    message("WARNING: on Windows the R engine runs on one core (mclapply is not supported); workers reduced to 1.")
     workers <- 1L
   }
   integer_conversion <- isTRUE(job$integer_conversion)
@@ -89,7 +89,7 @@ run_local <- function(job, series) {
   }
   params <- if (is.null(job$params)) list() else as.list(job$params)
 
-  # DHR-ARIMA: Fourier terim sayısı (orijinal: K = 1)
+  # DHR-ARIMA: number of Fourier terms (original: K = 1)
   fourier_k <- if (is.null(job$params$fourier_k)) 1 else job$params$fourier_k
   K <- if (isTRUE(job$params$fourier_k_per_period)) rep(fourier_k, length(seasonality)) else fourier_k
 
@@ -105,7 +105,7 @@ run_local <- function(job, series) {
         })
       } else if (method == "dhr_arima") fun(ts_i, h, K = K) else fun(ts_i, h)
     }, error = function(e) {
-      # Model işlevinin kendi yedeği de başarısız olduysa: son değeri taşı (orijinal kod burada çökerdi)
+      # If the model function's own fallback failed too: carry the last value (the original code crashed here)
       note_fallback(paste0(method, "+naive"), e)
       rep(tail(as.numeric(ts_i), 1), h)
     })
@@ -129,7 +129,7 @@ run_local <- function(job, series) {
   for (ch in chunks) {
     res <- if (workers > 1L) parallel::mclapply(ch, one, mc.cores = workers, mc.preschedule = prescheduled) else lapply(ch, one)
     bad <- vapply(res, function(r) inherits(r, "try-error") || is.null(r), logical(1))
-    if (any(bad)) stop("Bir işçi süreç öldü (muhtemelen bellek yetersiz). Paralel işçi sayısını azaltın.")
+    if (any(bad)) stop("A worker process died (probably out of memory). Use fewer parallel workers.")
     results[ch] <- res
     done <- done + length(ch)
     write_progress("forecasting", done, n)
@@ -137,7 +137,7 @@ run_local <- function(job, series) {
 
   fmat <- do.call(rbind, lapply(results, function(r) r$f))
   fb_idx <- which(vapply(results, function(r) !is.null(r$fb), logical(1)))
-  fallbacks <- lapply(fb_idx, function(i) list(index = i - 1L, message = results[[i]]$fb))   # 0 tabanlı (Python)
+  fallbacks <- lapply(fb_idx, function(i) list(index = i - 1L, message = results[[i]]$fb))   # 0-based (Python)
   list(forecasts = fmat, fallbacks = fallbacks, na_replaced = sum(vapply(results, function(r) r$na, numeric(1))))
 }
 
@@ -176,7 +176,7 @@ main <- function() {
   out <- switch(job$task,
                 local = run_local(job, series),
                 global = run_global(job, series),
-                stop(paste0("Bilinmeyen görev: ", job$task)))
+                stop(paste0("Unknown task: ", job$task)))
   elapsed <- as.numeric(difftime(Sys.time(), start_time, units = "secs"))
 
   write_matrix(out$forecasts)

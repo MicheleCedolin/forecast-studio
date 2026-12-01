@@ -1,5 +1,5 @@
 """Compares out_wasm/<job> with out_native/<job>: forecasts.csv (rel. diff |a-b|/max(|b|,1e-12), b = native) and fallbacks.csv."""
-import csv, json, math, os, statistics, sys
+import csv, json, math, os, statistics
 W = "wasm_work/wasm_check/"
 jobs = json.load(open(W + "jobs.json"))
 def load(side, name):

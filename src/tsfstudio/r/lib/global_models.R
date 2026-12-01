@@ -1,14 +1,14 @@
-# Global modeller: havuzlanmış regresyon (glm) ve CatBoost.
+# Global models: pooled regression (glm) and CatBoost.
 #
-# KAYNAK: reference/models/global_models.R ve reference/utils/global_model_helper.R.
-# Model kurulumu (formül `y ~ Lag1 + ... + 0`, glm, catboost.train varsayılanları, özyinelemeli tahmin,
-# ortalama normalizasyonu) DEĞİŞTİRİLMEDİ. Farklar:
-#   * create_input_matrix: döngü içi rbind (karesel maliyet) ve print(i) kaldırıldı; sonuç özdeş.
-#   * Çok kısa seri için hangi serinin sorunlu olduğunu söyleyen açık hata.
-#   * max_obs (varsayılan NULL = orijinal): bellek sınırlı büyük veride (ör. M5) her serinin son max_obs
-#     gözlemi kullanılır; ortalama normalizasyonu bu pencere üzerinden yapılır.
-#   * catboost eğitim parametreleri `cb_params` listesiyle verilebilir (boş = catboost.train varsayılanları).
-#   * set.seed orijinaldeki gibi (varsayılan 1) ama worker tarafından job$seed ile ayarlanır.
+# SOURCE: reference/models/global_models.R and reference/utils/global_model_helper.R.
+# The model set-up (formula `y ~ Lag1 + ... + 0`, glm, catboost.train defaults, recursive forecast,
+# mean normalisation) is UNCHANGED. Differences:
+#   * create_input_matrix: the rbind inside the loop (quadratic cost) and print(i) were removed; identical result.
+#   * A clear error naming the series that is too short.
+#   * max_obs (default NULL = original): on large data with limited memory (e.g. M5) each series' last max_obs
+#     observations are used; the mean normalisation uses this window.
+#   * CatBoost training parameters can be given in the `cb_params` list (empty = catboost.train defaults).
+#   * set.seed as in the original (default 1), set by the worker from job$seed.
 
 failed_loading_catboost <- FALSE
 tryCatch(suppressPackageStartupMessages(library(catboost)), error = function(err) { failed_loading_catboost <<- TRUE })
@@ -28,7 +28,7 @@ create_input_matrix <- function(dataset, lag, max_obs = NULL){
       time_series <- tail(time_series, max_obs)
 
     if (length(time_series) < lag + 1)
-      stop(sprintf("Seri %d, lag = %d için çok kısa (uzunluk %d; en az %d gerekir).", i, lag, length(time_series), lag + 1))
+      stop(sprintf("Series %d is too short for lag = %d (length %d; at least %d needed).", i, lag, length(time_series), lag + 1))
 
     mean_value <- mean(time_series)
 
@@ -90,11 +90,11 @@ fit_model <- function(fitting_data, lag, final_lags, forecast_horizon, series_me
     model <- glm(formula = formula, data = fitting_data)
   }else if(method == "catboost"){
     if (failed_loading_catboost) stop("Error when loading catboost, cannot run global model based on catboost")
-    # Fit the CatBoost model (cb_params boşsa catboost.train varsayılanları)
+    # Fit the CatBoost model (catboost.train defaults when cb_params is empty)
     train_pool <- catboost.load_pool(data = as.matrix(fitting_data[-1]), label = as.matrix(fitting_data[,1]))
     model <- catboost.train(train_pool, params = cb_params)
   }else{
-    stop(paste0("Bilinmeyen global yöntem: ", method))
+    stop(paste0("Unknown global method: ", method))
   }
 
   # Do forecasting

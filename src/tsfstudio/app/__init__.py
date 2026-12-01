@@ -1,4 +1,4 @@
-"""Forecast Studio yerel web arayüzü (yalnızca standart kütüphane; ek kurulum gerekmez).
+"""Forecast Studio's local web interface (standard library only; nothing else to install).
 
-Başlatma: `python -m tsfstudio app` (tarayıcıda açılır). Sunucu yalnızca 127.0.0.1'e bağlanır.
+Start: `python -m tsfstudio app` (opens in the browser). The server binds to 127.0.0.1 only.
 """
