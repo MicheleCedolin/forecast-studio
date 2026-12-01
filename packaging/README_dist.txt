@@ -35,4 +35,6 @@ Engine: the C++ engine (all its local methods, pooled regression and LightGBM; C
 package small); the interface lists only the models it can run. The same app runs from source on Windows, Linux and
 macOS, and a browser edition runs at https://michelecedolin.com/forecast-studio (see the README on GitHub).
 [TR] Bu paket C++ motorunu icerir. Ayni uygulama kaynaktan da calisir; tarayici surumu: michelecedolin.com/forecast-studio
+Licence: GNU GPL version 3 or later (LICENSE). Third-party code, data and fonts: NOTICE and licenses\.
+[TR] Lisans: GNU GPL surum 3 veya sonrasi (LICENSE). Ucuncu taraf kod, veri ve yazi tipleri: NOTICE ve licenses\.
 Source code and documentation: https://github.com/MicheleCedolin/forecast-studio
