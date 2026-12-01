@@ -77,3 +77,14 @@ a = Analysis(
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="ForecastStudio", console=True, upx=False)
 coll = COLLECT(exe, a.binaries, a.datas, name="ForecastStudio", upx=False)
+
+# The Python packages that went into the bundle (pure modules are inside the exe, so the folder does not show them all):
+# make_dist.py adds the licence files of exactly these.
+import importlib.metadata as md
+
+_tops = {name.split(".")[0] for name, _, _ in a.pure}
+_tops |= {Path(name).parts[0].split(".")[0] for name, _, _ in a.binaries}
+_owners = md.packages_distributions()
+_dists = {d for top in _tops for d in _owners.get(top, ())} - {"tsfstudio"}
+(Path(DISTPATH) / "ForecastStudio" / "_internal" / "bundled_packages.txt").write_text(
+    "\n".join(sorted(_dists, key=str.lower)) + "\n", encoding="utf-8")
