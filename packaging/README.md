@@ -62,7 +62,10 @@ cd packaging
 cd ..
 .venv-build\Scripts\python.exe packaging\make_dist.py --dist dist\ForecastStudio --version vX.Y.Z --out dist
 ```
-`make_dist.py` adds `README.txt` (from `README_dist.txt`) and every catalogue dataset of at most 10 MB to `data\tsf`: the
+`make_dist.py` adds `LICENSE`, `NOTICE` and `licenses\` (plus the licence files of Python and the bundled Python
+packages, and `DATA_SOURCES.txt`); if one is missing, the build fails. The spec records the bundled Python packages in
+`_internal\bundled_packages.txt`. Build in a clean environment (`requirements-build.txt` only), because packages
+installed for other work can end up in the bundle. When a library is added, also add it to `NOTICE`. It also adds `README.txt` (from `README_dist.txt`) and every catalogue dataset of at most 10 MB to `data\tsf`: the
 nine `.tsf` files of `web\data` are copied, the other 19 are downloaded by `tools/fetch_datasets.py` from their
 `source_url` in the catalogue (the Zenodo record's `.zip`, of which only the catalogue's `.tsf` is extracted; `sample.tsf`
 from the archive's GitHub) into `--data-cache` (default `build\datasets`; files already there with the right size are
