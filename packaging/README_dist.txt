@@ -36,4 +36,6 @@ CatBoost is left out to keep the package small); the interface lists only the mo
 see the README on GitHub (Installation). The R engine is also used here if R is installed on this computer
 (Rscript on PATH).
 [TR] Bu paket yalnizca C++ motorunu icerir. Python ve R motorlari icin kaynak kurulumu gerekir (GitHub README).
+Licence: GNU GPL version 3 or later (LICENSE). Third-party code, data and fonts: NOTICE and licenses\.
+[TR] Lisans: GNU GPL surum 3 veya sonrasi (LICENSE). Ucuncu taraf kod, veri ve yazi tipleri: NOTICE ve licenses\.
 Source code and documentation: https://github.com/MicheleCedolin/forecast-studio

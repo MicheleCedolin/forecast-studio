@@ -48,6 +48,9 @@ data/ranking_study/
 third_party/
 web/tsfcore.js
 web/tsfcore.wasm
+web/LICENSE.txt
+web/NOTICE.txt
+web/licenses/
 wasm_work/
 
 # data scans written next to the browser examples
