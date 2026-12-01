@@ -8,8 +8,10 @@ version. See LICENSE.
 Third-party code
 ================
 
-Parts of the C++ core (cpp/src) are translations of code from the following projects. Their copyright notices and
-licenses apply to the corresponding parts.
+Forecast Studio contains code that was translated, adapted or copied from the projects below. Their copyright notices
+and licences apply to those parts. The translations are modified versions, not the original programs: the language
+was changed and only the parts named here were taken. None of these projects endorses Forecast Studio. The licence
+texts are in the folder licenses/ (GPL-3: LICENSE). "GPL-2 or later" and "GPL-2 | GPL-3" code is used under GPL-3.
 
 R package "forecast" (GPL-3)
   Copyright (C) Rob J Hyndman and contributors. https://github.com/robjhyndman/forecast
@@ -47,13 +49,14 @@ catch22 / R package "Rcatch22" v0.1.13 (GPL-3)
 R package "tsfeatures" (GPL-3)
   Copyright (C) Rob J Hyndman, Yanfei Kang, Pablo Montero-Manso, Mitchell O'Hara-Wild, Thiyanga Talagala, Earo Wang,
   Yangzhuoran Yang. Translated: the feature functions the ranking study used, scalets() and the stl_features() logic
-  (src/tsfstudio/tsfeat.py).
+  (src/tsfstudio/tsfeat.py, cpp/src/tsfeat.cpp). Its entropy() cites Goerg (2013), Forecastable Component Analysis,
+  ICML, PMLR 28(2), 64-72.
 
 R package "fracdiff" (GPL-2 or later)
   Copyright (C) Chris Fraley, Friedrich Leisch, Martin Maechler, Valderio Reisen, Artur Lemonte. Translated: fracdf(),
   dopt(), pqopt(), fdfilt() for the case without ARMA terms (cpp/src/fracdiff.cpp).
 
-R packages "urca" (GPL-2 or later, Bernhard Pfaff) and "tseries" (GPL-2, Adrian Trapletti, Kurt Hornik)
+R packages "urca" (GPL-2 or later, Bernhard Pfaff) and "tseries" (GPL-2 | GPL-3, Adrian Trapletti, Kurt Hornik)
   Translated: ur.kpss() and ur.pp() test statistics; terasvirta.test() (src/tsfstudio/tsfeat.py).
 
 R "stats" package, part of R (GPL-2 or later)
@@ -78,27 +81,104 @@ R package "urca" (GPL-2 or later)
   Copyright (C) Bernhard Pfaff. Translated: ur.kpss() test statistic (cpp/src/autoarima.cpp).
 
 statsforecast (Apache License 2.0)
-  Copyright (C) Nixtla. https://github.com/Nixtla/statsforecast
+  Copyright 2022 Nixtla. https://github.com/Nixtla/statsforecast
   Translated: intermittent-demand models and src/ses.cpp (cpp/src/intermittent.cpp), DynamicOptimizedTheta /
   AutoTheta (with Theta, OptimizedTheta, DynamicTheta) and src/theta.cpp (cpp/src/theta_sf.cpp), AutoCES and src/ces.cpp (cpp/src/ces_sf.cpp), the Nelder-Mead
   of include/statsforecast/nelder_mead.h (cpp/src/sf_common.hpp), MSTL (cpp/src/mstl_sf.cpp), MFLES / AutoMFLES and
-  src/mfles.cpp (cpp/src/mfles_sf.cpp). Licensed under the Apache License, Version 2.0:
-  http://www.apache.org/licenses/LICENSE-2.0
+  src/mfles.cpp (cpp/src/mfles_sf.cpp). Text: licenses/Apache-2.0.txt.
 
 scikit-learn (BSD 3-Clause)
-  Copyright (C) the scikit-learn developers. https://scikit-learn.org
+  Copyright (c) 2007-2026 The scikit-learn developers. https://scikit-learn.org
+  Text: licenses/BSD-3-Clause-scikit-learn.txt.
   Translated: Lasso coordinate descent of sklearn/linear_model/_cd_fast.pyx (cpp/src/mfles_sf.cpp).
 
 statsmodels (BSD 3-Clause)
-  Copyright (C) Josef Perktold, Skipper Seabold, Jonathan Taylor, statsmodels-developers.
+  Copyright (C) 2006 Jonathan E. Taylor; (c) 2006-2008 Scipy Developers; (c) 2009-2018 statsmodels Developers.
+  https://www.statsmodels.org. Text: licenses/BSD-3-Clause-statsmodels.txt.
   Translated: STL defaults, seasonal_decompose, acf (cpp/src/mstl_sf.cpp, cpp/src/sf_common.cpp, cpp/src/theta_sf.cpp).
 
-Libraries loaded at run time (not translated; bundled unchanged in the Windows release)
-  CatBoost (Apache License 2.0), Copyright (C) YANDEX LLC. https://github.com/catboost/catboost
-    catboost.exe and catboostmodel.dll, used by cpp/src/catboost_bridge.cpp.
-  LightGBM (MIT License), Copyright (C) Microsoft Corporation. https://github.com/microsoft/LightGBM
-    lib_lightgbm (from the lightgbm Python package), used by cpp/src/lightgbm_bridge.cpp.
+SciPy (BSD 3-Clause)
+  Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers. https://scipy.org
+  Translated: the bounded scalar minimiser _minimize_scalar_bounded (cpp/src/util.cpp, declared in util.hpp).
+  Text: licenses/BSD-3-Clause-SciPy.txt.
 
-Redistributions of the BSD-licensed parts must retain the above copyright notices; the BSD 3-Clause licenses also
-state that the names of the copyright holders may not be used to endorse products derived from this software without
-permission. The Apache-2.0 and BSD-3-Clause licenses are compatible with GPL-3.
+NumPy (BSD 3-Clause)
+  Copyright (c) 2005-2025, NumPy Developers. https://numpy.org
+  Follows its pairwise summation (cpp/src/sf_common.cpp, cpp/src/metrics.cpp). Text: licenses/BSD-3-Clause-NumPy.txt.
+
+Reference LAPACK 3.12.1 and reference BLAS (BSD 3-Clause)
+  Copyright (c) The University of Tennessee and The University of Tennessee Research Foundation; The University of
+  California Berkeley; The University of Colorado Denver. https://www.netlib.org/lapack
+  Translated: dgesdd and the routines it calls for R's svd() (cpp/src/lapack_svd.cpp).
+  Text: licenses/BSD-3-Clause-LAPACK.txt.
+
+TSForecasting, the code of the Monash Time Series Forecasting Archive (CC BY 4.0)
+  Rakshitha Godahewa, Christoph Bergmeir, Geoffrey I. Webb, Rob J. Hyndman, Pablo Montero-Manso.
+  https://github.com/rakshitha123/TSForecasting, licence: https://creativecommons.org/licenses/by/4.0/
+  Please cite: Godahewa et al. (2021), Monash Time Series Forecasting Archive, NeurIPS Datasets and Benchmarks.
+  Adapted (rewritten in Python and C++, with changes described in the files): the .tsf reading rules
+  (src/tsfstudio/tsf/reader.py, cpp/src/tsfio.cpp), frequencies and seasonal periods (src/tsfstudio/seasonality.py,
+  tsfeat.py), the study's error measures (src/tsfstudio/metrics.py, cpp/src/metrics.cpp), its model calls
+  (cpp/src/autoarima.cpp) and the pooled regression's data preparation (cpp/src/global.cpp), and the lags and horizons
+  in src/tsfstudio/data/catalog.yaml.
+
+Libraries loaded at run time (not translated)
+=============================================
+
+LightGBM 4.6.0 (MIT License), Copyright (c) Microsoft Corporation. https://github.com/microsoft/LightGBM
+  lib_lightgbm (from the lightgbm Python package), used by cpp/src/lightgbm_bridge.cpp; bundled unchanged in the Windows
+  package. LightGBM's source uses Eigen (mainly MPL-2.0, https://gitlab.com/libeigen/eigen), fmt (MIT,
+  https://github.com/fmtlib/fmt) and fast_double_parser (Apache-2.0 or BSL-1.0,
+  https://github.com/lemire/fast_double_parser).
+  Texts: licenses/MIT-LightGBM.txt, MPL-2.0-Eigen.txt, MIT-fmt.txt, Apache-2.0.txt, BSL-1.0-fast_double_parser.txt.
+
+CatBoost (Apache License 2.0), Copyright YANDEX LLC. https://github.com/catboost/catboost
+  catboost.exe and catboostmodel.dll, used by cpp/src/catboost_bridge.cpp when the user installs them. Not in this
+  repository and not in the Windows package.
+
+Compiler run-time code
+======================
+
+Windows (tsfcore.dll, MinGW-w64 GCC, linked statically): libstdc++ and libgcc (GPL-3 with the GCC Runtime Library
+  Exception 3.1), libquadmath when the compiler has it (LGPL-2.0 or later, distributed under LGPL-2.1; source:
+  https://gcc.gnu.org), the MinGW-w64 runtime and winpthreads (https://www.mingw-w64.org).
+  Texts: LICENSE, licenses/GCC-Runtime-Library-Exception-3.1.txt, LGPL-2.1-libquadmath.txt, MinGW-w64-runtime.txt,
+  MinGW-w64-winpthreads.txt. tsfcore's source and build scripts are in cpp/, so it can be relinked with another
+  libquadmath.
+Browser (tsfcore.js, tsfcore.wasm, Emscripten 7.0.1): Emscripten (MIT or NCSA), musl (MIT), LLVM libc++ (Apache-2.0
+  with LLVM exceptions). Texts: licenses/Emscripten.txt, musl.txt, LLVM-libcxx.txt.
+
+Python and the Python packages in the Windows package
+=====================================================
+
+Python (PSF License), NumPy, SciPy and pandas (BSD-3-Clause and others), openpyxl and et_xmlfile (MIT), XlsxWriter
+(BSD-2-Clause), PyYAML and pytz (MIT), python-dateutil (Apache-2.0 and BSD-3-Clause), tzdata (Apache-2.0) and the
+PyInstaller bootloader (GPL-2 or later with the bootloader exception). Their licence files, and those of any other
+Python package in the build, are in licenses/python/ of the package; the licences of code included in pandas are in
+licenses/pandas/. The Microsoft Visual C++ runtime files are covered by Microsoft's terms.
+
+Fonts
+=====
+
+Latin Modern (src/tsfstudio/app/static/fonts, web/fonts): Copyright 2003-2009 B. Jackowski and J. M. Nowacki (on
+  behalf of TeX Users Groups), GUST Font License 1.0. The files are modified subsets; LICENSE-LatinModern.txt beside
+  them describes the changes. Original fonts: https://ctan.org/pkg/lm. Texts: licenses/GUST-Font-License.txt,
+  LPPL-1.3c.txt.
+
+Data
+====
+
+Monash Time Series Forecasting Archive, https://forecastingdata.org/ (Godahewa et al., 2021): the Zenodo records linked
+  in src/tsfstudio/data/catalog.yaml state CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). web/data/README.md
+  lists the records of the nine files published with the browser page; the Windows package lists the sources of its
+  datasets in licenses/DATA_SOURCES.txt. The .tsf files are unchanged. "sample" comes from TSForecasting (see above).
+  The terms of the data's original owners may also apply.
+M5 (Kaggle competition "M5 Forecasting - Accuracy", data from Walmart): not covered by the licences above. The terms
+  of the competition apply. The M5 files are not in this repository's code or in the Windows package; two files built
+  from them are offered separately in the repository's data-m5 release.
+
+Live data is downloaded only when the user asks for it; the application names the source.
+
+The BSD licences do not allow the names of the copyright holders or contributors to be used to endorse or promote this
+software without permission. The GPL-3 covers Forecast Studio as a whole, but the components above keep their own
+licences; the data and fonts are separate works.
