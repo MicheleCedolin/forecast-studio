@@ -38,9 +38,6 @@ golden_hizli.csv
 Thumbs.db
 .DS_Store
 
-# Claude Code local settings
-.claude/settings.local.json
-
 # Local research inputs (not part of the app)
 data/ranking_study/
 
