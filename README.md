@@ -148,15 +148,14 @@ scripts/windows/       Windows set-up and launcher
 tests/                 unit, golden and engine-agreement tests
 ```
 
-Some source comments are still in Turkish.
-
 ## Licence and citation
 
 Forecast Studio is open source under the GNU General Public License, version 3 or later (`LICENSE`). Parts of it are
 translated or adapted from other open-source projects: `NOTICE` names each one, its licence and the files concerned,
 and `licenses/` holds the licence texts. If you use a method in published work, please also cite the original
 software and papers (below and in the application's Learn view). A software paper describing Forecast
-Studio is in preparation; until it is published, please cite the repository and the release you used.
+Studio is in preparation; until it is published, please cite the repository and the release you used
+(`CITATION.cff`; on GitHub, "Cite this repository").
 
 ## References
 
