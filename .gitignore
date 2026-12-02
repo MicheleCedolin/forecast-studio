@@ -28,9 +28,6 @@ golden_hizli.csv
 Thumbs.db
 .DS_Store
 
-# Claude Code local settings
-.claude/settings.local.json
-
 # Inputs of the manuscript's feature analysis (about 60 MB; provenance in manuscript/analysis/README.md)
 data/ranking_study/
 

@@ -18,11 +18,6 @@ This repository contains **Phase A** (core), **Phase B** (R engine, runner, Dock
 | E | WRMSSE (M5), data features (tsfeatures/catch22/lambda), rolling origin | – |
 | F | Local interface (in the browser; standard library only): data/model selection, margin-note explanations, editable parameters, pre-run check, progress/cancel, result charts, history and comparison, Excel upload | **Coded** (docs/APP.md) |
 
-## Claude Code agents
-`.claude/agents/` defines three project agents for Claude Code: `test-manager` (runs and triages the test suite),
-`ui-design-reviewer` (evaluates the web interface; latest report: `docs/UI_REVIEW.md`) and `forecasting-researcher`
-(alternative models, error measures and ranking methods; latest report: `docs/RESEARCH_MODELS_METRICS.md`).
-
 ## Installation and tests
 
 ```bash
