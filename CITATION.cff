@@ -1,0 +1,26 @@
+# How to cite Forecast Studio. GitHub shows this file as "Cite this repository".
+# `version` equals the version in pyproject.toml (tests/test_versions.py checks it).
+cff-version: 1.2.0
+message: >-
+  If you use Forecast Studio, please cite the release (or the commit) you used. If you use a method in published work,
+  please also cite the original software and papers named in README.md and in the application's Learn view.
+title: Forecast Studio
+abstract: >-
+  Forecasting methods for collections of time series in the Monash .tsf format, with the same error measures for every
+  method. A desktop application and a browser page (WebAssembly) compute with one C++ library, tsfcore: ports of
+  R forecast and of statsforecast models, each checked series by series against its reference.
+type: software
+authors:
+  - family-names: Cedolin
+    given-names: Michele
+version: 0.2.0
+license: GPL-3.0-or-later
+repository-code: https://github.com/MicheleCedolin/forecast-studio
+url: https://michelecedolin.com/forecast-studio
+keywords:
+  - forecasting
+  - time series
+  - benchmarking
+  - reproducibility
+  - C++
+  - WebAssembly
