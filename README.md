@@ -1,5 +1,7 @@
 # Forecast Studio
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24748637.svg)](https://doi.org/10.5281/zenodo.24748637)
+
 Forecast Studio comes in two editions:
 
 - **Desktop:** the Windows package from the [releases page](https://github.com/MicheleCedolin/forecast-studio/releases),
@@ -155,7 +157,8 @@ translated or adapted from other open-source projects: `NOTICE` names each one, 
 and `licenses/` holds the licence texts. If you use a method in published work, please also cite the original
 software and papers (below and in the application's Learn view). A software paper describing Forecast
 Studio is in preparation; until it is published, please cite the repository and the release you used
-(`CITATION.cff`; on GitHub, "Cite this repository").
+(`CITATION.cff`; on GitHub, "Cite this repository"). The releases are archived at Zenodo:
+<https://doi.org/10.5281/zenodo.24748637> always leads to the newest one, and each release has a DOI of its own there.
 
 ## References
 
