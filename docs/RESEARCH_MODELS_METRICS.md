@@ -1,6 +1,6 @@
 # Alternative forecasting models and error metrics — research report
 
-Prepared by the `forecasting-researcher` agent, 2026-11-22. Prefer primary sources when citing in the manuscript; items
+Prepared 2026-11-22 with an automated literature search. Prefer primary sources when citing in the manuscript; items
 marked *not verified* must be checked before use.
 
 ## Confidence
