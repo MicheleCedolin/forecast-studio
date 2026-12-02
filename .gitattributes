@@ -7,3 +7,5 @@
 *.ps1  text eol=crlf
 # Example datasets of the browser page are published byte for byte as in the Monash archive.
 web/data/*.tsf -text
+# Microsoft Store listing material (screenshots, trailer) stays out of source archives (GitHub's zip, the Zenodo record).
+packaging/store/** export-ignore
