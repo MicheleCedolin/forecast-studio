@@ -17,6 +17,8 @@ def test_one_application_version():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert re.search(r'^version = "([^"]+)"', pyproject, flags=re.M).group(1) == __version__
     assert _newest_entry()[0] == __version__
+    citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+    assert re.search(r"^version: (\S+)$", citation, flags=re.M).group(1) == __version__
 
 
 def test_newest_entry_names_the_core_version():
