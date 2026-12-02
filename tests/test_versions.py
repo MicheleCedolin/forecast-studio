@@ -19,6 +19,10 @@ def test_one_application_version():
     assert _newest_entry()[0] == __version__
     citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
     assert re.search(r"^version: (\S+)$", citation, flags=re.M).group(1) == __version__
+    # a released version has its date in CHANGELOG.md ("## X.Y.Z (YYYY-MM-DD)") and the same date in CITATION.cff
+    released = re.match(r"\S+ \((\d{4}-\d{2}-\d{2})\)", _newest_entry()[1])
+    cited = re.search(r'^date-released: "(\d{4}-\d{2}-\d{2})"$', citation, flags=re.M)
+    assert (released.group(1) if released else None) == (cited.group(1) if cited else None)
 
 
 def test_newest_entry_names_the_core_version():

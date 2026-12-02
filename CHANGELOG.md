@@ -22,7 +22,7 @@ with the Python and R engines is in the `python-edition` branch.
 - The `manifest.json` of a desktop run records the Forecast Studio version and the version of the engine. To cite
   results, give the release (or the commit) you used.
 
-## 0.2.0 (not released yet)
+## 0.2.0 (2026-12-02)
 
 Contains tsfcore 0.4.0.
 
@@ -39,6 +39,7 @@ Contains tsfcore 0.4.0.
 - Desktop: a printable run report, a run queue, and an optional add-on that compares several methods (off by default).
 - Command line: hierarchical reconciliation (`reconcile`).
 - 28 catalogue datasets in the Windows package.
+- `CITATION.cff`: how to cite Forecast Studio (on GitHub, "Cite this repository").
 - `NOTICE` names the third-party code, fonts and data. The licence texts are in `licenses/`, in the Windows packages and
   on the browser page.
 

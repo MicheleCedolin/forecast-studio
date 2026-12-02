@@ -1,5 +1,6 @@
 # How to cite Forecast Studio. GitHub shows this file as "Cite this repository".
-# `version` equals the version in pyproject.toml (tests/test_versions.py checks it).
+# `version` equals the version in pyproject.toml and `date-released` the date of that version in CHANGELOG.md
+# (tests/test_versions.py checks both).
 cff-version: 1.2.0
 message: >-
   If you use Forecast Studio, please cite the release (or the commit) you used. If you use a method in published work,
@@ -17,6 +18,7 @@ authors:
     email: michele.cedolin@aum.edu.kw
     affiliation: American University of the Middle East
 version: 0.2.0
+date-released: "2026-12-02"
 license: GPL-3.0-or-later
 repository-code: https://github.com/MicheleCedolin/forecast-studio
 url: https://michelecedolin.com/forecast-studio

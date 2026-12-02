@@ -47,6 +47,7 @@ Windows SmartScreen may warn about an unsigned program the first time ("More inf
 `.github/workflows/windows-package.yml` builds the package on GitHub's Windows machine:
 1. Push the code. Bump `version` in `pyproject.toml` and `src/tsfstudio/__init__.py`, add `packaging/RELEASE_NOTES_<version>.md` and
    put the release date and the tsfcore version in `CHANGELOG.md` (its rules say when the tsfcore version goes up).
+   Put the same version and date (`date-released`) in `CITATION.cff`; the Zenodo record of the release reads them.
 2. On GitHub, open Releases → Draft a new release. Choose the tag `vX.Y.Z` (create it on publish), add a title and the notes,
    and press **Publish release**. Do not attach anything.
 3. After about 10–15 minutes, `ForecastStudio-X.Y.Z-win64.zip` and its `.sha256` file appear under the release's Assets.
