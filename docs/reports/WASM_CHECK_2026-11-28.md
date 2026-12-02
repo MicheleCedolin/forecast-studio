@@ -2,7 +2,7 @@
 
 # tsfcore: WebAssembly build vs native build
 
-- Repo: /home/user/forecast-studio, branch claude/forecast-studio-hpc-speed-p4qixh, commit 49778993d362959726de5df615df0c98c9e20c32 (clean tree)
+- Repo: /home/user/forecast-studio, commit 71e7d5321346cc98ace8f8b7ef56e7712cf82041 (clean tree; the same tree as the commit used then, renamed when the history was rewritten on 2026-11-30)
 - emsdk 7.0.1 (git clone https://github.com/emscripten-core/emsdk; ./emsdk install 7.0.1; ./emsdk activate 7.0.1)
 - em++: `emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 7.0.1 (ac0578743420bcbe9a4f77d0b6599c25f8d43702)`
 - wasm build: wasm_work/wasm_check/build_wasm.sh (the pages.yml recipe verbatim: em++ -std=c++17 -O3 -fexceptions per file, emcc -O2 -std=gnu99 -w for catch22, same link flags/exports; only compile parallelised). No warnings. web/tsfcore.wasm sha256 472f7bbc40bdd1afc808f8aaadc7ef6fc0d5a864f27f49f1c1e89191a4c9fba2
