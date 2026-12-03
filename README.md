@@ -4,7 +4,8 @@
 
 Forecast Studio comes in two editions:
 
-- **Desktop:** the Windows package from the [releases page](https://github.com/MicheleCedolin/forecast-studio/releases),
+- **Desktop:** the Windows application from the [Microsoft Store](https://apps.microsoft.com/detail/9MZMK7995VGT)
+  or the [releases page](https://github.com/MicheleCedolin/forecast-studio/releases),
   or the same application run from source on Windows, Linux or macOS (`src/`).
 - **Mobile/Browser:** <https://michelecedolin.com/forecast-studio>, a page that runs in any modern browser on a phone,
   tablet or computer (`web/`).
@@ -40,8 +41,10 @@ forms and CatBoost) on multiple CPU threads.
   (bottom-up, top-down, OLS, structural WLS, MinT shrink), with the measures per level (`src/tsfstudio/hierarchy.py`).
 - **Learn:** every model, measure and series feature explained, with references.
 
-**Get it.** Windows: download `ForecastStudio-<version>-win64.zip` from the releases page, unzip it and double-click
-`ForecastStudio.exe`; no Python installation is needed (`packaging/README.md` describes how the package is built).
+**Get it.** Windows: install it from the
+[Microsoft Store](https://apps.microsoft.com/detail/9MZMK7995VGT) (signed by Microsoft, updates itself), or download
+`ForecastStudio-<version>-win64.zip` from the releases page, unzip it and double-click `ForecastStudio.exe`. Neither
+needs a Python installation (`packaging/README.md` describes how the packages are built).
 From source (Python ≥ 3.10):
 
 ```bash
