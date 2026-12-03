@@ -129,7 +129,7 @@ the R scripts that made the references) are in the `python-edition` branch.
 | `cpp/README.md` | tsfcore: build, every ported method and its check |
 | `packaging/README.md` | how the Windows package is built |
 | `CHANGELOG.md` | what changed in each release; how versions are numbered |
-| `docs/CODE_SIGNING_POLICY.md` | code signing of the Windows package (SignPath Foundation) |
+| `docs/CODE_SIGNING_POLICY.md` | code signing: the Windows zip is unsigned, the Store edition is signed by Microsoft |
 | `docs/PRIVACY.md` | privacy: no data collection; network requests only for the live data a user chooses |
 
 ## Repository layout

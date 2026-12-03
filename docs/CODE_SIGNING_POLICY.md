@@ -1,13 +1,14 @@
 # Code signing policy
 
-**Status (30 November 2026):** an application to the SignPath Foundation's free code signing programme for open source
-projects is in preparation. Until it is approved, the Windows packages (releases up to v0.1.1) are unsigned and
-Windows SmartScreen may warn when they are first started. Once signing is set up, this page applies to every release.
+**Status (3 December 2026):** the Windows packages on the releases page are not code-signed, and no application for a
+signing certificate is planned at present. Windows SmartScreen may therefore warn when a package is first started
+("More info" → "Run anyway"). The edition in the
+[Microsoft Store](https://apps.microsoft.com/detail/9MZMK7995VGT) is signed by Microsoft and installs without a warning.
 
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
-[SignPath Foundation](https://signpath.org/).
+The rest of this page describes the signing set-up that the build workflow supports. It is not in use: it applies only
+if signing through the [SignPath Foundation](https://signpath.org/) is enabled later.
 
-## What is signed
+## What would be signed
 
 - `ForecastStudio.exe` and `_internal\tsfstudio\native\tsfcore.dll` of the Windows package
   (`ForecastStudio-<version>-win64.zip` on the [releases page](https://github.com/MicheleCedolin/forecast-studio/releases)).
