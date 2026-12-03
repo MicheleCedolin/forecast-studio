@@ -49,7 +49,8 @@ Contains tsfcore 0.4.0.
 
 ## 0.1.1 (2026-11-22)
 
-Python engine, and the R engine if R is installed; no tsfcore.
+Python engine, and the R engine if R is installed; no tsfcore. Its download and its tag were removed from GitHub on
+2026-12-03; the Python and R engines are in the `python-edition` branch.
 
 ### Fixed
 - **Changes forecasts:** the Holt fit used by Comb S-H-D could stop at a poor solution. Run Comb S-H-D results made with
@@ -62,4 +63,4 @@ Python engine, and the R engine if R is installed; no tsfcore.
 ## 0.1.0 (2026-11-22)
 
 First Windows package: Python engine, and the R engine if R is installed; no tsfcore. Its download was removed from
-GitHub on 2026-12-01; the tag `v0.1.0` remains. Use 0.1.1 or later, because of the Holt fix above.
+GitHub on 2026-12-01 and its tag on 2026-12-03. Results made with it need the Holt fix above.
