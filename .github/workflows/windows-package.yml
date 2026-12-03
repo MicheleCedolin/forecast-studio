@@ -138,12 +138,18 @@ jobs:
           }
 
       # BINARIES.txt in the package: every executable file, its size and its Authenticode signature (the project's own
-      # files are signed when SignPath is set up; third-party files keep their publisher's signature or none).
+      # files are signed when SignPath is set up, and the second line of the file says whether they are; third-party files
+      # keep their publisher's signature or none).
       - name: List the binaries and their signatures (BINARIES.txt)
         run: |
           $root = (Resolve-Path dist/ForecastStudio).Path
+          # The second line says what the list below shows for the project's own two files, not what was intended.
+          $ownFiles = "ForecastStudio.exe, _internal\tsfstudio\native\tsfcore.dll"
+          $ownSigned = @(@("ForecastStudio.exe", "_internal\tsfstudio\native\tsfcore.dll") | Where-Object { (Get-AuthenticodeSignature (Join-Path $root $_)).Status -eq "Valid" })
+          $own = "Not signed by the project in this package: $ownFiles (Windows SmartScreen may warn). Licences: NOTICE, docs/CODE_SIGNING_POLICY.md."
+          if ($ownSigned.Count -eq 2) { $own = "Signed by the project (SignPath): $ownFiles. Licences: NOTICE, docs/CODE_SIGNING_POLICY.md." }
           $lines = @("Executable files of Forecast Studio ${{ github.event.release.tag_name || inputs.version || 'dev' }} and their Authenticode signatures.",
-                     "Signed by the project (SignPath): ForecastStudio.exe, _internal\tsfstudio\native\tsfcore.dll. Licences: NOTICE, docs/CODE_SIGNING_POLICY.md.", "")
+                     $own, "")
           Get-ChildItem $root -Recurse -File -Include *.exe,*.dll,*.pyd | Sort-Object FullName | ForEach-Object {
             $sig = Get-AuthenticodeSignature $_.FullName
             $who = if ($sig.SignerCertificate) { ($sig.SignerCertificate.Subject -split ",")[0] } else { "" }
