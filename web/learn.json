@@ -523,7 +523,7 @@
    "name": "Structural time series (StructTS)",
    "group": "yerel",
    "summary": "A level, a slope and a seasonal component that each change randomly over time, estimated with the Kalman filter.",
-   "how": "The basic structural model of Harvey (1989): local level, local slope and a dummy-variable seasonal, each with its own disturbance variance plus observation noise; the variances are found by maximum likelihood (R: StructTS, optim L-BFGS-B). The seasonal component is used when the period is at most 24 and the series holds two full periods; otherwise the local linear trend model is fitted. It has no settings.",
+   "how": "The basic structural model of Harvey (1989): local level, local slope and a dummy-variable seasonal, each with its own disturbance variance plus observation noise; the variances are found by maximum likelihood (R: StructTS, optim L-BFGS-B). The seasonal component is used when the period is at most 24 and the series holds two full periods; otherwise the local linear trend model is fitted.",
    "use": "An interpretable alternative to ETS and ARIMA whose components can be read directly; handles slowly changing trend and seasonality.",
    "caution": "The likelihood is flat for many series, so the optimiser can stop at a boundary (a variance of 0) or at a local optimum. Cost grows with the cube of the period, which is why longer periods are fitted without a seasonal part.",
    "refs": [
@@ -559,7 +559,7 @@
    "name": "Linear trend with seasonal dummies (TSLM)",
    "group": "yerel",
    "summary": "An ordinary least-squares regression of the series on a straight time trend and one dummy variable per season.",
-   "how": "y(t) = a + b·t + s(season of t) is fitted by least squares (R: tslm(y ~ trend + season)); the forecast extends the line and repeats the seasonal effects. Seasonal dummies are used when the period is at most 366 and the series holds two full periods; otherwise only the trend is fitted. It has no settings.",
+   "how": "y(t) = a + b·t + s(season of t) is fitted by least squares (R: tslm(y ~ trend + season)); the forecast extends the line and repeats the seasonal effects. Seasonal dummies are used when the period is at most 366 and the series holds two full periods; otherwise only the trend is fitted.",
    "use": "A transparent benchmark for series with a steady trend and a fixed seasonal pattern; every coefficient has a direct reading.",
    "caution": "The trend is one global straight line and the seasonal pattern never changes, so a level shift or a bend in the trend is extrapolated wrongly; errors grow with the horizon. A long period uses one coefficient per season (52 for weekly data), which overfits short series.",
    "refs": [

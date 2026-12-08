@@ -50,13 +50,14 @@ inline double r_log(double x) {
 #endif
 }
 
-Model make_model(const Vec& x, int nf) {                // nf = 0: makeTrend, nf >= 2: makeBSM
+Model make_model(const Vec& x, int nf) {                // nf = -1: makeLevel, nf = 0: makeTrend, nf >= 2: makeBSM
     Model M;
-    const int p = nf >= 2 ? nf + 1 : 2;
+    const int p = nf >= 2 ? nf + 1 : (nf < 0 ? 1 : 2);
     M.p = p;
     M.T.assign(static_cast<size_t>(p) * p, 0.0);
     auto T = [&](int i, int j) -> double& { return M.T[i + static_cast<size_t>(p) * j]; };
-    T(0, 0) = 1.0; T(0, 1) = 1.0; T(1, 1) = 1.0;
+    T(0, 0) = 1.0;
+    if (p > 1) { T(0, 1) = 1.0; T(1, 1) = 1.0; }
     M.Z.assign(p, 0.0);
     M.Z[0] = 1.0;
     M.V.assign(static_cast<size_t>(p) * p, 0.0);
@@ -126,13 +127,16 @@ std::pair<double, double> kalman_like(const Vec& y, const Model& M, Vec* a_out) 
 
 }  // namespace
 
-Vec struct_ts_forecast(const Vec& x, int h, int m) {
+Vec struct_ts_forecast(const Vec& x, int h, int m, int type) {
     const int n = static_cast<int>(x.size());
     if (n < 3) throw std::runtime_error("StructTS needs at least 3 observations");
     for (double v : x) if (!std::isfinite(v)) throw std::runtime_error("StructTS: missing values are not supported");
-    const bool bsm = m > 1 && m <= STRUCT_TS_MAX_SEASON && n >= 2 * m;
-    Model M = make_model(x, bsm ? m : 0);
-    const int np = bsm ? 3 : 2, p = M.p;
+    if (type < 0 || type > 3) throw std::invalid_argument("StructTS: unknown type");
+    const bool can_bsm = m > 1 && m <= STRUCT_TS_MAX_SEASON && n >= 2 * m;
+    if (type == 3 && !can_bsm) throw std::runtime_error("StructTS: the basic structural model needs a period of 2 to 24 and two full periods");
+    const bool bsm = can_bsm && (type == 0 || type == 3), level = type == 1;
+    Model M = make_model(x, bsm ? m : (level ? -1 : 0));
+    const int np = bsm ? 3 : (level ? 1 : 2), p = M.p;
     const double vx = r_var(x) / 100.0;
     for (double& v : M.P) v = 1e6 * vx;
     auto set_par = [&](const Vec& par) {

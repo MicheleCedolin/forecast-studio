@@ -181,6 +181,8 @@ CPP_METHOD_PARAMS = {
     "ets": {"error": _choice("Z", "A", "M", upper=True), "trend": _choice("Z", "N", "A", upper=True),
             "season": _choice("Z", "N", "A", "M", upper=True), "damped": _choice("auto", "yes", "no")},
     "arima": {"seasonal": _choice("yes", "no"), "log_transform": _choice("yes", "no"), "max_p": _int_in(0, 20), "max_q": _int_in(0, 20)},
+    "tslm": {"trend": _choice("yes", "no"), "season": _choice("yes", "no")},
+    "struct_ts": {"type": _choice("auto", "level", "trend", "BSM")},
     "croston_classic": {"alpha": _alpha},
     "croston_sba": {"alpha": _alpha},
     "croston_optimized": {"alpha_min": _alpha, "alpha_max": _alpha},
@@ -220,6 +222,8 @@ def method_with_params(method: str, params: dict | None) -> str:
         lo, hi = float(given("alpha_min", 0.1)), float(given("alpha_max", 0.3))
         if not lo < hi:
             raise EngineError(f"croston_optimized: alpha_min ({lo}) must be below alpha_max ({hi})")
+    if method == "tslm" and str(given("trend", "yes")) == "no" and str(given("season", "yes")) == "no":
+        raise EngineError("tslm: the time trend and the seasonal dummies cannot both be switched off")
     if method == "ets":            # the combinations R's ets() refuses
         if str(given("error", "Z")).upper() == "A" and str(given("season", "Z")).upper() == "M":
             raise EngineError("ets: additive error with multiplicative seasonality is not allowed (choose error M or Z)")

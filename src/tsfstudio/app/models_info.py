@@ -684,12 +684,14 @@ MODELS: dict[str, dict] = {
         "how": "The basic structural model of Harvey (1989): local level, local slope and a dummy-variable seasonal, each with its own "
                "disturbance variance plus observation noise; the variances are found by maximum likelihood (R: StructTS, optim "
                "L-BFGS-B). The seasonal component is used when the period is at most 24 and the series holds two full periods; "
-               "otherwise the local linear trend model is fitted. It has no settings.",
+               "otherwise the local linear trend model is fitted.",
         "use": "An interpretable alternative to ETS and ARIMA whose components can be read directly; handles slowly changing trend and seasonality.",
         "caution": "The likelihood is flat for many series, so the optimiser can stop at a boundary (a variance of 0) or at a local "
                    "optimum. Cost grows with the cube of the period, which is why longer periods are fitted without a seasonal part.",
         "engines": {},
-        "params": [], "refs": ["harvey1989"], "cost": "M3 monthly, 1428 series: 18 s in C++, 5 min in R; NN5 daily, 111 series: 4.5 s and 51 s (measured on this machine). "
+        "params": [P("type", "Model", "choice", "auto", "Automatic: the basic structural model when the period is at most 24 and the series holds two full periods, otherwise the local linear trend. Level: a randomly moving level only, a flat forecast. Trend: level and slope, no seasonal part. BSM: level, slope and seasonal; a series it cannot be fitted to falls back.",
+                     choices=(("auto", "Automatic"), ("level", "Local level"), ("trend", "Local linear trend"), ("BSM", "Basic structural model (BSM)")))],
+        "refs": ["harvey1989"], "cost": "M3 monthly, 1428 series: 18 s in C++, 5 min in R; NN5 daily, 111 series: 4.5 s and 51 s (measured on this machine). "
                                               "Period 24 was not timed.",
     },
     "dshw": {
@@ -731,13 +733,19 @@ MODELS: dict[str, dict] = {
         "summary": "An ordinary least-squares regression of the series on a straight time trend and one dummy variable per season.",
         "how": "y(t) = a + b·t + s(season of t) is fitted by least squares (R: tslm(y ~ trend + season)); the forecast extends the line "
                "and repeats the seasonal effects. Seasonal dummies are used when the period is at most 366 and the series holds two "
-               "full periods; otherwise only the trend is fitted. It has no settings.",
+               "full periods; otherwise only the trend is fitted.",
         "use": "A transparent benchmark for series with a steady trend and a fixed seasonal pattern; every coefficient has a direct reading.",
         "caution": "The trend is one global straight line and the seasonal pattern never changes, so a level shift or a bend in the "
                    "trend is extrapolated wrongly; errors grow with the horizon. A long period uses one coefficient per season "
                    "(52 for weekly data), which overfits short series.",
         "engines": {},
-        "params": [], "refs": ["fpp3"], "cost": "Very fast.",
+        "params": [
+            P("trend", "Time trend", "choice", "yes", "Yes: a straight line in time is part of the model. No: only the seasonal effects around a constant level are fitted (R: tslm(y ~ season)), which avoids extrapolating a slope.",
+              choices=(("yes", "Yes"), ("no", "No"))),
+            P("season", "Seasonal dummies", "choice", "yes", "Yes: one coefficient per season when the data allow it (period at most 366, two full periods). No: only the straight line is fitted (R: tslm(y ~ trend)). Trend and seasonal dummies cannot both be switched off.",
+              choices=(("yes", "Yes (when possible)"), ("no", "No"))),
+        ],
+        "refs": ["fpp3"], "cost": "Very fast.",
     },
     "pooled_regression": {
         "name": "Pooled regression", "group": "kuresel", "task": "global",
@@ -886,7 +894,7 @@ CPP_NOTES = {
 }
 CPP_PARAMS = {"pooled_regression": {"max_obs"}, "catboost": None, "lightgbm": None, "lightgbm_feat": None, "lightgbm_direct": None,
               "holt_winters": None, "holt_ets": None, "dhr_arima": {"fourier_k"}, "tsb": None, "dotm": None, "auto_theta": None,
-              "ses": None, "ets": None, "arima": {"seasonal", "log_transform", "max_p", "max_q"}, "croston_classic": None, "croston_sba": None, "croston_optimized": None, "auto_ces": None, "auto_mfles": None, "window_average": None, "seasonal_window_average": None, "bagged_ets": None,
+              "ses": None, "ets": None, "tslm": None, "struct_ts": None, "arima": {"seasonal", "log_transform", "max_p", "max_q"}, "croston_classic": None, "croston_sba": None, "croston_optimized": None, "auto_ces": None, "auto_mfles": None, "window_average": None, "seasonal_window_average": None, "bagged_ets": None,
               "scum": None, "stm": None, "otm": None, "dstm": None, "nnetar": None}  # None: all (each key must be in cpp_engine.CPP_METHOD_PARAMS; checked by a test)
 
 

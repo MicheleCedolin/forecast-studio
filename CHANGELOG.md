@@ -36,9 +36,11 @@ every method with its defaults, as before.
   criterion as before.
 - Auto ARIMA takes two switches, seasonal terms (yes / no) and the log transformation that the reference study tries
   first (yes / no), and the largest non-seasonal orders of the search, `max_p` and `max_q` (5 and 5 as before).
+- TSLM can be fitted without the time trend or without the seasonal dummies, and StructTS takes the model type (local
+  level, local linear trend, basic structural model); the defaults are unchanged.
 - CatBoost takes the number of trees, the learning rate and the tree depth; left empty, CatBoost's defaults apply as
   before. With each setting the forecasts equal those of the catboost Python package bit for bit.
-- The settings of ETS, NNAR and auto ARIMA are checked against R's forecast package (`tests/golden/r_settings`).
+- The settings of ETS, NNAR, auto ARIMA, TSLM and StructTS are checked against R's forecast package (`tests/golden/r_settings`).
 - SES takes a fixed `alpha`; left empty, alpha is estimated for each series as before.
 - NNAR takes the number of lagged inputs `p` and the number of hidden units `size`; left empty, both follow R's rules as
   before.

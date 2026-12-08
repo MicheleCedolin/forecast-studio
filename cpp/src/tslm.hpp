@@ -11,6 +11,7 @@ constexpr int TSLM_MAX_SEASON = 366;
 
 // m = floor(largest period). Seasonal dummies are used when 1 < m <= TSLM_MAX_SEASON and the series holds two full
 // periods; otherwise the model is y ~ trend. Throws for fewer than 3 observations.
-Vec tslm_forecast(const Vec& y, int h, int m);
+// use_trend = false: tslm(y ~ season); use_season = false: tslm(y ~ trend) whatever the period. Both false throws.
+Vec tslm_forecast(const Vec& y, int h, int m, bool use_trend = true, bool use_season = true);
 
 }  // namespace tsf

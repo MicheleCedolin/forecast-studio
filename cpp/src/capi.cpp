@@ -279,6 +279,14 @@ Vec p_arima(const Vec& y, int h, int m, const Vec&, const Params& p) {
     if (seas) { try { return tsf::auto_arima(y, m, true, false, h, {}, {}, -1, mp, mq).forecast; } catch (const std::exception&) {} }
     return tsf::auto_arima(y, m, false, false, h, {}, {}, -1, mp, mq).forecast;
 }
+Vec p_tslm(const Vec& y, int h, int m, const Vec&, const Params& p) {
+    return tsf::tslm_forecast(y, h, m, yes_no(p, "trend", "yes") != 0, yes_no(p, "season", "yes") != 0);
+}
+Vec p_struct_ts(const Vec& y, int h, int m, const Vec&, const Params& p) {
+    const std::string t = p.str("type", "auto");
+    const int type = t == "auto" ? 0 : t == "level" ? 1 : t == "trend" ? 2 : t == "BSM" ? 3 : -1;
+    return tsf::struct_ts_forecast(y, h, m, type);
+}
 Vec p_tsb(const Vec& y, int h, int, const Vec&, const Params& p) { return tsf::tsb(y, h, p.d("alpha_d", 0.1), p.d("alpha_p", 0.1)); }
 Vec p_dotm(const Vec& y, int h, int m, const Vec&, const Params& p) { return tsf::dotm_forecast(y, m, h, is_multiplicative_decomposition(p)); }
 Vec p_atheta(const Vec& y, int h, int m, const Vec&, const Params& p) {
@@ -313,7 +321,7 @@ const PEntry PMETHODS[] = {
     {"auto_theta", p_atheta}, {"auto_ces", p_ces}, {"auto_mfles", p_mfles}, {"window_average", p_wavg},
     {"seasonal_window_average", p_swavg}, {"bagged_ets", p_bagged}, {"scum", p_scum},
     {"stm", p_stm}, {"otm", p_otm}, {"dstm", p_dstm}, {"nnetar", p_nnetar},
-    {"ses", p_ses}, {"ets", p_ets}, {"arima", p_arima},
+    {"ses", p_ses}, {"ets", p_ets}, {"arima", p_arima}, {"tslm", p_tslm}, {"struct_ts", p_struct_ts},
     {"croston_classic", p_croston}, {"croston_sba", p_sba}, {"croston_optimized", p_croston_opt},
 };
 

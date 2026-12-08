@@ -13,6 +13,8 @@ constexpr int STRUCT_TS_MAX_SEASON = 24;
 // m = floor(largest period). The basic structural model (type = "BSM": level, slope and dummy-variable seasonal) when
 // 1 < m <= STRUCT_TS_MAX_SEASON and the series holds two full periods, otherwise the local linear trend
 // (type = "trend"). Throws for fewer than 3 observations, non-finite data and where optim() stops in R.
-Vec struct_ts_forecast(const Vec& y, int h, int m);
+// type: 0 = the rule above; 1 = "level" (local level); 2 = "trend" (local linear trend); 3 = "BSM", which throws
+// when the rule above would not use it (no period, a period above STRUCT_TS_MAX_SEASON, fewer than two periods).
+Vec struct_ts_forecast(const Vec& y, int h, int m, int type = 0);
 
 }  // namespace tsf

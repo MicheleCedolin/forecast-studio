@@ -14,16 +14,20 @@
 
 namespace tsf {
 
-Vec tslm_forecast(const Vec& y, int h, int m) {
+Vec tslm_forecast(const Vec& y, int h, int m, bool use_trend, bool use_season) {
     const int n = static_cast<int>(y.size());
     if (n < 3) throw std::runtime_error("tslm needs at least 3 observations");
-    const bool seasonal = m > 1 && m <= TSLM_MAX_SEASON && n >= 2 * m;
+    const bool seasonal = use_season && m > 1 && m <= TSLM_MAX_SEASON && n >= 2 * m;
+    if (!use_trend && !seasonal) throw std::runtime_error("tslm: no trend and no usable season, nothing to fit");
     std::vector<Vec> cols;
     cols.reserve(seasonal ? m + 1 : 2);
     cols.emplace_back(n, 1.0);
-    Vec trend(n);
-    for (int i = 0; i < n; ++i) trend[i] = static_cast<double>(i + 1);
-    cols.push_back(std::move(trend));
+    if (use_trend) {
+        Vec trend(n);
+        for (int i = 0; i < n; ++i) trend[i] = static_cast<double>(i + 1);
+        cols.push_back(std::move(trend));
+    }
+    const int s0 = use_trend ? 1 : 0;               // the coefficient of season s + 1 is b[s0 + s]
     if (seasonal)
         for (int s = 1; s < m; ++s) {               // season s + 1 (the ts starts at season position 1)
             Vec d(n, 0.0);
@@ -38,9 +42,9 @@ Vec tslm_forecast(const Vec& y, int h, int m) {
         const int t = n + k;                        // 0-based time index of the forecast
         double f = 0.0;
         f = f + b[0];
-        f = f + b[1] * static_cast<double>(t + 1);
-        const int s = t % m;
-        if (seasonal && s > 0) f = f + b[1 + s];
+        if (use_trend) f = f + b[1] * static_cast<double>(t + 1);
+        const int s = seasonal ? t % m : 0;
+        if (seasonal && s > 0) f = f + b[s0 + s];
         fc[k] = f;
     }
     return fc;

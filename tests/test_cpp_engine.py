@@ -908,7 +908,8 @@ def test_arima_and_nnetar_settings():
 def test_settings_match_r():
     """The settings of ets, nnetar and arima against R forecast (tests/golden/r_settings, made by its make_reference.R
     with R 4.3.3 and forecast 8.21.1): all 88 allowed ets(model, damped) forms on 11 series and 7 forms on 8 short
-    series (the small-sample branch), nnetar(p, size) and the three auto.arima variants behind arima's switches.
+    series (the small-sample branch), nnetar(p, size), the auto.arima variants behind arima's settings, tslm without
+    trend or without season and the three StructTS types.
     Measured on Linux: ets and nnetar within 5e-15 and 2e-13 (short series); the tolerances leave room for other compilers."""
     d = G / "r_settings"
     load = lambda name: [c[~np.isnan(c)] for c in np.genfromtxt(d / name, delimiter=",").T]  # noqa: E731
@@ -935,6 +936,15 @@ def test_settings_match_r():
                            "arima?log_transform=no&max_p=1&max_q=1", "arima?log_transform=no&max_p=0&max_q=3",
                            "arima?seasonal=no&log_transform=no&max_p=8&max_q=0"], 1):
         check(q, series, 12.0, r_long[(r_long[:, 0] == 3) & (r_long[:, 1] == i)], 2e-4)
+    # tslm(y ~ season), tslm(y ~ trend) and StructTS(type = "level" / "trend" / "BSM"): within 5e-15 on Linux
+    for kind, i, q, rtol in [(4, 1, "tslm?trend=no", 1e-9), (4, 2, "tslm?season=no", 1e-9), (5, 1, "struct_ts?type=level", 1e-6),
+                             (5, 2, "struct_ts?type=trend", 1e-6), (5, 3, "struct_ts?type=BSM", 1e-6)]:
+        check(q, series, 12.0, r_long[(r_long[:, 0] == kind) & (r_long[:, 1] == i)], rtol)
+    for plain, full in [("tslm", "tslm?trend=yes&season=yes"), ("struct_ts", "struct_ts?type=auto")]:
+        np.testing.assert_array_equal(C.forecast_batch(plain, series, 6, (12.0,))[0], C.forecast_batch(full, series, 6, (12.0,))[0])
+    assert C.forecast_batch("struct_ts?type=BSM", series[:1], 6, (1.0,))[1][0] == 1          # no period: the series falls back
+    with pytest.raises(C.EngineError):
+        C.method_with_params("tslm", {"trend": "no", "season": "no"})
     for i, (m, dm) in enumerate([("ZZZ", "auto"), ("ZAN", "yes"), ("ZAN", "no"), ("ZZN", "yes"), ("ZZN", "no"), ("AAN", "yes"),
                                  ("ZNN", "no")], 1):
         q = C.method_with_params("ets", {"error": m[0], "trend": m[1], "season": m[2], "damped": dm})

@@ -7,6 +7,8 @@
 #              kind 2 = nnetar(p, size, repeats = 20) after set.seed(0) for the rows of nn_specs.csv (0 = not given),
 #              kind 3 = auto.arima: spec 1 seasonal = FALSE; 2 defaults; 3 seasonal = FALSE, lambda = 0;
 #                       4 max.p = 1, max.q = 1; 5 max.p = 0, max.q = 3; 6 max.p = 8, max.q = 0, seasonal = FALSE
+#              kind 4 = tslm: spec 1 y ~ season; 2 y ~ trend
+#              kind 5 = StructTS: spec 1 type = "level"; 2 "trend"; 3 "BSM"
 # r_short.csv: spec, series, 6 forecasts of ets(model, damped) for the specs listed below (the small-sample branch)
 suppressMessages(library(forecast))
 fc <- function(expr) tryCatch(as.numeric(forecast(expr, h = 6)$mean), error = function(e) rep(NA, 6))
@@ -30,6 +32,14 @@ for (k in 1:6) for (j in seq_len(ncol(x))) {
   y <- ts(x[!is.na(x[, j]), j], frequency = 12)
   res[[length(res) + 1]] <- c(3, k, j, fc(switch(k, auto.arima(y, seasonal = FALSE), auto.arima(y), auto.arima(y, seasonal = FALSE, lambda = 0),
     auto.arima(y, max.p = 1, max.q = 1), auto.arima(y, max.p = 0, max.q = 3), auto.arima(y, max.p = 8, max.q = 0, seasonal = FALSE))))
+}
+for (k in 1:2) for (j in seq_len(ncol(x))) {
+  y <- ts(x[!is.na(x[, j]), j], frequency = 12)
+  res[[length(res) + 1]] <- c(4, k, j, fc(if (k == 1) tslm(y ~ season) else tslm(y ~ trend)))
+}
+for (k in 1:3) for (j in seq_len(ncol(x))) {
+  y <- ts(x[!is.na(x[, j]), j], frequency = 12)
+  res[[length(res) + 1]] <- c(5, k, j, fc(StructTS(y, type = c("level", "trend", "BSM")[k])))
 }
 write.table(do.call(rbind, res), "r_long.csv", sep = ",", row.names = FALSE, col.names = FALSE)
 
