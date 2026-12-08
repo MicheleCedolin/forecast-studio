@@ -245,6 +245,11 @@ Vec p_holt_ets(const Vec& y, int h, int, const Vec&, const Params& p) { return t
 Vec p_dhr(const Vec& y, int h, int m, const Vec& per, const Params& p) {
     return tsf::dhr_arima(y, m, static_cast<int>(per.size()), p.i("fourier_k", 1), h).forecast;
 }
+Vec p_croston(const Vec& y, int h, int, const Vec&, const Params& p) { return tsf::croston_classic(y, h, p.d("alpha", 0.1)); }
+Vec p_sba(const Vec& y, int h, int, const Vec&, const Params& p) { return tsf::croston_sba(y, h, p.d("alpha", 0.1)); }
+Vec p_croston_opt(const Vec& y, int h, int, const Vec&, const Params& p) {
+    return tsf::croston_optimized(y, h, p.d("alpha_min", 0.1), p.d("alpha_max", 0.3));
+}
 Vec p_tsb(const Vec& y, int h, int, const Vec&, const Params& p) { return tsf::tsb(y, h, p.d("alpha_d", 0.1), p.d("alpha_p", 0.1)); }
 Vec p_dotm(const Vec& y, int h, int m, const Vec&, const Params& p) { return tsf::dotm_forecast(y, m, h, is_multiplicative_decomposition(p)); }
 Vec p_atheta(const Vec& y, int h, int m, const Vec&, const Params& p) {
@@ -279,6 +284,7 @@ const PEntry PMETHODS[] = {
     {"auto_theta", p_atheta}, {"auto_ces", p_ces}, {"auto_mfles", p_mfles}, {"window_average", p_wavg},
     {"seasonal_window_average", p_swavg}, {"bagged_ets", p_bagged}, {"scum", p_scum},
     {"stm", p_stm}, {"otm", p_otm}, {"dstm", p_dstm}, {"nnetar", p_nnetar},
+    {"croston_classic", p_croston}, {"croston_sba", p_sba}, {"croston_optimized", p_croston_opt},
 };
 
 Vec p_scum(const Vec& y, int h, int m, const Vec&, const Params& p) { return scum(y, h, m, p.i("arima_max_season", 200)); }

@@ -217,7 +217,7 @@
    "name": "Croston–SBA",
    "group": "aralikli",
    "summary": "Applies to Croston the Syntetos–Boylan correction, which reduces its bias.",
-   "how": "Shrinks the Croston forecast by a correction factor (approximately 1 − alpha/2).",
+   "how": "Shrinks the Croston forecast by the correction factor 1 − alpha/2 (0.95 at the default alpha = 0.1).",
    "use": "To prevent Croston from consistently over-forecasting intermittent demand.",
    "caution": "Rounding to integers can turn forecasts into 0; turn rounding off.",
    "refs": [
@@ -229,7 +229,7 @@
    "name": "Croston (optimised)",
    "group": "aralikli",
    "summary": "Classic Croston; the smoothing parameter is optimised per series.",
-   "how": "Instead of a fixed smoothing value, the parameter is chosen by the in-sample error.",
+   "how": "Instead of a fixed smoothing value, the parameter is chosen by the in-sample error, separately for the demand size and for the interval, within the search interval (0.1 to 0.3 by default).",
    "use": "When you do not want to choose the smoothing value by hand.",
    "caution": "On short and very sparse series the optimisation can be unstable. Turn rounding off.",
    "refs": [

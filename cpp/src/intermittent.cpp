@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <string>
 
 namespace tsf {
 
@@ -35,7 +36,7 @@ double ses_forecast(const Vec& x, double alpha) {      // one-step forecast (sta
     return alpha * x.back() + complement * f;
 }
 
-double optimized_ses_forecast(const Vec& x) { return ses_forecast(x, golden_section_ses(x, 0.1, 0.3)); }
+double optimized_ses_forecast(const Vec& x, double lo = 0.1, double hi = 0.3) { return ses_forecast(x, golden_section_ses(x, lo, hi)); }
 
 double chunk_forecast(const Vec& y, int level) {
     if (level <= 0) throw std::invalid_argument("chunk_forecast: aggregation_level must be >= 1");
@@ -68,17 +69,22 @@ Vec intervals(const Vec& y) {                           // np.diff(nonzero_idxs 
     return o;
 }
 
+void check_alpha(double a, const char* name) {
+    if (!(a > 0.0 && a <= 1.0)) throw std::invalid_argument(std::string(name) + " must be in (0, 1]");
+}
+
 bool all_zero(const Vec& y) {
     for (double v : y) if (v != 0) return false;
     return true;
 }
 
-double croston_mean(const Vec& y, bool optimized) {
+// optimized: a, b = the search interval of alpha; otherwise a = the fixed alpha.
+double croston_mean(const Vec& y, bool optimized, double a, double b) {
     const Vec yd = demand(y);
     if (yd.empty()) return y.back();                    // _naive
     const Vec yi = intervals(y);
-    const double ydp = optimized ? optimized_ses_forecast(yd) : ses_forecast(yd, 0.1);
-    const double yip = optimized ? optimized_ses_forecast(yi) : ses_forecast(yi, 0.1);
+    const double ydp = optimized ? optimized_ses_forecast(yd, a, b) : ses_forecast(yd, a);
+    const double yip = optimized ? optimized_ses_forecast(yi, a, b) : ses_forecast(yi, a);
     return yip != 0.0 ? ydp / yip : ydp;
 }
 
@@ -106,19 +112,25 @@ double golden_section_ses(const Vec& x, double lower, double upper) {
 }
 
 // The Python engine returns zeros for an all-zero series before calling statsforecast (py_sf.forecast_spec).
-Vec croston_classic(const Vec& y, int h) {
+Vec croston_classic(const Vec& y, int h, double alpha) {
+    check_alpha(alpha, "alpha");
     if (all_zero(y)) return Vec(h, 0.0);
-    return Vec(h, croston_mean(y, false));
+    return Vec(h, croston_mean(y, false, alpha, alpha));
 }
 
-Vec croston_sba(const Vec& y, int h) {
+Vec croston_sba(const Vec& y, int h, double alpha) {
+    check_alpha(alpha, "alpha");
     if (all_zero(y)) return Vec(h, 0.0);
-    return Vec(h, croston_mean(y, false) * 0.95);
+    const double factor = alpha == 0.1 ? 0.95 : 1.0 - alpha / 2.0;     // statsforecast's constant at its alpha
+    return Vec(h, croston_mean(y, false, alpha, alpha) * factor);
 }
 
-Vec croston_optimized(const Vec& y, int h) {
+Vec croston_optimized(const Vec& y, int h, double alpha_min, double alpha_max) {
+    check_alpha(alpha_min, "alpha_min");
+    check_alpha(alpha_max, "alpha_max");
+    if (!(alpha_min < alpha_max)) throw std::invalid_argument("alpha_min must be below alpha_max");
     if (all_zero(y)) return Vec(h, 0.0);
-    return Vec(h, croston_mean(y, true));
+    return Vec(h, croston_mean(y, true, alpha_min, alpha_max));
 }
 
 Vec tsb(const Vec& y, int h, double alpha_d, double alpha_p) {

@@ -22,6 +22,20 @@ with the Python and R engines is in the `python-edition` branch.
 - The `manifest.json` of a desktop run records the Forecast Studio version and the version of the engine. To cite
   results, give the release (or the commit) you used.
 
+## Unreleased
+
+On `main` after 0.2.0; not in a release yet. The settings below are in the desktop edition; the browser page runs
+every method with its defaults, as before.
+
+### Added
+- Croston (classic) and Croston–SBA take the smoothing value `alpha` (0.1 before, and still the default); the SBA
+  correction factor follows it (1 − alpha/2). Croston (optimised) takes the two ends of its search interval,
+  `alpha_min` and `alpha_max` (0.1 and 0.3 as before). With the defaults the forecasts are unchanged, bit for bit.
+- Every setting of a method now explains what a larger or smaller value does, and numeric settings show the range
+  usually used in practice next to the range the engine accepts.
+- The Excel template has a third example series, `example_spare_part` (intermittent demand), and states the rule that a
+  period without demand is written as 0, while an empty cell is a missing value.
+
 ## 0.2.0 (2026-12-02)
 
 Contains tsfcore 0.4.0.

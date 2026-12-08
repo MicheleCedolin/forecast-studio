@@ -7,9 +7,12 @@
 
 namespace tsf {
 
-Vec croston_classic(const Vec& y, int h);
-Vec croston_sba(const Vec& y, int h);
-Vec croston_optimized(const Vec& y, int h);
+// alpha: the smoothing value of demand size and of demand interval (statsforecast fixes it at 0.1).
+Vec croston_classic(const Vec& y, int h, double alpha = 0.1);
+// The Syntetos-Boylan factor is 1 - alpha / 2 (0.95 at statsforecast's alpha = 0.1).
+Vec croston_sba(const Vec& y, int h, double alpha = 0.1);
+// alpha_min, alpha_max: the interval of the golden-section search (statsforecast: 0.1 to 0.3).
+Vec croston_optimized(const Vec& y, int h, double alpha_min = 0.1, double alpha_max = 0.3);
 Vec tsb(const Vec& y, int h, double alpha_d = 0.1, double alpha_p = 0.1);
 Vec adida(const Vec& y, int h);
 Vec imapa(const Vec& y, int h);

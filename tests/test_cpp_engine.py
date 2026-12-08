@@ -763,6 +763,44 @@ def test_intermittent_methods_match_python_bit_for_bit(method):
         np.testing.assert_array_equal(f[i], py[i], err_msg=f"{method} #{i}")
 
 
+def _croston_ref(y, alpha_demand, alpha_interval, factor=1.0):
+    """Croston by its definition: SES (started at the first value) of the positive demands and of the intervals."""
+    def ses(x, alpha):
+        f = x[0]
+        for v in x[1:]:
+            f = alpha * v + (1 - alpha) * f
+        return f
+    idx = np.flatnonzero(y != 0) + 1
+    return factor * ses(y[y > 0], alpha_demand) / ses(np.diff(idx, prepend=0).astype(float), alpha_interval)
+
+
+def test_croston_smoothing_settings():
+    """alpha of croston_classic / croston_sba (statsforecast fixes 0.1; SBA factor 1 - alpha / 2) and the search interval
+    of croston_optimized (statsforecast: 0.1 to 0.3). The defaults sent explicitly give the bits of the plain method."""
+    rng = np.random.default_rng(21)
+    train = [np.where(rng.uniform(size=n) < 0.6, 0.0, np.round(rng.gamma(2.0, 5.0, n))) for n in rng.integers(30, 200, 25)]
+    fc = lambda m: C.forecast_batch(m, train, 4, (7.0,))  # noqa: E731
+    for m, dflt in [("croston_classic", "alpha=0.1"), ("croston_sba", "alpha=0.1"), ("croston_optimized", "alpha_min=0.1&alpha_max=0.3")]:
+        np.testing.assert_array_equal(fc(m)[0], fc(f"{m}?{dflt}")[0])
+    for alpha in (0.05, 0.3, 1.0):
+        f, flags, _ = fc(C.method_with_params("croston_classic", {"alpha": alpha}))
+        g, _, _ = fc(C.method_with_params("croston_sba", {"alpha": alpha}))
+        assert not flags.any()
+        ref = np.array([_croston_ref(y, alpha, alpha) for y in train])
+        np.testing.assert_allclose(f, np.repeat(ref[:, None], 4, axis=1), rtol=1e-12)
+        np.testing.assert_allclose(g, f * (1 - alpha / 2), rtol=1e-12)
+    wide, _, _ = fc(C.method_with_params("croston_optimized", {"alpha_min": 0.05, "alpha_max": 0.9}))
+    assert not np.allclose(wide, fc("croston_optimized")[0])
+    # an interval that is one point in practice equals the fixed alpha
+    near, _, _ = fc(C.method_with_params("croston_optimized", {"alpha_min": 0.2, "alpha_max": 0.2 + 1e-9}))
+    np.testing.assert_allclose(near, fc("croston_classic?alpha=0.2")[0], rtol=1e-7)
+    assert C.method_with_params("croston_optimized", {"alpha_max": 0.5}) == "croston_optimized?alpha_max=0.5"
+    for m, p in [("croston_classic", {"alpha": 0}), ("croston_sba", {"alpha": 1.2}), ("croston_optimized", {"alpha_min": 0.4}),
+                 ("croston_optimized", {"alpha_min": 0.5, "alpha_max": 0.5})]:
+        with pytest.raises(C.EngineError):
+            C.method_with_params(m, p)
+
+
 # Settings whose C++ code is a port of the Python engine's statsforecast model: same forecasts to rounding.
 SETTINGS_EQUAL_TO_PYTHON = [
     ("tsb", {"alpha_d": 0.3, "alpha_p": 0.2}), ("window_average", {"window_size": 7}),

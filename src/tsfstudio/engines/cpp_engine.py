@@ -151,6 +151,9 @@ CPP_METHOD_PARAMS = {
     "holt_winters": {"error_type": _choice("A", "M", upper=True), "max_season": _int_in(2, 100000)},
     "holt_ets": {"error_type": _choice("A", "M", upper=True)},
     "dhr_arima": {"fourier_k": _int_in(1, 1000)},
+    "croston_classic": {"alpha": _alpha},
+    "croston_sba": {"alpha": _alpha},
+    "croston_optimized": {"alpha_min": _alpha, "alpha_max": _alpha},
     "tsb": {"alpha_d": _alpha, "alpha_p": _alpha},
     "dotm": {"decomposition_type": _choice("multiplicative", "additive")},
     "auto_theta": {"decomposition_type": _choice("multiplicative", "additive")},
@@ -182,6 +185,10 @@ def method_with_params(method: str, params: dict | None) -> str:
             parts.append(f"{key}={check(key, v)}")
         except (TypeError, ValueError) as exc:
             raise EngineError(f"{method}: invalid {key} = {v!r} ({exc})") from exc
+    if method == "croston_optimized":
+        lo, hi = (float(params.get(k) if params.get(k) not in (None, "") else d) for k, d in (("alpha_min", 0.1), ("alpha_max", 0.3)))
+        if not lo < hi:
+            raise EngineError(f"croston_optimized: alpha_min ({lo}) must be below alpha_max ({hi})")
     return f"{method}?{'&'.join(parts)}" if parts else method
 
 

@@ -168,12 +168,12 @@ REFS = {
 
 
 def P(key, label, kind, default, help, *, min=None, max=None, step=None, choices=None,
-      placeholder=None, advanced=False):
-    """Parameter schema. `default=None` + `placeholder`: if not sent, the library default is used (no value is invented).
+      placeholder=None, advanced=False, typical=None):
+    """Parameter schema. `min`/`max`: the values the engine accepts; `typical`: the range usually used in practice (text). `default=None` + `placeholder`: if not sent, the library default is used (no value is invented).
     `engines` is filled by _wire_cpp from CPP_PARAMS; a parameter the C++ engine does not accept is dropped."""
     return {"key": key, "label": label, "kind": kind, "default": default, "help": help, "min": min, "max": max, "step": step,
             "choices": [{"value": v, "label": l} for v, l in (choices or ())], "engines": [], "placeholder": placeholder,
-            "advanced": advanced}
+            "advanced": advanced, "typical": typical}
 
 
 MAX_OBS = P("max_obs", "Last N observations", "int", None,
@@ -184,14 +184,14 @@ CATBOOST_PARAMS = [MAX_OBS]          # the C++ catboost runs CatBoost's defaults
 
 LIGHTGBM_PARAMS = [
     MAX_OBS,
-    P("lightgbm.num_iterations", "Number of trees (iterations)", "int", None, "Number of boosting rounds. Empty: LightGBM default (100).",
-      min=1, max=20000, placeholder="100"),
-    P("lightgbm.learning_rate", "Learning rate", "float", None, "Empty: LightGBM default (0.1).", min=0.001, max=1, step=0.01,
-      placeholder="0.1"),
-    P("lightgbm.num_leaves", "Leaves per tree", "int", None, "Maximum leaves in one tree. Empty: LightGBM default (31).", min=2,
-      max=4096, placeholder="31"),
-    P("lightgbm.min_data_in_leaf", "Minimum rows per leaf", "int", None, "Empty: LightGBM default (20).", min=1, max=100000,
-      placeholder="20"),
+    P("lightgbm.num_iterations", "Number of trees (iterations)", "int", None, "Number of boosting rounds. More trees fit the training data more closely and take longer; with a smaller learning rate more trees are needed. Empty: LightGBM default (100).",
+      min=1, max=20000, placeholder="100", typical="100 – 2000"),
+    P("lightgbm.learning_rate", "Learning rate", "float", None, "How much each tree corrects the trees before it. Smaller values learn more slowly and usually need more trees; large values can overfit. Empty: LightGBM default (0.1).", min=0.001, max=1, step=0.01,
+      placeholder="0.1", typical="0.01 – 0.3"),
+    P("lightgbm.num_leaves", "Leaves per tree", "int", None, "Maximum leaves in one tree. More leaves make each tree more flexible and raise the risk of overfitting on small datasets. Empty: LightGBM default (31).", min=2,
+      max=4096, placeholder="31", typical="15 – 255"),
+    P("lightgbm.min_data_in_leaf", "Minimum rows per leaf", "int", None, "A leaf is not split below this number of training rows. Larger values give smoother, more cautious trees. Empty: LightGBM default (20).", min=1, max=100000,
+      placeholder="20", typical="5 – 100"),
     P("lightgbm.seed", "Random seed", "int", None, "Empty: 0. Training is deterministic for a given seed.", min=0, placeholder="0",
       advanced=True),
 ]
@@ -286,7 +286,7 @@ MODELS: dict[str, dict] = {
         "use": "A strong benchmark in M4 for yearly/quarterly/monthly data; also a component of SCUM.",
         "caution": "For series containing zero/negative values, additive decomposition is used instead of multiplicative (a note is recorded).",
         "engines": {},
-        "params": [P("decomposition_type", "Decomposition", "choice", "multiplicative", "Type of seasonal decomposition.",
+        "params": [P("decomposition_type", "Decomposition", "choice", "multiplicative", "How the seasonal pattern is removed before the Theta model and put back afterwards. Multiplicative: the seasonal swing grows with the level (needs positive data). Additive: the swing has a constant size.",
                      choices=(("multiplicative", "Multiplicative"), ("additive", "Additive")))],
         "refs": ["fiorucci2016", "nixtla"], "cost": "Fast.",
     },
@@ -358,7 +358,7 @@ MODELS: dict[str, dict] = {
         "caution": "As K grows the model is more flexible but slower and prone to overfitting.",
         "engines": {},
         "params": [
-            P("fourier_k", "Number of Fourier pairs (K)", "int", 1, "Number of sin/cos pairs per period. 1 in the original study.", min=1, max=100),
+            P("fourier_k", "Number of Fourier pairs (K)", "int", 1, "Number of sin/cos pairs per period. A larger K lets the seasonal shape be less smooth and adds two regressors per pair; K cannot exceed half the period. 1 in the original study.", min=1, max=100, typical="1 – 6"),
             P("fourier_k_per_period", "Apply K to each period separately", "bool", False,
               "With multi-seasonal data, repeats K for every period.", advanced=True),
         ],
@@ -374,25 +374,31 @@ MODELS: dict[str, dict] = {
         "caution": "Produces a flat RATE (often below 1). If rounding to integers is on, it falls to 0: all forecasts can become 0. "
                    "Turn rounding off. Classic Croston is known to be biased upwards.",
         "engines": {},
-        "params": [], "refs": ["croston1972", "syntetos2005"], "cost": "Very fast.",
+        "params": [P("alpha", "Smoothing (alpha)", "float", 0.1, "One smoothing value for the demand size and for the interval between demands. A larger value follows the most recent demands more closely; a smaller value averages over a longer history. Accepted range (0, 1]. 0.1 is the fixed value of statsforecast.", min=0.01, max=1, step=0.05, typical="0.05 – 0.30")],
+        "refs": ["croston1972", "syntetos2005"], "cost": "Very fast.",
     },
     "croston_sba": {
         "name": "Croston–SBA", "group": "aralikli", "task": "local",
         "summary": "Applies to Croston the Syntetos–Boylan correction, which reduces its bias.",
-        "how": "Shrinks the Croston forecast by a correction factor (approximately 1 − alpha/2).",
+        "how": "Shrinks the Croston forecast by the correction factor 1 − alpha/2 (0.95 at the default alpha = 0.1).",
         "use": "To prevent Croston from consistently over-forecasting intermittent demand.",
         "caution": "Rounding to integers can turn forecasts into 0; turn rounding off.",
         "engines": {},
-        "params": [], "refs": ["syntetos2005"], "cost": "Very fast.",
+        "params": [P("alpha", "Smoothing (alpha)", "float", 0.1, "One smoothing value for the demand size and for the interval between demands. A larger value follows the most recent demands more closely; a smaller value averages over a longer history. Accepted range (0, 1]. 0.1 is the fixed value of statsforecast. The correction factor is 1 − alpha/2.", min=0.01, max=1, step=0.05, typical="0.05 – 0.30")],
+        "refs": ["syntetos2005"], "cost": "Very fast.",
     },
     "croston_optimized": {
         "name": "Croston (optimised)", "group": "aralikli", "task": "local",
         "summary": "Classic Croston; the smoothing parameter is optimised per series.",
-        "how": "Instead of a fixed smoothing value, the parameter is chosen by the in-sample error.",
+        "how": "Instead of a fixed smoothing value, the parameter is chosen by the in-sample error, separately for the demand size and for the interval, within the search interval (0.1 to 0.3 by default).",
         "use": "When you do not want to choose the smoothing value by hand.",
         "caution": "On short and very sparse series the optimisation can be unstable. Turn rounding off.",
         "engines": {},
-        "params": [], "refs": ["croston1972"], "cost": "Fast.",
+        "params": [
+            P("alpha_min", "Smallest alpha searched", "float", 0.1, "Lower end of the interval in which the smoothing value is searched for each series. Accepted range (0, 1], below the largest alpha. 0.1 is the value of statsforecast.", min=0.01, max=1, step=0.05, typical="0.05 – 0.10"),
+            P("alpha_max", "Largest alpha searched", "float", 0.3, "Upper end of the search interval. A wider interval lets the method react faster on series whose demand changes, and can make it unstable on short series. Accepted range (0, 1], above the smallest alpha. 0.3 is the value of statsforecast.", min=0.01, max=1, step=0.05, typical="0.30 – 0.50"),
+        ],
+        "refs": ["croston1972"], "cost": "Fast.",
     },
     "tsb": {
         "name": "TSB (Teunter–Syntetos–Babai)", "group": "aralikli", "task": "local",
@@ -402,8 +408,8 @@ MODELS: dict[str, dict] = {
         "caution": "The default 0.1/0.1 is our own choice, not an evidence-based recommendation; tune it on your data. Turn rounding off.",
         "engines": {},
         "params": [
-            P("alpha_d", "Size smoothing (alpha_d)", "float", 0.1, "Smoothing for demand size. Range (0, 1]. Our own choice.", min=0.01, max=1, step=0.05),
-            P("alpha_p", "Probability smoothing (alpha_p)", "float", 0.1, "Smoothing for demand probability. Range (0, 1]. Our own choice.", min=0.01, max=1, step=0.05),
+            P("alpha_d", "Size smoothing (alpha_d)", "float", 0.1, "Smoothing for demand size, updated only in periods with demand. A larger value follows recent demand sizes more closely; a smaller value averages over a longer history. Accepted range (0, 1]. The default is our own choice.", min=0.01, max=1, step=0.05, typical="0.05 – 0.30"),
+            P("alpha_p", "Probability smoothing (alpha_p)", "float", 0.1, "Smoothing for the probability of demand, updated every period. A larger value lets the forecast fall faster when demand stops (obsolescence). Accepted range (0, 1]. The default is our own choice.", min=0.01, max=1, step=0.05, typical="0.05 – 0.30"),
         ],
         "refs": ["teunter2011"], "cost": "Very fast.",
     },
@@ -432,7 +438,7 @@ MODELS: dict[str, dict] = {
         "use": "An automated, more flexible version of Theta.",
         "caution": "For series containing zero/negative values, additive decomposition is used instead of multiplicative (a note is recorded). Without at least 2 periods of data the model is non-seasonal.",
         "engines": {},
-        "params": [P("decomposition_type", "Decomposition", "choice", "multiplicative", "Type of seasonal decomposition.",
+        "params": [P("decomposition_type", "Decomposition", "choice", "multiplicative", "How the seasonal pattern is removed before the Theta model and put back afterwards. Multiplicative: the seasonal swing grows with the level (needs positive data). Additive: the swing has a constant size.",
                      choices=(("multiplicative", "Multiplicative"), ("additive", "Additive")))],
         "refs": ["assimakopoulos2000", "nixtla"], "cost": "Fast.",
     },
@@ -458,7 +464,7 @@ MODELS: dict[str, dict] = {
         "caution": "For multiplicative error all values must be greater than 0. The period threshold (24) is our own choice.",
         "engines": {},
         "params": [
-            P("error_type", "Error type", "choice", "A", "A: additive; M: multiplicative (all values must be positive).",
+            P("error_type", "Error type", "choice", "A", "A: additive, the size of the error does not depend on the level. M: multiplicative, the error grows with the level (all values must be positive).",
               choices=(("A", "Additive"), ("M", "Multiplicative"))),
             P("max_season", "Largest seasonal period", "int", 24, "If the period exceeds this value the model is used non-seasonally. Our own choice.", min=2, max=2000, advanced=True),
         ],
@@ -503,8 +509,8 @@ MODELS: dict[str, dict] = {
         "caution": "About n_boot times the cost of ETS. Non-seasonal series (frequency 1, or fewer than two full periods) use R's loess "
                    "trend instead of STL, as R does.",
         "engines": {},
-        "params": [P("n_boot", "Number of bootstrap series", "int", 100, "Including the original series (R's default 100).",
-                     min=1, max=1000),
+        "params": [P("n_boot", "Number of bootstrap series", "int", 100, "Including the original series (R's default 100). More series give a steadier average and take proportionally longer.",
+                     min=1, max=1000, typical="30 – 100"),
                    P("seed", "Random seed", "int", 0, "set.seed() value used before each series.", min=0, advanced=True)],
         "refs": ["bergmeir2016", "hyndman2008"], "cost": "C++: NN5 weekly 111 series 4 s (R: 200 s).",
     },
@@ -537,7 +543,7 @@ MODELS: dict[str, dict] = {
         "caution": "Requires scikit-learn. A peer-reviewed reference has not been verified; cite the library documentation before using it in a paper.",
         "engines": {},
         "params": [
-            P("n_windows", "Number of validation windows", "int", 2, "Number of windows used for selecting the settings.", min=1, max=10),
+            P("n_windows", "Number of validation windows", "int", 2, "Number of windows used for selecting the settings. More windows make the choice less dependent on the last observations and take longer; every window needs one more horizon of data.", min=1, max=10, typical="1 – 3"),
             P("metric", "Measure", "choice", "smape", "The measure used when selecting settings on the windows.",
               choices=(("smape", "sMAPE"), ("mape", "MAPE"), ("mse", "MSE"), ("mae", "MAE"))),
         ],
@@ -551,7 +557,7 @@ MODELS: dict[str, dict] = {
         "use": "Trended, non-seasonal series; a classical benchmark between SES and the full automatic ETS.",
         "caution": "For multiplicative error all values must be greater than 0. Seasonality is ignored; use ETS or Holt-Winters for seasonal data.",
         "engines": {},
-        "params": [P("error_type", "Error type", "choice", "A", "A: additive; M: multiplicative (all values must be positive).",
+        "params": [P("error_type", "Error type", "choice", "A", "A: additive, the size of the error does not depend on the level. M: multiplicative, the error grows with the level (all values must be positive).",
                      choices=(("A", "Additive"), ("M", "Multiplicative")))],
         "refs": ["holt2004", "gardner1985", "nixtla"], "cost": "Fast.",
     },
@@ -571,7 +577,7 @@ MODELS: dict[str, dict] = {
         "use": "A benchmark that follows level shifts more quickly than the historic average.",
         "caution": "A series shorter than the window falls back. The default window (4) is our own choice.",
         "engines": {},
-        "params": [P("window_size", "Window size", "int", 4, "Number of last observations averaged. Our own choice.", min=1, max=10000)],
+        "params": [P("window_size", "Window size", "int", 4, "Number of last observations averaged. A small window reacts quickly to changes, a large one gives a smoother forecast. Our own choice.", min=1, max=10000, typical="2 – 12")],
         "refs": ["nixtla"], "cost": "Very fast.",
     },
     "seasonal_window_average": {
@@ -581,7 +587,7 @@ MODELS: dict[str, dict] = {
         "use": "A seasonal benchmark that is less noisy than the seasonal naive method (daily data with weekly cycles, NN5).",
         "caution": "Needs window_size full seasons, otherwise the series falls back; without a usable season it is the window average.",
         "engines": {},
-        "params": [P("window_size", "Number of seasons", "int", 2, "How many past seasons are averaged. Our own choice.", min=1, max=1000)],
+        "params": [P("window_size", "Number of seasons", "int", 2, "How many past seasons are averaged. One season repeats the last season (seasonal naive); more seasons smooth out one unusual season. Our own choice.", min=1, max=1000, typical="1 – 5")],
         "refs": ["nixtla"], "cost": "Very fast.",
     },
     "seasonal_es": {
@@ -603,7 +609,7 @@ MODELS: dict[str, dict] = {
         "caution": "For series containing zero/negative values, additive decomposition is used instead of multiplicative (a note is recorded). "
                    "Without at least 2 periods of data the model is non-seasonal. Not the same code as the method 'theta' (R thetaf), so the two differ slightly.",
         "engines": {},
-        "params": [P("decomposition_type", "Decomposition", "choice", "multiplicative", "Type of seasonal decomposition.",
+        "params": [P("decomposition_type", "Decomposition", "choice", "multiplicative", "How the seasonal pattern is removed before the Theta model and put back afterwards. Multiplicative: the seasonal swing grows with the level (needs positive data). Additive: the swing has a constant size.",
                      choices=(("multiplicative", "Multiplicative"), ("additive", "Additive")))],
         "refs": ["fiorucci2016", "nixtla"], "cost": "Fast.",
     },
@@ -616,7 +622,7 @@ MODELS: dict[str, dict] = {
         "caution": "For series containing zero/negative values, additive decomposition is used instead of multiplicative (a note is recorded). "
                    "Without at least 2 periods of data the model is non-seasonal. One more parameter to estimate, so short series can overfit.",
         "engines": {},
-        "params": [P("decomposition_type", "Decomposition", "choice", "multiplicative", "Type of seasonal decomposition.",
+        "params": [P("decomposition_type", "Decomposition", "choice", "multiplicative", "How the seasonal pattern is removed before the Theta model and put back afterwards. Multiplicative: the seasonal swing grows with the level (needs positive data). Additive: the swing has a constant size.",
                      choices=(("multiplicative", "Multiplicative"), ("additive", "Additive")))],
         "refs": ["fiorucci2016", "nixtla"], "cost": "Fast.",
     },
@@ -629,7 +635,7 @@ MODELS: dict[str, dict] = {
         "caution": "For series containing zero/negative values, additive decomposition is used instead of multiplicative (a note is recorded). "
                    "Without at least 2 periods of data the model is non-seasonal.",
         "engines": {},
-        "params": [P("decomposition_type", "Decomposition", "choice", "multiplicative", "Type of seasonal decomposition.",
+        "params": [P("decomposition_type", "Decomposition", "choice", "multiplicative", "How the seasonal pattern is removed before the Theta model and put back afterwards. Multiplicative: the seasonal swing grows with the level (needs positive data). Additive: the swing has a constant size.",
                      choices=(("multiplicative", "Multiplicative"), ("additive", "Additive")))],
         "refs": ["fiorucci2016", "nixtla"], "cost": "Fast.",
     },
@@ -687,7 +693,7 @@ MODELS: dict[str, dict] = {
                    "are extrapolated poorly. Short series give few training rows for many weights (overfitting).",
         "engines": {},
         "params": [P("repeats", "Number of networks", "int", 20, "Networks fitted from different random starting weights and averaged "
-                     "(R's default 20).", min=1, max=1000),
+                     "(R's default 20). More networks give a steadier forecast and take proportionally longer.", min=1, max=1000, typical="10 – 30"),
                    P("seed", "Random seed", "int", 0, "set.seed() value used before each series.", min=0, advanced=True)],
         "refs": ["fpp3"], "cost": "NN5 weekly, 111 series: 1.8 s in C++, 11 s in R; M3 monthly, 1428 series: 26 s and 2.9 min; NN5 daily (735 values, "
                                    "about 420 weights per network): 3.6 min and 15 min (measured on this machine while other jobs ran).",
@@ -852,7 +858,7 @@ CPP_NOTES = {
 }
 CPP_PARAMS = {"pooled_regression": {"max_obs"}, "catboost": {"max_obs"}, "lightgbm": None, "lightgbm_feat": None, "lightgbm_direct": None,
               "holt_winters": None, "holt_ets": None, "dhr_arima": {"fourier_k"}, "tsb": None, "dotm": None, "auto_theta": None,
-              "auto_ces": None, "auto_mfles": None, "window_average": None, "seasonal_window_average": None, "bagged_ets": None,
+              "croston_classic": None, "croston_sba": None, "croston_optimized": None, "auto_ces": None, "auto_mfles": None, "window_average": None, "seasonal_window_average": None, "bagged_ets": None,
               "scum": None, "stm": None, "otm": None, "dstm": None, "nnetar": None}  # None: all (each key must be in cpp_engine.CPP_METHOD_PARAMS; checked by a test)
 
 

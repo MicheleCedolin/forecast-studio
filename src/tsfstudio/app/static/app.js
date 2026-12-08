@@ -258,7 +258,8 @@ function paramNote(p, m) {
   return el("div", {},
     el("h3", { text: p.label }), el("p", { class: "lead", text: m.name }),
     el("p", { text: p.help }),
-    el("div", { class: "kv" }, el("div", {}, el("b", { text: "Default: " }), def), rng ? el("div", {}, el("b", { text: "Range: " }), rng) : null,
+    el("div", { class: "kv" }, el("div", {}, el("b", { text: "Default: " }), def), rng ? el("div", {}, el("b", { text: "Accepted range: " }), rng) : null,
+      p.typical ? el("div", {}, el("b", { text: "Typical range: " }), p.typical) : null,
       el("div", {}, el("b", { text: "Applies to: " }), p.engines.map(x => ENGINE_NAME[x]).join(", "))));
 }
 function metricNote(k) {
