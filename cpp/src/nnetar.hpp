@@ -12,6 +12,8 @@ namespace tsf {
 // ar() (on the seasonally adjusted series for m > 1), P = 1, k = round((p + P + 1) / 2), `repeats` networks started
 // from R's runif(-0.7, 0.7) weights and averaged, forecasts fed back recursively. m = floor(largest period).
 // Throws for fewer than 3 observations, non-finite data and more than 1000 weights (nnet's MaxNWts).
-Vec nnetar_forecast(const Vec& y, int h, int m, int repeats = 20, uint32_t seed = 0);
+// p > 0: nnetar(p = p), the number of lagged inputs instead of the one from ar(); size > 0: nnetar(size = size), the
+// number of hidden units instead of round((inputs + 1) / 2). p >= length(y) throws.
+Vec nnetar_forecast(const Vec& y, int h, int m, int repeats = 20, uint32_t seed = 0, int p = 0, int size = 0);
 
 }  // namespace tsf

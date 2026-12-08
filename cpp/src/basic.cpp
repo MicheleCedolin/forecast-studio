@@ -71,6 +71,12 @@ SesFit ses_fit(const Vec& y) {
 
 Vec ses_forecast(const Vec& y, int h) { return Vec(h, ses_fit(y).level); }
 
+Vec ses_fixed_forecast(const Vec& y, int h, double alpha) {
+    if (!(alpha > 0.0 && alpha <= 1.0)) throw std::invalid_argument("alpha must be in (0, 1]");
+    if (y.size() < 2 || ptp(y) == 0.0) return Vec(h, y.back());
+    return Vec(h, ses_profile(y, alpha).level_n);
+}
+
 // ------------------------------------------------------------------------------------------- Theta (forecast::thetaf)
 Vec theta_forecast(const Vec& y, int h, int m) {
     Vec x = y;

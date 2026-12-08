@@ -570,7 +570,7 @@ double ets_debug(const Vec& y, int m, int error, int trend, int season, bool dam
 namespace {
 
 // ets() model search; fixE / fixT / fixS restrict a component (-1 = any), as ets(y, model = "...") does.
-EtsResult ets_select(const Vec& y, int m, int h, int fixE, int fixT, int fixS) {
+EtsResult ets_select(const Vec& y, int m, int h, int fixE, int fixT, int fixS, int fixD = -1) {
     const int n = static_cast<int>(y.size());
     double ymin = INF;
     for (double v : y) ymin = std::min(ymin, v);
@@ -586,6 +586,7 @@ EtsResult ets_select(const Vec& y, int m, int h, int fixE, int fixT, int fixS) {
     int npars = 2;                                      // "Z" components do not count
     if (fixT == ADD || fixT == MULT) npars += 2;
     if (fixS == ADD || fixS == MULT) npars += m;
+    if (fixD == 1) npars += 1;                          // R: npars + as.numeric(damped)
     if (n <= npars + 4) return ets_small(y, m, h, fixT, fixS);
     Vec best_init;
     const int errs[2] = {ADD, MULT}, trends[2] = {NONE, ADD};
@@ -599,6 +600,7 @@ EtsResult ets_select(const Vec& y, int m, int h, int fixE, int fixT, int fixS) {
             for (int s : seasons)
                 for (bool d : dampeds) {
                     if (t == NONE && d) continue;
+                    if (fixD >= 0 && d != (fixD == 1)) continue;
                     if (e == ADD && (t == MULT || s == MULT)) continue;
                     if (e == MULT && t == MULT && s == ADD) continue;
                     if (!data_positive && e == MULT) continue;
@@ -641,6 +643,16 @@ EtsResult ets_select(const Vec& y, int m, int h, int fixE, int fixT, int fixS) {
 EtsResult ets_auto(const Vec& y, int m, int h) {
     if (m > 24 || m < 1) m = 1;                                // R: "Seasonality will be ignored" for m > 24
     return ets_select(y, m, h, -1, -1, -1);
+}
+
+EtsResult ets_spec(const Vec& y, int m, int h, int error, int trend, int season, int damped) {
+    if (m > 24 || m < 1) {                                     // as ets_auto; a seasonal model cannot be asked for then
+        if (season == ADD || season == MULT) throw std::runtime_error("Frequency too high for a seasonal ETS model (period above 24)");
+        m = 1;
+    }
+    if (trend == NONE && damped == 1) throw std::runtime_error("Forbidden model combination");
+    if (error == ADD && season == MULT) throw std::runtime_error("Forbidden model combination");
+    return ets_select(y, m, h, error, trend, season, damped);
 }
 
 EtsResult ets_holt(const Vec& y, int h, bool mult_error) { return ets_select(y, 1, h, mult_error ? MULT : ADD, ADD, NONE); }

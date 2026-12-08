@@ -31,6 +31,14 @@ every method with its defaults, as before.
 - Croston (classic) and Croston–SBA take the smoothing value `alpha` (0.1 before, and still the default); the SBA
   correction factor follows it (1 − alpha/2). Croston (optimised) takes the two ends of its search interval,
   `alpha_min` and `alpha_max` (0.1 and 0.3 as before). With the defaults the forecasts are unchanged, bit for bit.
+- ETS takes the form of each component: error (Z, A, M), trend (Z, N, A), seasonality (Z, N, A, M) and damped trend
+  (automatic, yes, no), as R's `ets(model = , damped = )`. Z and automatic, the defaults, select by the information
+  criterion as before.
+- Auto ARIMA takes two switches: seasonal terms (yes / no) and the log transformation that the reference study tries
+  first (yes / no).
+- SES takes a fixed `alpha`; left empty, alpha is estimated for each series as before.
+- NNAR takes the number of lagged inputs `p` and the number of hidden units `size`; left empty, both follow R's rules as
+  before.
 - Every setting of a method now explains what a larger or smaller value does, and numeric settings show the range
   usually used in practice next to the range the engine accepts.
 - The Excel template has a third example series, `example_spare_part` (intermittent demand), and states the rule that a

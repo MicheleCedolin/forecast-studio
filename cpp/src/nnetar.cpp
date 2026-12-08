@@ -262,7 +262,7 @@ struct Design {                                         // what nnetar() hands t
     Vec X, target;                                      // ntrain x nlag column-major
 };
 
-Design make_design(const Vec& x, int m) {
+Design make_design(const Vec& x, int m, int p_given = 0, int size_given = 0) {
     const int n = static_cast<int>(x.size());
     Design D;
     D.center = rs::col_mean(x.data(), x.size());        // scale(): colMeans, then sqrt(sum(v^2) / (n - 1))
@@ -274,9 +274,13 @@ Design make_design(const Vec& x, int m) {
     for (double& v : D.xx) v = v / D.scale;
     int p;
     bool seasonal_lag = false;
+    if (p_given > 0 && p_given >= n) throw std::runtime_error("Not enough data to fit a model");
     if (m == 1) {
-        p = std::max(ar_order(D.xx), 1);
+        p = p_given > 0 ? p_given : std::max(ar_order(D.xx), 1);
         if (p >= n) p = n - 1;
+    } else if (p_given > 0) {
+        p = p_given;
+        seasonal_lag = n >= m + 2;                      // P = 1
     } else {
         Vec sa = D.xx;
         if (n > 2 * m) {                                // seasadj(mstl(xx)): trend + remainder = xx - seasonal
@@ -293,7 +297,7 @@ Design make_design(const Vec& x, int m) {
     for (int i = 1; i <= p; ++i) D.lags.push_back(i);
     if (seasonal_lag && m > p) D.lags.push_back(m);
     const int maxlag = D.lags.back(), nlag = static_cast<int>(D.lags.size());
-    D.size = static_cast<int>(std::nearbyint((nlag + 1) / 2.0));        // round(): half to even
+    D.size = size_given > 0 ? size_given : static_cast<int>(std::nearbyint((nlag + 1) / 2.0));   // round(): half to even
     D.ntrain = n - maxlag;
     if (D.ntrain < 1) throw std::runtime_error("No data to fit (possibly due to NA or NaN)");
     D.X.resize(static_cast<size_t>(D.ntrain) * nlag);
@@ -325,14 +329,15 @@ std::vector<Vec> fit_nets(const Design& D, int repeats, uint32_t seed, Net& net,
 
 }  // namespace
 
-Vec nnetar_forecast(const Vec& y, int h, int m, int repeats, uint32_t seed) {
+Vec nnetar_forecast(const Vec& y, int h, int m, int repeats, uint32_t seed, int p, int size) {
     const int n = static_cast<int>(y.size());
     if (n < 3) throw std::runtime_error("Not enough data to fit a model");
     for (double v : y) if (!std::isfinite(v)) throw std::runtime_error("nnetar: missing values are not supported");
     if (is_constant(y)) return Vec(h, y[n - 1]);
     if (repeats < 1) throw std::invalid_argument("repeats must be at least 1");
     m = std::max(m, 1);
-    const Design D = make_design(y, m);
+    if (p < 0 || size < 0) throw std::invalid_argument("p and size must not be negative");
+    const Design D = make_design(y, m, p, size);
     const int nlag = static_cast<int>(D.lags.size()), maxlag = D.lags.back();
     Net net(nlag, D.size);
     const std::vector<Vec> wts = fit_nets(D, repeats, seed, net);

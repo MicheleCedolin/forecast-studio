@@ -28,6 +28,11 @@ struct EtsResult {
 // Throws std::runtime_error when no model can be fitted.
 EtsResult ets_auto(const Vec& y, int m, int h);
 
+// ets(y, model = "<error><trend><season>", damped = ...): each component fixed or selected. error: -1 = Z, 1 = A,
+// 2 = M; trend: -1 = Z, 0 = N, 1 = A; season: -1 = Z, 0 = N, 1 = A, 2 = M; damped: -1 = NULL (both tried), 0 = FALSE,
+// 1 = TRUE (only damped-trend models, as R). m > 24 is non-seasonal as in ets_auto. Throws when no model remains.
+EtsResult ets_spec(const Vec& y, int m, int h, int error, int trend, int season, int damped);
+
 // ets(y, model = "ZZN") (no_season) or "ZZZ" on a ts of frequency m, as MAPA calls it.
 EtsResult ets_zz(const Vec& y, int m, int h, bool no_season);
 

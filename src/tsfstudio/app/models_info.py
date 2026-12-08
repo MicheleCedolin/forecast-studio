@@ -225,7 +225,8 @@ MODELS: dict[str, dict] = {
         "use": "Series without trend or seasonality, or whose seasonality is handled separately; a quick baseline.",
         "caution": "Makes systematic errors if there is trend or seasonality.",
         "engines": {},
-        "params": [], "refs": ["fpp3"],
+        "params": [P("alpha", "Smoothing (alpha)", "float", None, "Empty: alpha is estimated for each series (the method as published). A given value is used for every series instead: near 0 the forecast is close to the long-run mean, near 1 it is close to the last observation (1 is the naive forecast). The starting level is still estimated. Accepted range (0, 1].", min=0.01, max=1, step=0.05, placeholder="estimated", typical="0.1 – 0.3")],
+        "refs": ["fpp3"],
         "cost": "NN5 weekly, 111 series: 0.3 s in R; daily: 0.6 s (measured on your machine).",
     },
     "ets": {
@@ -236,7 +237,17 @@ MODELS: dict[str, dict] = {
         "caution": "Seasonality is not used if the period exceeds 24 (same rule as R ets); it cannot capture seasonality in long daily/hourly periods. "
                    "In that case consider dhr_arima, mstl or tbats.",
         "engines": {},
-        "params": [], "refs": ["hyndman2002", "fpp3"],
+        "params": [
+            P("error", "Error", "choice", "Z", "Z: selected by the information criterion. A: additive, the size of the error does not depend on the level. M: multiplicative, the error grows with the level (all values must be positive).",
+              choices=(("Z", "Z (select automatically)"), ("A", "A (additive)"), ("M", "M (multiplicative)"))),
+            P("trend", "Trend", "choice", "Z", "Z: selected by the information criterion. N: no trend, the forecast has no slope. A: additive (linear) trend.",
+              choices=(("Z", "Z (select automatically)"), ("N", "N (none)"), ("A", "A (additive)"))),
+            P("season", "Seasonality", "choice", "Z", "Z: selected by the information criterion. N: none. A: additive, a seasonal swing of constant size. M: multiplicative, the swing grows with the level (needs positive data and error M or Z). A seasonal form cannot be used when the period exceeds 24.",
+              choices=(("Z", "Z (select automatically)"), ("N", "N (none)"), ("A", "A (additive)"), ("M", "M (multiplicative)"))),
+            P("damped", "Damped trend", "choice", "auto", "Automatic: damped and undamped trends are both tried. Yes: only models whose trend flattens out over the horizon (usually safer for long horizons). No: the trend continues as a straight line.",
+              choices=(("auto", "Automatic"), ("yes", "Yes"), ("no", "No"))),
+        ],
+        "refs": ["hyndman2002", "fpp3"],
         "cost": "NN5 weekly, 111 series: 1.8 s in R; daily: 55 s (measured on your machine).",
     },
     "theta": {
@@ -343,9 +354,14 @@ MODELS: dict[str, dict] = {
         "use": "A flexible classical method for series with strong autocorrelation.",
         "caution": "Slow; on long daily series (R) a single run can take about half an hour. The log transformation is tried only if all values are positive.",
         "engines": {},
-        "params": [P("arima_max_season", "Largest seasonal period", "int", 200,
-                     "If the period exceeds this value it falls back to non-seasonal ARIMA (seasonal ARIMA with a long period is impractical).",
-                     min=2, max=2000, advanced=True)],
+        "params": [
+            P("seasonal", "Seasonal terms", "choice", "yes", "Yes: seasonal differencing and seasonal AR/MA terms may be selected. No: only non-seasonal models are fitted, which is much faster on long periods and misses a seasonal pattern.",
+              choices=(("yes", "Yes"), ("no", "No"))),
+            P("log_transform", "Log transformation", "choice", "yes", "Yes: the model is first fitted to the logarithm of the series (as in the reference study), and to the raw series only if that fails. No: the raw series is always used. The logarithm suits series whose variation grows with the level and needs positive values.",
+              choices=(("yes", "Yes (tried first)"), ("no", "No"))),
+            P("arima_max_season", "Largest seasonal period", "int", 200,
+              "If the period exceeds this value it falls back to non-seasonal ARIMA (seasonal ARIMA with a long period is impractical).",
+              min=2, max=2000, advanced=True)],
         "refs": ["hyndman2008", "fpp3"],
         "cost": "NN5 weekly, 111 series: 14 s in R; daily: about 30 min in the reference study (R).",
     },
@@ -694,6 +710,8 @@ MODELS: dict[str, dict] = {
         "engines": {},
         "params": [P("repeats", "Number of networks", "int", 20, "Networks fitted from different random starting weights and averaged "
                      "(R's default 20). More networks give a steadier forecast and take proportionally longer.", min=1, max=1000, typical="10 – 30"),
+                   P("p", "Lagged inputs (p)", "int", None, "Number of past values the network sees. Empty: chosen for each series by an autoregression's AIC, as R does. More lags let the network use a longer memory and need more data; a series must be longer than p.", min=1, max=200, placeholder="automatic", typical="1 – 2 × period"),
+                   P("size", "Hidden units", "int", None, "Number of units in the hidden layer. Empty: half the number of inputs, rounded (R's rule). More units make the network more flexible and easier to overfit; the network may not exceed 1000 weights.", min=1, max=100, placeholder="automatic", typical="2 – 10"),
                    P("seed", "Random seed", "int", 0, "set.seed() value used before each series.", min=0, advanced=True)],
         "refs": ["fpp3"], "cost": "NN5 weekly, 111 series: 1.8 s in C++, 11 s in R; M3 monthly, 1428 series: 26 s and 2.9 min; NN5 daily (735 values, "
                                    "about 420 weights per network): 3.6 min and 15 min (measured on this machine while other jobs ran).",
@@ -858,7 +876,7 @@ CPP_NOTES = {
 }
 CPP_PARAMS = {"pooled_regression": {"max_obs"}, "catboost": {"max_obs"}, "lightgbm": None, "lightgbm_feat": None, "lightgbm_direct": None,
               "holt_winters": None, "holt_ets": None, "dhr_arima": {"fourier_k"}, "tsb": None, "dotm": None, "auto_theta": None,
-              "croston_classic": None, "croston_sba": None, "croston_optimized": None, "auto_ces": None, "auto_mfles": None, "window_average": None, "seasonal_window_average": None, "bagged_ets": None,
+              "ses": None, "ets": None, "arima": {"seasonal", "log_transform"}, "croston_classic": None, "croston_sba": None, "croston_optimized": None, "auto_ces": None, "auto_mfles": None, "window_average": None, "seasonal_window_average": None, "bagged_ets": None,
               "scum": None, "stm": None, "otm": None, "dstm": None, "nnetar": None}  # None: all (each key must be in cpp_engine.CPP_METHOD_PARAMS; checked by a test)
 
 

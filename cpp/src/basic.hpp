@@ -12,6 +12,8 @@ Vec drift(const Vec& y, int h);
 struct SesFit { double alpha, level; };
 SesFit ses_fit(const Vec& y);
 Vec ses_forecast(const Vec& y, int h);
+// SES with a given alpha in (0, 1] instead of the optimised one (the initial level is still estimated).
+Vec ses_fixed_forecast(const Vec& y, int h, double alpha);
 
 Vec theta_forecast(const Vec& y, int h, int m);
 

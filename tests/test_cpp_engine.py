@@ -801,6 +801,95 @@ def test_croston_smoothing_settings():
             C.method_with_params(m, p)
 
 
+def _seasonal_series(n_series=6, n=96, period=12, seed=3):
+    rng = np.random.default_rng(seed)
+    t = np.arange(n)
+    return [80 + 0.5 * t + 12 * np.sin(2 * np.pi * t / period + k) + rng.normal(0, 2, n) for k in range(n_series)]
+
+
+def test_ses_fixed_alpha():
+    """ses with a given alpha: the level after the last observation of the recursion l_t = alpha y_t + (1 - alpha) l_{t-1}
+    whose starting level minimises the sum of squared one-step errors (found here by a numerical search)."""
+    from scipy.optimize import minimize_scalar
+    train = _seasonal_series(5, 60)
+    fc = lambda m: C.forecast_batch(m, train, 3, (1.0,))[0]  # noqa: E731
+
+    def run(y, alpha, l0):
+        sse, level = 0.0, l0
+        for v in y:
+            sse += (v - level) ** 2
+            level = alpha * v + (1 - alpha) * level
+        return sse, level
+
+    for alpha in (0.05, 0.3, 0.8):
+        ref = []
+        for y in train:
+            l0 = minimize_scalar(lambda l: run(y, alpha, l)[0], bracket=(y.min(), y.max()), tol=1e-13).x
+            ref.append(run(y, alpha, l0)[1])
+        np.testing.assert_allclose(fc(f"ses?alpha={alpha}"), np.repeat(np.array(ref)[:, None], 3, axis=1), rtol=1e-7)
+    np.testing.assert_allclose(fc("ses?alpha=1")[:, 0], [y[-1] for y in train], rtol=1e-12)       # alpha = 1 is naive
+    assert C.method_with_params("ses", {"alpha": ""}) == "ses"                                    # empty: the estimated alpha
+    with pytest.raises(C.EngineError):
+        C.method_with_params("ses", {"alpha": 0})
+
+
+def test_ets_component_settings():
+    """ets with fixed components is R's ets(model = , damped = ) through the same selection loop as the validated
+    methods: all "Z" is the plain method bit for bit, AAN / AAA are holt_ets / holt_winters, and the automatic choice
+    is one of the fixed models."""
+    train = _seasonal_series()
+    fc = lambda m: C.forecast_batch(m, train, 6, (12.0,))  # noqa: E731
+    auto = fc("ets")[0]
+    np.testing.assert_array_equal(auto, fc(C.method_with_params("ets", {"error": "Z", "trend": "Z", "season": "Z", "damped": "auto"}))[0])
+    np.testing.assert_array_equal(fc("ets?error=A&trend=A&season=N")[0], fc("holt_ets")[0])
+    np.testing.assert_array_equal(fc("ets?error=A&trend=A&season=A")[0], fc("holt_winters")[0])
+    fixed = []
+    for e, t, s_, d in [(e, t, s_, d) for e in "AM" for t in "NA" for s_ in "NAM" for d in ("no", "yes")]:
+        if (e == "A" and s_ == "M") or (t == "N" and d == "yes"):
+            continue
+        f, flags, _ = fc(C.method_with_params("ets", {"error": e, "trend": t, "season": s_, "damped": d}))
+        assert not flags.any(), (e, t, s_, d)
+        fixed.append(f)
+    fixed = np.array(fixed)                                  # (models, series, h)
+    for i in range(len(train)):
+        assert any(np.array_equal(auto[i], fixed[k, i]) for k in range(len(fixed))), i
+    # damped = yes / no: the automatic choice among the trend models is one of the two
+    tr = fc("ets?trend=A")[0]
+    yes, no = fc("ets?trend=A&damped=yes")[0], fc("ets?trend=A&damped=no")[0]
+    for i in range(len(train)):
+        assert np.array_equal(tr[i], yes[i]) or np.array_equal(tr[i], no[i])
+        assert not np.array_equal(yes[i], no[i])
+    flat = fc("ets?trend=N&season=N")[0]
+    np.testing.assert_allclose(flat, np.repeat(flat[:, :1], 6, axis=1))        # no trend, no season: a flat forecast
+    for p in [{"error": "A", "season": "M"}, {"trend": "N", "damped": "yes"}, {"trend": "M"}, {"damped": "maybe"}]:
+        with pytest.raises(C.EngineError):
+            C.method_with_params("ets", p)
+    # a seasonal form on a period above 24 is refused by the core: the series falls back
+    _, flags, msg = C.forecast_batch("ets?season=A", [np.arange(200.0) % 30 + 1], 4, (30.0,))
+    assert flags[0] == 1 and "period above 24" in msg
+
+
+def test_arima_and_nnetar_settings():
+    train = _seasonal_series(4)
+    fc = lambda m: C.forecast_batch(m, train, 6, (12.0,))  # noqa: E731
+    base = fc("arima")[0]
+    np.testing.assert_array_equal(base, fc(C.method_with_params("arima", {"seasonal": "yes", "log_transform": "yes"}))[0])
+    for q in ("seasonal=no", "log_transform=no", "seasonal=no&log_transform=no"):
+        f, flags, _ = fc(f"arima?{q}")
+        assert not flags.any() and np.isfinite(f).all() and not np.allclose(f, base), q
+    # non-seasonal models on these seasonal series: the same as the method on a series without a period
+    np.testing.assert_array_equal(fc("arima?seasonal=no")[0], C.forecast_batch("arima", train, 6, (1.0,))[0])
+    nn = fc("nnetar")[0]
+    np.testing.assert_array_equal(nn, fc(C.method_with_params("nnetar", {"repeats": 20, "seed": 0, "p": "", "size": ""}))[0])
+    for q in ("p=3", "size=4", "p=13&size=2"):
+        f, flags, _ = fc(f"nnetar?{q}")
+        assert not flags.any() and np.isfinite(f).all() and not np.allclose(f, nn), q
+    assert C.forecast_batch("nnetar?p=40", [train[0][:30]], 3, (12.0,))[1][0] == 1          # p must be below the length
+    for m, p in [("nnetar", {"p": 0}), ("nnetar", {"size": 1.5}), ("arima", {"seasonal": "maybe"})]:
+        with pytest.raises(C.EngineError):
+            C.method_with_params(m, p)
+
+
 # Settings whose C++ code is a port of the Python engine's statsforecast model: same forecasts to rounding.
 SETTINGS_EQUAL_TO_PYTHON = [
     ("tsb", {"alpha_d": 0.3, "alpha_p": 0.2}), ("window_average", {"window_size": 7}),
@@ -856,7 +945,7 @@ def test_setting_validation_and_method_string():
     assert C.method_with_params("tsb", {}) == "tsb"
     assert C.method_with_params("tsb", {"alpha_d": 0.2, "lag": 5}) == "tsb?alpha_d=0.2"
     assert C.method_with_params("holt_winters", {"error_type": "m", "max_season": 30.0}) == "holt_winters?error_type=M&max_season=30"
-    assert C.method_with_params("ets", {"error_type": "M"}) == "ets"          # no settings in C++: plain name
+    assert C.method_with_params("theta", {"error_type": "M"}) == "theta"      # no settings in C++: plain name
     for m, p in [("tsb", {"alpha_d": 0}), ("tsb", {"alpha_p": 1.5}), ("auto_ces", {"model": "Q"}), ("window_average", {"window_size": 0}),
                  ("auto_mfles", {"metric": "rmse"}), ("dotm", {"decomposition_type": "x"}), ("dhr_arima", {"fourier_k": 1.5})]:
         with pytest.raises(C.EngineError):

@@ -250,6 +250,34 @@ Vec p_sba(const Vec& y, int h, int, const Vec&, const Params& p) { return tsf::c
 Vec p_croston_opt(const Vec& y, int h, int, const Vec&, const Params& p) {
     return tsf::croston_optimized(y, h, p.d("alpha_min", 0.1), p.d("alpha_max", 0.3));
 }
+Vec p_ses(const Vec& y, int h, int, const Vec&, const Params& p) {
+    return p.find("alpha") ? tsf::ses_fixed_forecast(y, h, p.d("alpha", 0.0)) : tsf::ses_forecast(y, h);
+}
+int ets_code(const Params& p, const char* key, const char* allowed) {     // Z -> -1, N -> 0, A -> 1, M -> 2
+    const std::string v = p.str(key, "Z");
+    if (v.size() != 1 || !std::strchr(allowed, v[0])) throw std::invalid_argument(std::string(key) + " must be one of " + allowed);
+    return v[0] == 'Z' ? -1 : v[0] == 'N' ? 0 : v[0] == 'A' ? 1 : 2;
+}
+int yes_no(const Params& p, const char* key, const char* def) {           // auto -> -1, no -> 0, yes -> 1
+    const std::string v = p.str(key, def);
+    if (v == "auto") return -1;
+    if (v == "no") return 0;
+    if (v == "yes") return 1;
+    throw std::invalid_argument(std::string(key) + " must be auto, yes or no");
+}
+Vec p_ets(const Vec& y, int h, int m, const Vec&, const Params& p) {
+    return tsf::ets_spec(y, m, h, ets_code(p, "error", "ZAM"), ets_code(p, "trend", "ZNA"), ets_code(p, "season", "ZNAM"),
+                         yes_no(p, "damped", "auto")).forecast;
+}
+// arima with parts of the study's chain switched off: log_transform = no skips the lambda = 0 attempt, seasonal = no
+// fits non-seasonal models only. Both "yes" (the defaults) is auto_arima_study.
+Vec p_arima(const Vec& y, int h, int m, const Vec&, const Params& p) {
+    const bool lg = yes_no(p, "log_transform", "yes") != 0, seas = yes_no(p, "seasonal", "yes") != 0;
+    if (lg && seas) return tsf::auto_arima_study(y, m, h).forecast;
+    if (lg) { try { return tsf::auto_arima(y, m, seas, true, h).forecast; } catch (const std::exception&) {} }
+    if (seas) { try { return tsf::auto_arima(y, m, true, false, h).forecast; } catch (const std::exception&) {} }
+    return tsf::auto_arima(y, m, false, false, h).forecast;
+}
 Vec p_tsb(const Vec& y, int h, int, const Vec&, const Params& p) { return tsf::tsb(y, h, p.d("alpha_d", 0.1), p.d("alpha_p", 0.1)); }
 Vec p_dotm(const Vec& y, int h, int m, const Vec&, const Params& p) { return tsf::dotm_forecast(y, m, h, is_multiplicative_decomposition(p)); }
 Vec p_atheta(const Vec& y, int h, int m, const Vec&, const Params& p) {
@@ -272,7 +300,7 @@ Vec p_bagged(const Vec& y, int h, int, const Vec& per, const Params& p) {
 }
 Vec p_scum(const Vec& y, int h, int m, const Vec& per, const Params& p);
 Vec p_nnetar(const Vec& y, int h, int m, const Vec&, const Params& p) {
-    return tsf::nnetar_forecast(y, h, m, p.i("repeats", 20), static_cast<uint32_t>(p.i("seed", 0)));
+    return tsf::nnetar_forecast(y, h, m, p.i("repeats", 20), static_cast<uint32_t>(p.i("seed", 0)), p.i("p", 0), p.i("size", 0));
 }
 Vec p_stm(const Vec& y, int h, int m, const Vec&, const Params& p) { return tsf::stm_forecast(y, m, h, is_multiplicative_decomposition(p)); }
 Vec p_otm(const Vec& y, int h, int m, const Vec&, const Params& p) { return tsf::otm_forecast(y, m, h, is_multiplicative_decomposition(p)); }
@@ -284,6 +312,7 @@ const PEntry PMETHODS[] = {
     {"auto_theta", p_atheta}, {"auto_ces", p_ces}, {"auto_mfles", p_mfles}, {"window_average", p_wavg},
     {"seasonal_window_average", p_swavg}, {"bagged_ets", p_bagged}, {"scum", p_scum},
     {"stm", p_stm}, {"otm", p_otm}, {"dstm", p_dstm}, {"nnetar", p_nnetar},
+    {"ses", p_ses}, {"ets", p_ets}, {"arima", p_arima},
     {"croston_classic", p_croston}, {"croston_sba", p_sba}, {"croston_optimized", p_croston_opt},
 };
 

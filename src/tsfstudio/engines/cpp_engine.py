@@ -151,6 +151,10 @@ CPP_METHOD_PARAMS = {
     "holt_winters": {"error_type": _choice("A", "M", upper=True), "max_season": _int_in(2, 100000)},
     "holt_ets": {"error_type": _choice("A", "M", upper=True)},
     "dhr_arima": {"fourier_k": _int_in(1, 1000)},
+    "ses": {"alpha": _alpha},
+    "ets": {"error": _choice("Z", "A", "M", upper=True), "trend": _choice("Z", "N", "A", upper=True),
+            "season": _choice("Z", "N", "A", "M", upper=True), "damped": _choice("auto", "yes", "no")},
+    "arima": {"seasonal": _choice("yes", "no"), "log_transform": _choice("yes", "no")},
     "croston_classic": {"alpha": _alpha},
     "croston_sba": {"alpha": _alpha},
     "croston_optimized": {"alpha_min": _alpha, "alpha_max": _alpha},
@@ -166,7 +170,7 @@ CPP_METHOD_PARAMS = {
     "seasonal_window_average": {"window_size": _int_in(1)},
     "bagged_ets": {"n_boot": _int_in(1, 100000), "seed": _int_in(0, 2**31 - 1)},
     "scum": {"arima_max_season": _int_in(2, 100000)},
-    "nnetar": {"repeats": _int_in(1, 1000), "seed": _int_in(0, 2**31 - 1)},
+    "nnetar": {"repeats": _int_in(1, 1000), "seed": _int_in(0, 2**31 - 1), "p": _int_in(1, 200), "size": _int_in(1, 100)},
 }
 
 
@@ -185,10 +189,16 @@ def method_with_params(method: str, params: dict | None) -> str:
             parts.append(f"{key}={check(key, v)}")
         except (TypeError, ValueError) as exc:
             raise EngineError(f"{method}: invalid {key} = {v!r} ({exc})") from exc
+    given = lambda k, d: params.get(k) if params.get(k) not in (None, "") else d  # noqa: E731
     if method == "croston_optimized":
-        lo, hi = (float(params.get(k) if params.get(k) not in (None, "") else d) for k, d in (("alpha_min", 0.1), ("alpha_max", 0.3)))
+        lo, hi = float(given("alpha_min", 0.1)), float(given("alpha_max", 0.3))
         if not lo < hi:
             raise EngineError(f"croston_optimized: alpha_min ({lo}) must be below alpha_max ({hi})")
+    if method == "ets":            # the combinations R's ets() refuses
+        if str(given("error", "Z")).upper() == "A" and str(given("season", "Z")).upper() == "M":
+            raise EngineError("ets: additive error with multiplicative seasonality is not allowed (choose error M or Z)")
+        if str(given("trend", "Z")).upper() == "N" and str(given("damped", "auto")) == "yes":
+            raise EngineError("ets: a damped trend needs a trend (choose trend A or Z)")
     return f"{method}?{'&'.join(parts)}" if parts else method
 
 
