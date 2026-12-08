@@ -51,10 +51,12 @@ def test_template_roundtrip_default_example(tmp_path):
     out = tmp_path / "out.tsf"
     ds, rep = excel_to_tsf(p, out)
     assert rep.ok, rep.text()
-    assert (ds.n_series, ds.frequency, ds.horizon) == (2, "monthly", 6)
-    assert ds.lengths.tolist() == [36, 36] and ds.attrs["region"].tolist() == ["north", "south"]
+    assert (ds.n_series, ds.frequency, ds.horizon) == (3, "monthly", 6)
+    assert ds.lengths.tolist() == [36, 36, 36] and ds.attrs["region"].tolist() == ["north", "south", "north"]
+    spare = ds.values[ds.attrs["series_name"].tolist().index("example_spare_part")]
+    assert np.isfinite(spare).all() and 0.4 < (spare == 0).mean() < 0.9      # zeros are values, not missing
     back = read_tsf(out)                       # does it follow the Monash format rules?
-    assert back.n_series == 2 and back.header.attribute_names == ["series_name", "region", "start_timestamp"]
+    assert back.n_series == 3 and back.header.attribute_names == ["series_name", "region", "start_timestamp"]
     assert back.attrs["start_timestamp"].iloc[0] == pd.Timestamp("2021-01-01")
     np.testing.assert_allclose(back.values[0], ds.values[0])
     assert back.consistency_warnings() == []

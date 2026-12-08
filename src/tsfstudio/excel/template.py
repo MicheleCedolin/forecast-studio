@@ -32,6 +32,7 @@ INSTRUCTIONS = [
     ("• Dates: an Excel date cell or YYYY-MM-DD (YYYY-MM-DD HH:MM for sub-daily frequencies). The dates of every series must match the chosen frequency, with no duplicates and no gaps.", None),
     ("• For monthly/quarterly/yearly data, month-end dates (31.01.2021 etc.) may be entered; the application moves them to the 1st day of the period. For yearly data, writing only the year (2015) is enough.", None),
     ("• Values: must be numbers (use a numeric Excel cell for the decimal separator; the text '1,5' is not accepted). Leave the cell empty for a missing value (or write ? / NA).", None),
+    ("• Zero is a value, an empty cell is not: for a period with no demand write 0. An empty cell means that the value is unknown (missing), and it is handled by the missing-value policy. The example series example_spare_part shows a demand series with many zeros (intermittent demand).", None),
     ("• Series names: non-ASCII characters are converted to ASCII (for example ş→s, ı→i), and spaces become underscores. Two series that convert to the same name cause an error.", None),
     ("• Horizon: every series must be longer than the horizon; a length of at least 2×horizon is recommended.", None),
     ("• A completely missing series is not accepted. Missing values at the beginning/end produce a warning; a missing-value policy is chosen before running a model.", None),
@@ -49,6 +50,9 @@ def _example_long() -> pd.DataFrame:
         seas = 12 * np.sin(2 * np.pi * (np.arange(36) % 12) / 12)
         vals = np.round(base + trend * np.arange(36) + seas + rng.normal(0, 2, 36), 1)
         rows += [(name, d.to_pydatetime(), float(v), region) for d, v in zip(dates, vals)]
+    # intermittent demand: demand in about one period out of three, zero otherwise (written as 0, not left empty)
+    demand = np.where(rng.random(36) < 0.35, rng.integers(1, 9, 36), 0)
+    rows += [("example_spare_part", d.to_pydatetime(), float(v), "north") for d, v in zip(dates, demand)]
     return pd.DataFrame(rows, columns=["series_name", "date", "value", "region"])
 
 
@@ -89,7 +93,7 @@ def build_template(path: str | Path | None = None) -> bytes | Path:
         ("dataset_name", "example_monthly", "Dataset name (letters/digits/_). Used in the output files."),
         ("frequency", "monthly", "Choose from the drop-down list."),
         ("horizon", 6, "Forecast horizon: how many steps ahead to forecast (positive integer)."),
-        ("description", "Example data in the template (2 series, 36 months)", "Optional short description."),
+        ("description", "Example data in the template (3 series, 36 months; example_spare_part is intermittent demand)", "Optional short description."),
     ]
     for i, (k, v, d) in enumerate(meta, start=1):
         wm.write(i, 0, k)
@@ -116,7 +120,7 @@ def build_template(path: str | Path | None = None) -> bytes | Path:
         wl.write(i, 3, row.region)
     wl.freeze_panes(1, 0)
     # No free text is written in the header row (the converter treats extra columns as attributes); hints are given as cell comments.
-    wl.write_comment(0, 0, "Delete the example rows and enter your own data.\nColumns: series_name | date | value | (optional constant attributes, e.g. region).", {"x_scale": 2.2, "y_scale": 1.6})
+    wl.write_comment(0, 0, "Delete the example rows and enter your own data.\nNo demand in a period = 0 (an empty cell means a missing value).\nColumns: series_name | date | value | (optional constant attributes, e.g. region).", {"x_scale": 2.2, "y_scale": 1.6})
     wl.write_comment(0, 3, "'region' is an optional attribute column; delete it if you do not need it.", {"x_scale": 2, "y_scale": 1})
 
     # ---- Veri_Genis (header only)
