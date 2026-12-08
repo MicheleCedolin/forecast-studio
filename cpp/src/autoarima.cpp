@@ -540,7 +540,9 @@ Vec differencing_forecast(const Vec& x, int d, int D, int m, double c, int reg, 
 }  // namespace
 
 AutoArimaResult auto_arima(const Vec& y, int freq, bool seasonal, bool log_transform, int h,
-                           const std::vector<Vec>& xreg, const std::vector<Vec>& newxreg, int fixed_d) {
+                           const std::vector<Vec>& xreg, const std::vector<Vec>& newxreg, int fixed_d,
+                           int max_p_arg, int max_q_arg) {
+    if (max_p_arg < 0 || max_q_arg < 0) throw std::invalid_argument("max_p and max_q must not be negative");
     AutoArimaResult out;
     const int n = static_cast<int>(y.size());
     if (n == 0) throw std::runtime_error("All data are missing");
@@ -553,7 +555,7 @@ AutoArimaResult auto_arima(const Vec& y, int freq, bool seasonal, bool log_trans
     }
     int m = seasonal ? freq : 1;
     if (m < 1) m = 1;
-    int max_p = std::min(5, n / 3), max_q = std::min(5, n / 3);
+    int max_p = std::min(max_p_arg, n / 3), max_q = std::min(max_q_arg, n / 3);
     int max_P = std::min(2, n / (3 * m)), max_Q = std::min(2, n / (3 * m));
     const bool use_aic = n <= 3;
     Vec x = y;
@@ -807,12 +809,12 @@ AutoArimaResult dhr_arima(const Vec& y, int freq, int n_periods, int K, int h) {
     return auto_arima(y, freq, false, false, h, X, Xf);
 }
 
-AutoArimaResult auto_arima_study(const Vec& y, int freq, int h) {
-    try { AutoArimaResult r = auto_arima(y, freq, true, true, h); r.step = 1; return r; }
+AutoArimaResult auto_arima_study(const Vec& y, int freq, int h, int max_p, int max_q) {
+    try { AutoArimaResult r = auto_arima(y, freq, true, true, h, {}, {}, -1, max_p, max_q); r.step = 1; return r; }
     catch (const std::exception&) {}
-    try { AutoArimaResult r = auto_arima(y, freq, true, false, h); r.step = 2; return r; }
+    try { AutoArimaResult r = auto_arima(y, freq, true, false, h, {}, {}, -1, max_p, max_q); r.step = 2; return r; }
     catch (const std::exception&) {}
-    AutoArimaResult r = auto_arima(y, freq, false, false, h);
+    AutoArimaResult r = auto_arima(y, freq, false, false, h, {}, {}, -1, max_p, max_q);
     r.step = 3;
     return r;
 }

@@ -154,7 +154,7 @@ CPP_METHOD_PARAMS = {
     "ses": {"alpha": _alpha},
     "ets": {"error": _choice("Z", "A", "M", upper=True), "trend": _choice("Z", "N", "A", upper=True),
             "season": _choice("Z", "N", "A", "M", upper=True), "damped": _choice("auto", "yes", "no")},
-    "arima": {"seasonal": _choice("yes", "no"), "log_transform": _choice("yes", "no")},
+    "arima": {"seasonal": _choice("yes", "no"), "log_transform": _choice("yes", "no"), "max_p": _int_in(0, 20), "max_q": _int_in(0, 20)},
     "croston_classic": {"alpha": _alpha},
     "croston_sba": {"alpha": _alpha},
     "croston_optimized": {"alpha_min": _alpha, "alpha_max": _alpha},

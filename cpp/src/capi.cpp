@@ -273,10 +273,11 @@ Vec p_ets(const Vec& y, int h, int m, const Vec&, const Params& p) {
 // fits non-seasonal models only. Both "yes" (the defaults) is auto_arima_study.
 Vec p_arima(const Vec& y, int h, int m, const Vec&, const Params& p) {
     const bool lg = yes_no(p, "log_transform", "yes") != 0, seas = yes_no(p, "seasonal", "yes") != 0;
-    if (lg && seas) return tsf::auto_arima_study(y, m, h).forecast;
-    if (lg) { try { return tsf::auto_arima(y, m, seas, true, h).forecast; } catch (const std::exception&) {} }
-    if (seas) { try { return tsf::auto_arima(y, m, true, false, h).forecast; } catch (const std::exception&) {} }
-    return tsf::auto_arima(y, m, false, false, h).forecast;
+    const int mp = p.i("max_p", 5), mq = p.i("max_q", 5);
+    if (lg && seas) return tsf::auto_arima_study(y, m, h, mp, mq).forecast;
+    if (lg) { try { return tsf::auto_arima(y, m, seas, true, h, {}, {}, -1, mp, mq).forecast; } catch (const std::exception&) {} }
+    if (seas) { try { return tsf::auto_arima(y, m, true, false, h, {}, {}, -1, mp, mq).forecast; } catch (const std::exception&) {} }
+    return tsf::auto_arima(y, m, false, false, h, {}, {}, -1, mp, mq).forecast;
 }
 Vec p_tsb(const Vec& y, int h, int, const Vec&, const Params& p) { return tsf::tsb(y, h, p.d("alpha_d", 0.1), p.d("alpha_p", 0.1)); }
 Vec p_dotm(const Vec& y, int h, int m, const Vec&, const Params& p) { return tsf::dotm_forecast(y, m, h, is_multiplicative_decomposition(p)); }

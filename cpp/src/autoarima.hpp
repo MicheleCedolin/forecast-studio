@@ -44,10 +44,11 @@ struct AutoArimaResult {
 // auto.arima(y, seasonal, lambda = log_transform ? 0 : NULL, xreg) with frequency(y) = freq;
 // forecast(fit, h, xreg = newxreg)$mean. xreg / newxreg: columns of length n / h. Throws where R stops.
 AutoArimaResult auto_arima(const Vec& y, int freq, bool seasonal, bool log_transform, int h,
-                           const std::vector<Vec>& xreg = {}, const std::vector<Vec>& newxreg = {}, int fixed_d = -1);
+                           const std::vector<Vec>& xreg = {}, const std::vector<Vec>& newxreg = {}, int fixed_d = -1,
+                           int max_p = 5, int max_q = 5);          // auto.arima(max.p, max.q)
 
 // The study's chain: auto.arima(y, lambda = 0), else auto.arima(y), else auto.arima(y, seasonal = FALSE).
-AutoArimaResult auto_arima_study(const Vec& y, int freq, int h);
+AutoArimaResult auto_arima_study(const Vec& y, int freq, int h, int max_p = 5, int max_q = 5);
 
 // forecast::fourier(x, K) terms for one period at times t0 + 1 .. t0 + len: columns S1, C1, ..., SK, CK (sine columns
 // that are identically zero are dropped), computed with R's sinpi / cospi.

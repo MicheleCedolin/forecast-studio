@@ -873,7 +873,7 @@ def test_arima_and_nnetar_settings():
     train = _seasonal_series(4)
     fc = lambda m: C.forecast_batch(m, train, 6, (12.0,))  # noqa: E731
     base = fc("arima")[0]
-    np.testing.assert_array_equal(base, fc(C.method_with_params("arima", {"seasonal": "yes", "log_transform": "yes"}))[0])
+    np.testing.assert_array_equal(base, fc(C.method_with_params("arima", {"seasonal": "yes", "log_transform": "yes", "max_p": 5, "max_q": 5}))[0])
     for q in ("seasonal=no", "log_transform=no", "seasonal=no&log_transform=no"):
         f, flags, _ = fc(f"arima?{q}")
         assert not flags.any() and np.isfinite(f).all() and not np.allclose(f, base), q
@@ -916,7 +916,9 @@ def test_settings_match_r():
         q = C.method_with_params("nnetar", {"p": p if p != "0" else "", "size": size if size != "0" else "", "seed": 0})
         check(q, series, 12.0, r_long[(r_long[:, 0] == 2) & (r_long[:, 1] == i)], 1e-6)
     # arima: the port follows forecast 9.x and the reference here is 8.21.1; one series differs by 7e-5
-    for i, q in enumerate(["arima?seasonal=no&log_transform=no", "arima?log_transform=no", "arima?seasonal=no"], 1):
+    for i, q in enumerate(["arima?seasonal=no&log_transform=no", "arima?log_transform=no", "arima?seasonal=no",
+                           "arima?log_transform=no&max_p=1&max_q=1", "arima?log_transform=no&max_p=0&max_q=3",
+                           "arima?seasonal=no&log_transform=no&max_p=8&max_q=0"], 1):
         check(q, series, 12.0, r_long[(r_long[:, 0] == 3) & (r_long[:, 1] == i)], 2e-4)
     for i, (m, dm) in enumerate([("ZZZ", "auto"), ("ZAN", "yes"), ("ZAN", "no"), ("ZZN", "yes"), ("ZZN", "no"), ("AAN", "yes"),
                                  ("ZNN", "no")], 1):

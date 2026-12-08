@@ -359,6 +359,8 @@ MODELS: dict[str, dict] = {
               choices=(("yes", "Yes"), ("no", "No"))),
             P("log_transform", "Log transformation", "choice", "yes", "Yes: the model is first fitted to the logarithm of the series (as in the reference study), and to the raw series only if that fails. No: the raw series is always used. The logarithm suits series whose variation grows with the level and needs positive values.",
               choices=(("yes", "Yes (tried first)"), ("no", "No"))),
+            P("max_p", "Largest AR order (max p)", "int", 5, "Upper limit of the non-seasonal autoregressive order in the search (R's max.p). A smaller limit gives simpler models and a faster search; a larger one lets the model use a longer memory. The order is also limited to a third of the series length.", min=0, max=20, typical="2 – 5", advanced=True),
+            P("max_q", "Largest MA order (max q)", "int", 5, "Upper limit of the non-seasonal moving-average order in the search (R's max.q). A smaller limit gives simpler models and a faster search.", min=0, max=20, typical="2 – 5", advanced=True),
             P("arima_max_season", "Largest seasonal period", "int", 200,
               "If the period exceeds this value it falls back to non-seasonal ARIMA (seasonal ARIMA with a long period is impractical).",
               min=2, max=2000, advanced=True)],
@@ -876,7 +878,7 @@ CPP_NOTES = {
 }
 CPP_PARAMS = {"pooled_regression": {"max_obs"}, "catboost": {"max_obs"}, "lightgbm": None, "lightgbm_feat": None, "lightgbm_direct": None,
               "holt_winters": None, "holt_ets": None, "dhr_arima": {"fourier_k"}, "tsb": None, "dotm": None, "auto_theta": None,
-              "ses": None, "ets": None, "arima": {"seasonal", "log_transform"}, "croston_classic": None, "croston_sba": None, "croston_optimized": None, "auto_ces": None, "auto_mfles": None, "window_average": None, "seasonal_window_average": None, "bagged_ets": None,
+              "ses": None, "ets": None, "arima": {"seasonal", "log_transform", "max_p", "max_q"}, "croston_classic": None, "croston_sba": None, "croston_optimized": None, "auto_ces": None, "auto_mfles": None, "window_average": None, "seasonal_window_average": None, "bagged_ets": None,
               "scum": None, "stm": None, "otm": None, "dstm": None, "nnetar": None}  # None: all (each key must be in cpp_engine.CPP_METHOD_PARAMS; checked by a test)
 
 
