@@ -890,6 +890,40 @@ def test_arima_and_nnetar_settings():
             C.method_with_params(m, p)
 
 
+def test_settings_match_r():
+    """The settings of ets, nnetar and arima against R forecast (tests/golden/r_settings, made by its make_reference.R
+    with R 4.3.3 and forecast 8.21.1): all 88 allowed ets(model, damped) forms on 11 series and 7 forms on 8 short
+    series (the small-sample branch), nnetar(p, size) and the three auto.arima variants behind arima's switches.
+    Measured on Linux: ets and nnetar within 5e-15 and 2e-13 (short series); the tolerances leave room for other compilers."""
+    d = G / "r_settings"
+    load = lambda name: [c[~np.isnan(c)] for c in np.genfromtxt(d / name, delimiter=",").T]  # noqa: E731
+    series, short = load("series.csv"), load("short.csv")
+    r_long, r_short = np.genfromtxt(d / "r_long.csv", delimiter=","), np.genfromtxt(d / "r_short.csv", delimiter=",")
+
+    def check(query, train, period, rows, rtol):
+        f, flags, msg = C.forecast_batch(query, train, 6, (period,))
+        assert not flags.any(), (query, msg)
+        ref = rows[np.argsort(rows[:, -7])][:, -6:]              # ordered by the series number
+        assert len(ref) == len(train) and np.isfinite(ref).all()
+        np.testing.assert_allclose(f, ref, rtol=rtol, err_msg=query)
+
+    specs = [ln.split(",") for ln in (d / "ets_specs.csv").read_text().split()]
+    assert len(specs) == 88
+    for i, (e, t, s_, dm) in enumerate(specs, 1):
+        q = C.method_with_params("ets", {"error": e, "trend": t, "season": s_, "damped": dm})
+        check(q, series, 12.0, r_long[(r_long[:, 0] == 1) & (r_long[:, 1] == i)], 1e-8)
+    for i, (p, size) in enumerate([ln.split(",") for ln in (d / "nn_specs.csv").read_text().split()], 1):
+        q = C.method_with_params("nnetar", {"p": p if p != "0" else "", "size": size if size != "0" else "", "seed": 0})
+        check(q, series, 12.0, r_long[(r_long[:, 0] == 2) & (r_long[:, 1] == i)], 1e-6)
+    # arima: the port follows forecast 9.x and the reference here is 8.21.1; one series differs by 7e-5
+    for i, q in enumerate(["arima?seasonal=no&log_transform=no", "arima?log_transform=no", "arima?seasonal=no"], 1):
+        check(q, series, 12.0, r_long[(r_long[:, 0] == 3) & (r_long[:, 1] == i)], 2e-4)
+    for i, (m, dm) in enumerate([("ZZZ", "auto"), ("ZAN", "yes"), ("ZAN", "no"), ("ZZN", "yes"), ("ZZN", "no"), ("AAN", "yes"),
+                                 ("ZNN", "no")], 1):
+        q = C.method_with_params("ets", {"error": m[0], "trend": m[1], "season": m[2], "damped": dm})
+        check(q, short, 1.0, r_short[r_short[:, 0] == i], 1e-8)
+
+
 # Settings whose C++ code is a port of the Python engine's statsforecast model: same forecasts to rounding.
 SETTINGS_EQUAL_TO_PYTHON = [
     ("tsb", {"alpha_d": 0.3, "alpha_p": 0.2}), ("window_average", {"window_size": 7}),
