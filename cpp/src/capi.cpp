@@ -346,7 +346,7 @@ static const std::string& method_list(const char* sep) {
 }
 
 TSF_API const char* tsf_version() {
-    static const std::string v = "tsfcore 0.4.0 (" + method_list(", ") + ")";
+    static const std::string v = "tsfcore 0.5.0 (" + method_list(", ") + ")";
     return v.c_str();
 }
 

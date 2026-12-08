@@ -22,9 +22,9 @@ with the Python and R engines is in the `python-edition` branch.
 - The `manifest.json` of a desktop run records the Forecast Studio version and the version of the engine. To cite
   results, give the release (or the commit) you used.
 
-## Unreleased
+## 0.3.0 (2026-12-08)
 
-On `main` after 0.2.0; not in a release yet. The settings below are in the desktop edition and, for the methods the
+Contains tsfcore 0.5.0. With every setting left at its default, the forecasts of 0.2.0 are unchanged. The settings below are in the desktop edition and, for the methods the
 browser page runs (all but the global ones), on the browser page too.
 
 ### Added

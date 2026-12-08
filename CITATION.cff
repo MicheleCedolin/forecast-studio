@@ -17,8 +17,8 @@ authors:
     orcid: https://orcid.org/0000-0003-2397-0010
     email: michele.cedolin@aum.edu.kw
     affiliation: American University of the Middle East
-version: 0.2.0
-date-released: "2026-12-02"
+version: 0.3.0
+date-released: "2026-12-08"
 license: GPL-3.0-or-later
 repository-code: https://github.com/MicheleCedolin/forecast-studio
 url: https://michelecedolin.com/forecast-studio
