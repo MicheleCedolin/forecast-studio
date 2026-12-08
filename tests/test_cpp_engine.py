@@ -910,7 +910,10 @@ def test_settings_match_r():
     with R 4.3.3 and forecast 8.21.1): all 88 allowed ets(model, damped) forms on 11 series and 7 forms on 8 short
     series (the small-sample branch), nnetar(p, size), the auto.arima variants behind arima's settings, tslm without
     trend or without season and the three StructTS types.
-    Measured on Linux: ets and nnetar within 5e-15 and 2e-13 (short series); the tolerances leave room for other compilers."""
+    Measured on Linux, where the reference was made: ets and nnetar within 5e-15 and 2e-13 (short series). On Windows the
+    iterative fits (nnetar's BFGS, StructTS and arima's optimisers) stop at slightly different points with another C
+    library: nnetar differs by up to 3e-5 there, so those methods get a wider tolerance off Linux."""
+    loose = 1e-6 if sys.platform.startswith("linux") else 1e-3
     d = G / "r_settings"
     load = lambda name: [c[~np.isnan(c)] for c in np.genfromtxt(d / name, delimiter=",").T]  # noqa: E731
     series, short = load("series.csv"), load("short.csv")
@@ -930,15 +933,15 @@ def test_settings_match_r():
         check(q, series, 12.0, r_long[(r_long[:, 0] == 1) & (r_long[:, 1] == i)], 1e-8)
     for i, (p, size) in enumerate([ln.split(",") for ln in (d / "nn_specs.csv").read_text().split()], 1):
         q = C.method_with_params("nnetar", {"p": p if p != "0" else "", "size": size if size != "0" else "", "seed": 0})
-        check(q, series, 12.0, r_long[(r_long[:, 0] == 2) & (r_long[:, 1] == i)], 1e-6)
+        check(q, series, 12.0, r_long[(r_long[:, 0] == 2) & (r_long[:, 1] == i)], loose)
     # arima: the port follows forecast 9.x and the reference here is 8.21.1; one series differs by 7e-5
     for i, q in enumerate(["arima?seasonal=no&log_transform=no", "arima?log_transform=no", "arima?seasonal=no",
                            "arima?log_transform=no&max_p=1&max_q=1", "arima?log_transform=no&max_p=0&max_q=3",
                            "arima?seasonal=no&log_transform=no&max_p=8&max_q=0"], 1):
-        check(q, series, 12.0, r_long[(r_long[:, 0] == 3) & (r_long[:, 1] == i)], 2e-4)
+        check(q, series, 12.0, r_long[(r_long[:, 0] == 3) & (r_long[:, 1] == i)], max(2e-4, loose))
     # tslm(y ~ season), tslm(y ~ trend) and StructTS(type = "level" / "trend" / "BSM"): within 5e-15 on Linux
-    for kind, i, q, rtol in [(4, 1, "tslm?trend=no", 1e-9), (4, 2, "tslm?season=no", 1e-9), (5, 1, "struct_ts?type=level", 1e-6),
-                             (5, 2, "struct_ts?type=trend", 1e-6), (5, 3, "struct_ts?type=BSM", 1e-6)]:
+    for kind, i, q, rtol in [(4, 1, "tslm?trend=no", 1e-9), (4, 2, "tslm?season=no", 1e-9), (5, 1, "struct_ts?type=level", loose),
+                             (5, 2, "struct_ts?type=trend", loose), (5, 3, "struct_ts?type=BSM", loose)]:
         check(q, series, 12.0, r_long[(r_long[:, 0] == kind) & (r_long[:, 1] == i)], rtol)
     for plain, full in [("tslm", "tslm?trend=yes&season=yes"), ("struct_ts", "struct_ts?type=auto")]:
         np.testing.assert_array_equal(C.forecast_batch(plain, series, 6, (12.0,))[0], C.forecast_batch(full, series, 6, (12.0,))[0])
