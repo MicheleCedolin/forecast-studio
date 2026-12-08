@@ -429,9 +429,9 @@ dl.files dt { margin: 0; }
 dl.files dd { margin: 0; color: var(--pencil); }
 @media (max-width: 760px) { dl.files { grid-template-columns: minmax(0, 1fr); } dl.files dd { margin-bottom: 6px; } }
 table.t.studytab td:last-child { text-align: left; white-space: normal; font-size: 13.5px; }
-#h-sonuc:focus { outline: none; }
-#h-sonuc:focus-visible { outline: 2px solid var(--blue); }
-#kosu .tablewrap + .row-actions, #kosu .pre + .row-actions { margin-top: 16px; }
+#h-results:focus { outline: none; }
+#h-results:focus-visible { outline: 2px solid var(--blue); }
+#run .tablewrap + .row-actions, #run .pre + .row-actions { margin-top: 16px; }
 table.t.loadings td.name { text-align: left; }
 .engseg button.eng.miss { color: var(--pen); border-color: var(--pen); }
 /* UI review L4: pinned margin note. The bar names what is pinned; a hover/focus elsewhere shows a short preview below it. */

@@ -773,7 +773,7 @@ class AppService(FeaturesMixin, RunsMixin):
         if ext in (".xlsx", ".xlsm"):
             from ..excel import excel_to_tsf
             try:
-                ds, rep = excel_to_tsf(tmp_path, target, fill_gaps=fill_gaps, lang="en")
+                ds, rep = excel_to_tsf(tmp_path, target, fill_gaps=fill_gaps)
             except Exception as exc:  # noqa: BLE001
                 return {"ok": False, "errors": [f"Could not convert the Excel file: {type(exc).__name__}: {exc}"], "warnings": []}
             if ds is None or rep.errors:

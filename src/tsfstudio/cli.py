@@ -74,7 +74,7 @@ def _cmd_template(a) -> int:
 
 def _cmd_convert(a) -> int:
     from .excel import excel_to_tsf
-    ds, rep = excel_to_tsf(a.xlsx, a.out, fill_gaps=a.fill_gaps, lang=a.lang)
+    ds, rep = excel_to_tsf(a.xlsx, a.out, fill_gaps=a.fill_gaps)
     if rep.text():
         print(rep.text())
     if ds is None:
@@ -315,7 +315,6 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("xlsx", type=Path)
     sp.add_argument("out", type=Path)
     sp.add_argument("--fill-gaps", action="store_true", help="fill missing dates with missing values")
-    sp.add_argument("--lang", choices=("tr", "en"), default="en", help="language of the validation messages")
     sp.set_defaults(fn=_cmd_convert)
     sp = sub.add_parser("app", help="start the web interface")
     sp.add_argument("--port", type=int, default=8765, help="starting port (the next ones are tried if it is busy)")

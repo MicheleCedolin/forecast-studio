@@ -135,7 +135,7 @@ def test_incomplete_blocks_are_dropped():
 
 
 def test_nemenyi_critical_values_match_demsar_table():
-    # Demšar (2006), Tablo 5(a), α = 0.05: q = 1.960 (k=2), 2.343 (k=3), 2.728 (k=5), 3.164 (k=10)
+    # Demšar (2006), Table 5(a), α = 0.05: q = 1.960 (k=2), 2.343 (k=3), 2.728 (k=5), 3.164 (k=10)
     for k, q in ((2, 1.960), (3, 2.343), (5, 2.728), (10, 3.164)):
         cd = R.nemenyi_cd(k, 1)
         assert np.isclose(cd / np.sqrt(k * (k + 1) / 6.0), q, atol=2e-3), k

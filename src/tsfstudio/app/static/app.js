@@ -111,7 +111,7 @@ const wideNote = () => window.innerWidth > 1180;
 const noteWhere = () => (wideNote() ? "in the right margin" : "in the note panel at the bottom of the screen");
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
-// ================================================================================================ durum
+// ================================================================================================ state
 const S = {
   sys: null, models: null, datasets: null,
   filter: "",
@@ -131,7 +131,7 @@ const curModel = () => (S.sel.method ? model(S.sel.method) : null);
 const entry = id => (S.datasets ? S.datasets.items.find(d => d.id === id) : null);
 const BIG = 40e6;
 
-// ================================================================================================ kenar notu
+// ================================================================================================ margin note
 // UI review L4: a click (or Enter/Space on a row) PINS that item's note. While a note is pinned, hovering or focusing another
 // item does not replace it: a short preview (title and lead) appears below it. "unpin" or Escape returns to hover notes.
 // The margin itself is not a live region (H3); pinning and unpinning are announced once through #note-live.
@@ -306,7 +306,7 @@ async function init() {
   S.addon = !!(S.sys.settings && S.sys.settings.comparison_addon);
   // A run started before a reload (or in another tab) is still going on the server: pick it up again (UI review H2).
   if (S.sys.job && S.sys.job.status === "running") S.job = S.sys.job;
-  renderStatus(); renderVeri(); renderFeatures(); renderModel(); renderAyarlar(); renderKosu(); renderSonuc();
+  renderStatus(); renderData(); renderFeatures(); renderModel(); renderSettings(); renderRun(); renderResults();
   if (S.job && S.job.status === "running") pollJob();
   bindRail();
   let lastW = window.innerWidth;
@@ -341,7 +341,7 @@ function renderStatus() {
   $("#status").replaceChildren(compact, ...ENGINES.filter(k => sys.engines[k]).map(eng),
     el("span", { class: "st" }, el("i", { class: "dot" + (mem != null && mem < 1.5 ? " warn" : "") }), mem == null ? "Free memory unknown" : `Free memory ${nf1.format(mem)} GB`),
     el("button", { type: "button", class: "linkish", onclick: async () => {
-      try { S.sys = await api("system?refresh=1"); S.models = await api("models"); renderStatus(); renderModel(); renderKosuDebounced(); toast("Status refreshed."); } catch (e) { toast(e.message, true); } } }, "Refresh"));
+      try { S.sys = await api("system?refresh=1"); S.models = await api("models"); renderStatus(); renderModel(); renderRunDebounced(); toast("Status refreshed."); } catch (e) { toast(e.message, true); } } }, "Refresh"));
 }
 function bindRail() {
   $("#view-history").addEventListener("click", () => setView("history"));
@@ -376,7 +376,7 @@ function markStep(id) {
 }
 function updateRail() {
   const d = S.sel.dataset ? entry(S.sel.dataset) : null, m = curModel();
-  const done = { veri: !!S.sel.dataset, ozellik: !!(S.feat.data && S.feat.data.status === "ready"), model: !!m, ayarlar: !!(S.sel.dataset && m), kosu: !!(S.run), sonuc: !!S.run };
+  const done = { data: !!S.sel.dataset, features: !!(S.feat.data && S.feat.data.status === "ready"), model: !!m, settings: !!(S.sel.dataset && m), run: !!(S.run), results: !!S.run };
   $$(".steps a").forEach(a => a.classList.toggle("done", !!done[a.dataset.step]));
   const p = $("#picked"); p.replaceChildren();
   if (d) p.append(el("div", {}, el("span", { text: "Data" }), el("b", { text: d.id.replace(/^upload:/, "") })));
@@ -414,13 +414,13 @@ function dsMatch(d) {
   return !q || (d.id + " " + (d.title || "")).toLowerCase().includes(q);
 }
 async function refreshDatasets(quiet) {
-  try { S.datasets = await api("datasets"); renderVeri(); if (!quiet) toast("Dataset list refreshed."); } catch (e) { toast(e.message, true); }
+  try { S.datasets = await api("datasets"); renderData(); if (!quiet) toast("Dataset list refreshed."); } catch (e) { toast(e.message, true); }
 }
-function renderVeri() {
-  const sec = $("#veri");
+function renderData() {
+  const sec = $("#data");
   const n = S.datasets.items.filter(present).length;
   sec.replaceChildren(
-    ...secHead("veri", 1, "Data", "Choose the dataset to work on, or upload your own."),
+    ...secHead("data", 1, "Data", "Choose the dataset to work on, or upload your own."),
     el("div", { class: "toolbar" },
       el("input", { type: "search", class: "search", placeholder: "Search: name or domain", "aria-label": "Search datasets", value: S.filter,
         oninput: ev => { S.filter = ev.target.value; renderDatasetList(); } }),
@@ -506,14 +506,14 @@ async function selectDataset(id, silent) {
   } catch (e) { S.detailErr = e.message; if (!silent) toast(e.message, true); }
   if (S.sel.dataset !== id) return;
   applyDatasetDefaults();
-  renderDetail(); renderModel(); renderAyarlar(); renderKosu(); renderKosuDebounced(); updateRail();
+  renderDetail(); renderModel(); renderSettings(); renderRun(); renderRunDebounced(); updateRail();
   if (!silent) autoScroll($("#ddetail"), { block: "nearest", behavior: "smooth" });
 }
 function applyDatasetDefaults() {
   const d = S.detail, m = curModel();
   if (!d || !m) return;
   if (m.task === "global" && !S.settings.lag && d.lag == null && d.lag_suggestion) S.settings.lag = String(d.lag_suggestion);
-  const inter = m.group === "aralikli";
+  const inter = m.group === "intermittent";
   if (inter && d.integer_conversion && S.settings.integer === "auto") { S.settings.integer = "off"; S.autoOff = true; }
 }
 const PROFILE = [["smooth", "smooth", "var(--ink)"], ["erratic", "erratic", "#6f93c9"], ["intermittent", "intermittent", "var(--hl)"], ["lumpy", "lumpy", "var(--pen)"], ["all_zero", "all zero", "var(--rule)"]];
@@ -605,7 +605,7 @@ async function doUpload(file, fill, info) {
     info.replaceChildren(el("p", { class: "note soft", text: `Uploaded: ${j.id.replace(/^upload:/, "")}.` + (j.info && j.info.n_series ? ` ${j.info.n_series} series, ${frq(j.info.frequency)} frequency, horizon ${j.info.horizon}.` : "") }),
       lines.length ? el("div", { class: "report", text: lines.join("\n") }) : null);
     S.datasets = await api("datasets");
-    renderVeri(); $("#upinfo").replaceWith(info.cloneNode(true));
+    renderData(); $("#upinfo").replaceWith(info.cloneNode(true));
     selectDataset(j.id);
   } catch (e) { info.replaceChildren(el("p", { class: "note err", text: e.message })); }
   finally { const b = $("#upbtn"); if (b) b.disabled = false; }
@@ -661,7 +661,7 @@ async function liveUpload(r, info) {
   if (!j.ok) { info.replaceChildren(el("p", { class: "note err", text: "The data was not saved." }), el("div", { class: "report bad", text: lines.join("\n") || "Unknown error." })); return; }
   info.replaceChildren(el("p", { class: "note soft", text: `Saved as ${dsName(j.id)} in your uploads and selected.` }), lines.length ? el("div", { class: "report", text: lines.join("\n") }) : null);
   S.datasets = await api("datasets");
-  renderVeri();
+  renderData();
   selectDataset(j.id);
 }
 const sourceLine = src => `Data fetched from ${src.title || src.id} at ${String(src.fetched_utc || "?").replace("T", " ").replace("Z", " UTC")}`;
@@ -695,7 +695,7 @@ function suggested() {
     out.set(id, d.kind === "catalog" ? { tag: "catalogue", text: "recommended in the dataset catalogue" } : { tag: "frequency", text: "suggested for this frequency" });
   const pr = d.preview && d.preview.profile;
   const inter = pr && pr.n ? (pr.share.intermittent || 0) + (pr.share.lumpy || 0) : 0;
-  if (inter > 0.5) for (const m of S.models.models) if (m.group === "aralikli" && !out.has(m.id)) out.set(m.id, { tag: "intermittent", text: `${fpct(inter, 0)} of the series are intermittent or lumpy` });
+  if (inter > 0.5) for (const m of S.models.models) if (m.group === "intermittent" && !out.has(m.id)) out.set(m.id, { tag: "intermittent", text: `${fpct(inter, 0)} of the series are intermittent or lumpy` });
   for (const id of [...out.keys()]) if (!model(id)) out.delete(id);
   return out;
 }
@@ -808,12 +808,12 @@ function syncSelection(changedPrimaryEngine) {
   if (!first) {
     S.sel.method = null; S.params = {}; persistSel();
     Note.base = null; Note.restore();
-    renderModel(); renderAyarlar(); renderKosuDebounced(); updateRail(); refreshStale();
+    renderModel(); renderSettings(); renderRunDebounced(); updateRail(); refreshStale();
     return;
   }
   const eng = rowEngine(first);
   if (S.sel.method !== first.id || S.sel.engine !== eng || changedPrimaryEngine) applyPrimary(first.id, eng);
-  else { persistSel(); renderModel(); renderAyarlar(); renderKosuDebounced(); updateRail(); refreshStale(); }
+  else { persistSel(); renderModel(); renderSettings(); renderRunDebounced(); updateRail(); refreshStale(); }
 }
 function persistSel() { store.set("sel", { ...S.sel, ticked: S.ticked, engineFor: S.engineFor }); }
 function applyPrimary(id, engine) {
@@ -821,15 +821,15 @@ function applyPrimary(id, engine) {
   const changed = S.sel.method !== id || S.sel.engine !== engine;
   S.sel.method = id; S.sel.engine = engine;
   if (changed) {
-    if (m.group !== "aralikli" && S.settings.integer === "off" && S._autoOffSet) S.settings.integer = "auto";
+    if (m.group !== "intermittent" && S.settings.integer === "off" && S._autoOffSet) S.settings.integer = "auto";
     S._autoOffSet = false; S.autoOff = false;
     resetParams();
-    if (m.group === "aralikli" && S.detail && S.detail.integer_conversion && S.settings.integer === "auto") { S.settings.integer = "off"; S.autoOff = true; S._autoOffSet = true; }
+    if (m.group === "intermittent" && S.detail && S.detail.integer_conversion && S.settings.integer === "auto") { S.settings.integer = "off"; S.autoOff = true; S._autoOffSet = true; }
     applyDatasetDefaults();
   }
   persistSel();
   Note.hovering = false; Note.base = () => (curModel() ? modelNote(curModel()) : introNote()); Note.restore();
-  renderModel(); renderAyarlar(); renderKosuDebounced(); updateRail(); refreshStale();
+  renderModel(); renderSettings(); renderRunDebounced(); updateRail(); refreshStale();
 }
 // The single-model entry point (restored selection, "Load these settings"): exactly this model with the current engine.
 function selectModel(id, silent) {
@@ -852,7 +852,7 @@ async function setAddon(on) {
   catch (e) { toast("The setting could not be saved: " + e.message, true); return; }
   if (S.sys) S.sys.settings = { ...(S.sys.settings || {}), comparison_addon: S.addon };
   if (!S.addon && S.ticked.length > 1) { S.ticked = S.ticked.slice(0, 1); syncSelection(); }
-  else { renderModel(); renderKosuDebounced(); }
+  else { renderModel(); renderRunDebounced(); }
   if (S.view === "history") renderHistory();
   toast(S.addon ? "Comparison add-on on: tick several models for a study; Past runs ranks the runs you tick." : "Comparison add-on off: one model, one run.");
 }
@@ -863,31 +863,31 @@ function addonToggle() {
     el("span", { class: "hint", text: " Off by default. On: tick several models in the Model step to run them as one study, and rank the runs ticked here (mean ranks, Friedman/Nemenyi test, critical-difference chart). Most work needs neither: download the forecasts and compare them where you like." }));
 }
 
-// ================================================================================================ 3 AYARLAR
+// ================================================================================================ 3 SETTINGS
 function field(label, input, noteBuilder, changed, reset) {
   const f = el("div", { class: "field" + (changed ? " changed" : "") }, el("label", {}, el("span", { text: label }), reset || null), input);
   return noteBuilder ? bindNote(f, noteBuilder) : f;
 }
-function renderAyarlar() {
-  const sec = $("#ayarlar");
+function renderSettings() {
+  const sec = $("#settings");
   const m = curModel();
-  if (!m) { sec.replaceChildren(...secHead("ayarlar", 4, "Settings", "Choose a model first."), el("p", { class: "empty", text: "Settings appear here according to the model you choose." })); return; }
+  if (!m) { sec.replaceChildren(...secHead("settings", 4, "Settings", "Choose a model first."), el("p", { class: "empty", text: "Settings appear here according to the model you choose." })); return; }
   const d = S.detail, s = S.settings;
   const global = m.task === "global";
   const dsKind = d ? (d.kind || (entry(S.sel.dataset) || {}).kind) : null;      // UI review M5
   const inp = (key, type, ph, extra) => el("input", { type, value: s[key], placeholder: ph || "", min: extra && extra.min, step: extra && extra.step || "1", inputmode: "numeric",
-    oninput: ev => { s[key] = ev.target.value; ev.target.closest(".field").classList.toggle("changed", ev.target.value !== ""); renderKosuDebounced(); } });
+    oninput: ev => { s[key] = ev.target.value; ev.target.closest(".field").classList.toggle("changed", ev.target.value !== ""); renderRunDebounced(); } });
   const intSeg = el("div", { class: "seg", role: "group", "aria-label": "Round to integers" }, [["auto", "Dataset default" + (d ? ` (${d.integer_conversion ? "on" : "off"})` : "")], ["on", "On"], ["off", "Off"]].map(([v, l]) =>
-    el("button", { type: "button", "aria-pressed": String(s.integer === v), onclick: () => { s.integer = v; S.autoOff = false; renderAyarlar(); renderKosuDebounced(); } }, l)));
+    el("button", { type: "button", "aria-pressed": String(s.integer === v), onclick: () => { s.integer = v; S.autoOff = false; renderSettings(); renderRunDebounced(); } }, l)));
   const effRound = s.integer === "on" || (s.integer === "auto" && d && d.integer_conversion);
-  const roundWarn = m.group === "aralikli" && effRound ? el("p", { class: "note", text: "Rounding is on: the Croston family produces a flat demand rate (often below 0.5); once rounded, every forecast becomes 0. Choose Off." }) : null;
+  const roundWarn = m.group === "intermittent" && effRound ? el("p", { class: "note", text: "Rounding is on: the Croston family produces a flat demand rate (often below 0.5); once rounded, every forecast becomes 0. Choose Off." }) : null;
   const autoNote = S.autoOff && s.integer === "off" ? el("p", { class: "note soft", text: "This method is meant for intermittent demand, so we turned rounding off for you. You can change it above if you wish." }) : null;
-  const missSel = el("select", { onchange: ev => { s.missing = ev.target.value; renderKosuDebounced(); } },
+  const missSel = el("select", { onchange: ev => { s.missing = ev.target.value; renderRunDebounced(); } },
     S.models.missing_policies.map(p => el("option", { value: p.value, selected: s.missing === p.value }, p.label)));
   const maxQuick = el("div", { class: "quick" }, [["20", "20"], ["100", "100"], ["", "All"]].map(([v, l]) => el("button", { type: "button", class: "btn ghost small",
-    onclick: () => { s.max_series = v; renderAyarlar(); renderKosuDebounced(); } }, l)));
+    onclick: () => { s.max_series = v; renderSettings(); renderRunDebounced(); } }, l)));
   const metricsBox = el("div", { class: "chips", role: "group", "aria-label": "Measures" }, (S.models.metric_all || S.models.metric_defaults).map(k => bindNote(el("label", {},
-    el("input", { type: "checkbox", checked: s.metrics.has(k), onchange: ev => { ev.target.checked ? s.metrics.add(k) : s.metrics.delete(k); renderKosuDebounced(); } }), S.models.metrics[k].name), () => metricNote(k))));
+    el("input", { type: "checkbox", checked: s.metrics.has(k), onchange: ev => { ev.target.checked ? s.metrics.add(k) : s.metrics.delete(k); renderRunDebounced(); } }), S.models.metrics[k].name), () => metricNote(k))));
   const future = s.mode === "future";
   // UI review M8: the purpose of the run first, as in the browser edition.
   const modeSeg = bindNote(el("div", { class: "field modefield" }, el("div", { class: "lab", text: "Purpose" }),
@@ -896,7 +896,7 @@ function renderAyarlar() {
     el("p", { class: "hint", text: future ? "Fits on every observation and forecasts beyond the end of the data; nothing is scored." : "Holds out the last observations of every series and scores the forecasts against them." })),
     settingNote("mode"));
   sec.replaceChildren(
-    ...secHead("ayarlar", 4, "Settings", (dsKind === "catalog" ? "Defaults come from the reference study (dataset catalogue)" : "Defaults come from the data file header") + "; edit only what you want to change."),
+    ...secHead("settings", 4, "Settings", (dsKind === "catalog" ? "Defaults come from the reference study (dataset catalogue)" : "Defaults come from the data file header") + "; edit only what you want to change."),
     modeSeg,
     el("div", { class: "grid3 sub" },
       field(future ? "Steps to forecast" : "Forecast horizon", inp("horizon", "number", d && d.horizon != null ? String(d.horizon) + (dsKind === "catalog" ? " (reference study)" : " (data)") : "from dataset", { min: 1 }), settingNote("horizon"), s.horizon !== ""),
@@ -914,7 +914,7 @@ function renderAyarlar() {
         future ? null : field("Forecast origins", inp("origins", "number", "1", { min: 1 }), settingNote("origins"), s.origins !== "1" && s.origins !== ""),
         future ? null : field("Step between origins", inp("origin_step", "number", "horizon", { min: 1 }), settingNote("origin_step"), s.origin_step !== ""),
         field("Prediction intervals", el("div", { class: "chips", role: "group", "aria-label": "Prediction interval levels" }, [80, 90, 95].map(lv => el("label", {},
-          el("input", { type: "checkbox", checked: s.intervals.has(lv), onchange: ev => { ev.target.checked ? s.intervals.add(lv) : s.intervals.delete(lv); renderKosuDebounced(); } }), `${lv}%`))),
+          el("input", { type: "checkbox", checked: s.intervals.has(lv), onchange: ev => { ev.target.checked ? s.intervals.add(lv) : s.intervals.delete(lv); renderRunDebounced(); } }), `${lv}%`))),
           settingNote("intervals"), s.intervals.size > 0))),
     el("details", { class: "adv" }, el("summary", { text: "Seed and workers" }),
       el("div", { class: "grid3 sub" },
@@ -922,9 +922,9 @@ function renderAyarlar() {
         field("Workers", inp("workers", "number", "1", { min: 1 }), settingNote("workers"), s.workers !== "1")),
       el("p", { class: "hint", text: `This computer has ${S.sys.cpu || "?"} cores.` })),
     el("div", { id: "mparams" }));
-  renderAyarlarParams();
+  renderSettingsParams();
 }
-function renderAyarlarParams() {
+function renderSettingsParams() {
   const host = $("#mparams"); if (!host) return;
   const m = curModel(); if (!m) { host.replaceChildren(); return; }
   if (isStudy()) {                                    // UI review H1: one set of settings for the whole study
@@ -938,12 +938,12 @@ function renderAyarlarParams() {
     const dflt = p.default == null ? "" : String(p.default);
     const changed = cur !== dflt;
     let input;
-    const set = v => { S.params[p.key] = v; renderKosuDebounced(); };
+    const set = v => { S.params[p.key] = v; renderRunDebounced(); };
     const mark = ev => { const ch = ev.target.value !== dflt; ev.target.closest(".field").classList.toggle("changed", ch); reset.hidden = !ch; };
     if (p.kind === "choice") input = el("select", { onchange: ev => { set(ev.target.value); mark(ev); } }, p.choices.map(c => el("option", { value: c.value, selected: cur === c.value }, c.label)));
     else if (p.kind === "bool") input = el("select", { onchange: ev => { set(ev.target.value); mark(ev); } }, el("option", { value: "false", selected: cur !== "true" }, "No"), el("option", { value: "true", selected: cur === "true" }, "Yes"));
     else input = el("input", { type: "number", value: cur, placeholder: p.placeholder || "", min: p.min, max: p.max, step: p.step || (p.kind === "int" ? 1 : "any"), oninput: ev => { set(ev.target.value); mark(ev); } });
-    const reset = el("button", { type: "button", class: "linkish reset", hidden: !changed, onclick: () => { S.params[p.key] = dflt; renderAyarlarParams(); renderKosuDebounced(); } }, "back to default");
+    const reset = el("button", { type: "button", class: "linkish reset", hidden: !changed, onclick: () => { S.params[p.key] = dflt; renderSettingsParams(); renderRunDebounced(); } }, "back to default");
     return field(p.label, input, () => paramNote(p, m), changed, reset);
   };
   const main = ps.filter(p => !p.advanced), adv = ps.filter(p => p.advanced);
@@ -966,7 +966,7 @@ function buildConfigFor(method, engine, withParams) {
     params[p.key] = p.kind === "bool" ? v === "true" : v;
   }
   let integer = s.integer;          // a study mixing methods: intermittent-demand methods get rounding off, as for a single run
-  if (!withParams && m && m.group === "aralikli" && s.integer === "auto" && S.detail && S.detail.integer_conversion) integer = "off";
+  if (!withParams && m && m.group === "intermittent" && s.integer === "auto" && S.detail && S.detail.integer_conversion) integer = "off";
   const future = s.mode === "future";
   return { dataset: S.sel.dataset, engine, method, mode: s.mode, horizon: s.horizon, lag: m && m.task === "global" ? s.lag : "", integer_conversion: integer, missing_policy: s.missing,
     max_series: s.max_series, seed: s.seed, workers: s.workers, metrics: [...s.metrics], params, origins: future ? "1" : s.origins, origin_step: future ? "" : s.origin_step, intervals: [...s.intervals] };
@@ -978,7 +978,7 @@ function setMode(v) {
   s.mode = v;
   if (v === "future" && !s.intervals.size) { s.intervals = new Set([80, 95]); S._autoIntervals = true; }
   if (v === "test" && S._autoIntervals) { s.intervals = new Set(); S._autoIntervals = false; }
-  renderAyarlar(); renderKosuDebounced(); refreshStale();
+  renderSettings(); renderRunDebounced(); refreshStale();
 }
 // Load a past run's configuration into the workspace (UI review M4): dataset, model, engine, settings and parameters.
 async function loadSettings(m) {
@@ -1001,23 +1001,23 @@ async function loadSettings(m) {
     if (v && typeof v === "object" && !Array.isArray(v)) for (const [k2, v2] of Object.entries(v)) S.params[`${k}.${k2}`] = String(v2);
     else S.params[k] = typeof v === "boolean" ? String(v) : String(v);
   }
-  setView("work"); renderModel(); renderAyarlar(); renderKosuDebounced(); updateRail(); refreshStale();
-  autoScroll($("#ayarlar"), { behavior: "smooth" });
+  setView("work"); renderModel(); renderSettings(); renderRunDebounced(); updateRail(); refreshStale();
+  autoScroll($("#settings"), { behavior: "smooth" });
   toast(`Settings loaded from ${runLabel(m)}. Check them, then start a run.`);
 }
-const renderKosuDebounced = debounce(() => refreshEstimate(false), 550);
+const renderRunDebounced = debounce(() => refreshEstimate(false), 550);
 function ready() { return !!(S.sel.dataset && S.sel.method); }
 function methodAvailable() {
   if (isStudy()) return studyPairs().every(([id, e]) => engOk(model(id), e));
   const m = curModel(); return !!(m && m.engines[S.sel.engine] && m.engines[S.sel.engine].available);
 }
 async function refreshEstimate(manual, probe) {
-  if (!ready()) { S.est = null; renderKosu(); return; }
+  if (!ready()) { S.est = null; renderRun(); return; }
   const ds = entry(S.sel.dataset);
-  if (!manual && ds && ds.bytes > BIG) { S.est = { needsManual: true }; renderKosu(); return; }
-  if (!methodAvailable()) { S.est = null; renderKosu(); return; }
-  if (S.settings.mode !== "future" && S.settings.metrics.size === 0) { S.est = { ok: false, error: "Select at least one measure." }; renderKosu(); return; }
-  const seq = ++S.estSeq; S.estBusy = true; renderKosu();
+  if (!manual && ds && ds.bytes > BIG) { S.est = { needsManual: true }; renderRun(); return; }
+  if (!methodAvailable()) { S.est = null; renderRun(); return; }
+  if (S.settings.mode !== "future" && S.settings.metrics.size === 0) { S.est = { ok: false, error: "Select at least one measure." }; renderRun(); return; }
+  const seq = ++S.estSeq; S.estBusy = true; renderRun();
   try {
     if (isStudy()) {
       // A study: one pre-run check per model (same settings), summed (UI review H1).
@@ -1038,7 +1038,7 @@ async function refreshEstimate(manual, probe) {
       S.est = r;
     }
   } catch (e) { if (seq !== S.estSeq) return; S.est = { ok: false, error: e.message }; }
-  S.estBusy = false; S.confirmLong = false; renderKosu();
+  S.estBusy = false; S.confirmLong = false; renderRun();
 }
 function preRows(est, dl) {
   const row = (k, v) => { dl.append(el("dt", { text: k }), el("dd", {}, v)); };
@@ -1050,10 +1050,10 @@ function preRows(est, dl) {
   row("Seasonality", est.seasonality.map(x => nf2.format(x)).join(", "));
   return row;
 }
-function renderKosu() {
-  const sec = $("#kosu");
+function renderRun() {
+  const sec = $("#run");
   const m = curModel(), est = S.est, running = S.job && S.job.status === "running", study = isStudy(), future = S.settings.mode === "future";
-  const parts = [...secHead("kosu", 5, "Run", study ? "A study runs the ticked models one after another with the same settings; the pre-run check below adds up their estimated times."
+  const parts = [...secHead("run", 5, "Run", study ? "A study runs the ticked models one after another with the same settings; the pre-run check below adds up their estimated times."
     : "Before you start, the pre-run check shows the estimated time and memory; long runs ask for your confirmation.")];
   if (!ready()) parts.push(el("p", { class: "empty", text: "Once a dataset and a model are chosen, the pre-run check appears here." }));
   else if (!methodAvailable()) {
@@ -1083,7 +1083,7 @@ function renderKosu() {
       est.blocked ? el("p", { class: "note err", text: "Memory looks insufficient; the run cannot start. Reduce the number of series (Settings) or close other applications." }) : null);
   }
   const needConfirm = !!(est && (est.ok || est.study) && est.long_running);
-  if (needConfirm) parts.push(el("label", { class: "confirm" }, el("input", { type: "checkbox", checked: S.confirmLong, onchange: ev => { S.confirmLong = ev.target.checked; renderKosu(); } }),
+  if (needConfirm) parts.push(el("label", { class: "confirm" }, el("input", { type: "checkbox", checked: S.confirmLong, onchange: ev => { S.confirmLong = ev.target.checked; renderRun(); } }),
     el("span", { text: study ? "This study will take long; I have read the time estimates above and confirm that it should start." : "This run will take long; I have read the time estimate above and confirm that it should start." })));
   const runnable = ready() && methodAvailable() && est && est.ok && !est.blocked && (!needConfirm || S.confirmLong);
   const canRun = runnable && !running;
@@ -1109,20 +1109,20 @@ async function startRun(queue) {
       : await api("run", { config: buildConfig(), confirm_long: S.confirmLong, queue });
     if (j.status === "queued") { toast(`Added to the queue (position ${j.position}); it starts by itself.`); refreshQueue(); return; }
     S.job = j;
-    S.run = null; renderSonuc(); renderKosu(); pollJob();
+    S.run = null; renderResults(); renderRun(); pollJob();
   } catch (e) { toast(e.message, true); }
 }
 // The waiting jobs (GET /api/queue). When the running job ends, the next one has started on the server: follow it.
 async function refreshQueue() {
   try { S.queue = (await api("queue")).queue; } catch (_) { return; }
-  renderKosu();
+  renderRun();
 }
 async function followNextJob() {
   let sys;
   try { sys = await api("system"); } catch (_) { return; }
   S.queue = sys.queue || [];
-  renderKosu();
-  if (sys.job && (!S.job || sys.job.id !== S.job.id)) { S.job = sys.job; renderKosu(); pollJob(); }
+  renderRun();
+  if (sys.job && (!S.job || sys.job.id !== S.job.id)) { S.job = sys.job; renderRun(); pollJob(); }
 }
 // UI review M8 (22 Nov): one failed poll no longer stops progress for good; retry with backoff, then say the server is unreachable.
 function pollJob(failures = 0) {
@@ -1140,7 +1140,7 @@ function pollJob(failures = 0) {
     S.job = j;
     renderProgress();
     if (S.job.status === "running") return pollJob(0);
-    renderKosu();
+    renderRun();
     if (S.queue && S.queue.length) setTimeout(followNextJob, 400);
     if (S.job.status === "done" && S.job.study) {
       // UI review H1: a finished study opens the comparison of its runs (the last run is also loaded into Results)
@@ -1148,15 +1148,15 @@ function pollJob(failures = 0) {
       if (ids.length) await loadRun(ids[ids.length - 1]);
       S.compare = new Set(ids); refreshHistoryCount();
       if (ids.length > 1) { setView("history"); toast(`Study finished: ${ids.length} runs. Their comparison and ranking are below the list.`); }
-      else $("#sonuc").scrollIntoView({ behavior: "smooth" });
+      else $("#results").scrollIntoView({ behavior: "smooth" });
     } else if (S.job.status === "done") { await loadRun(S.job.run_id); refreshHistoryCount(); focusResults(); }
   }, failures ? Math.min(600 * 2 ** failures, 8000) : 600);
 }
 // UI review M9: after a run, focus moves to the Results heading (it is a programmatic focus target, tabindex -1).
 function focusResults() {
-  const h = $("#h-sonuc"); if (!h) return;
+  const h = $("#h-results"); if (!h) return;
   h.setAttribute("tabindex", "-1");
-  $("#sonuc").scrollIntoView({ behavior: "smooth" });
+  $("#results").scrollIntoView({ behavior: "smooth" });
   h.focus({ preventScroll: true });
 }
 // Durations (UI review M2): short runs are not "0:00": below 10 s one decimal, below a minute whole seconds, then m:ss.
@@ -1236,7 +1236,7 @@ async function loadRun(id) {
     const cols = detail.metrics_columns;
     S.run.histMetric = cols.includes("MASE") ? "MASE" : cols[0];
     S.run.shortMetric = S.run.histMetric;
-    renderSonuc(); updateRail();
+    renderResults(); updateRail();
     await Promise.all(detail.future ? [showSeries(names[0])] : [loadErrors(), loadHist(), showSeries(names[0])]);
   } catch (e) { toast(e.message, true); }
 }
@@ -1256,10 +1256,10 @@ async function showSeries(name) {
   const r = S.run; if (!r || !name) return;
   try { r.series = await api(`runs/${encodeURIComponent(r.id)}/series?name=${encodeURIComponent(name)}`); r.cur = name; renderChart(true); } catch (e) { toast(e.message, true); }
 }
-function renderSonuc() {
-  const sec = $("#sonuc");
+function renderResults() {
+  const sec = $("#results");
   const r = S.run;
-  const head = secHead("sonuc", 6, "Results", r && r.detail.future ? "A forecast of the future: the chart shows each series with its forecast and intervals; the files hold the forecast table."
+  const head = secHead("results", 6, "Results", r && r.detail.future ? "A forecast of the future: the chart shows each series with its forecast and intervals; the files hold the forecast table."
     : "When a run finishes, the summary, diagnostics, a sample-series chart and per-series errors appear here.");
   if (!r) { sec.replaceChildren(...head, el("p", { class: "empty", text: S.job && S.job.status === "running" ? "Run in progress…" : "No results yet. Start a run or open one from Past runs." })); return; }
   const m = r.detail.manifest, d = r.detail, dg = d.diagnostics || {};
@@ -1544,7 +1544,7 @@ async function openRun(id, then) {
   setView("work");                                    // UI review M2: the workspace is visible before the charts are drawn
   await loadRun(id);
   if (then === "warnings" && $("#runwarn")) { $("#runwarn").scrollIntoView({ block: "center" }); $("#runwarn").focus({ preventScroll: true }); }
-  else $("#sonuc").scrollIntoView();
+  else $("#results").scrollIntoView();
 }
 async function renderHistory() {
   const host = $("#view-history-body");
@@ -1745,8 +1745,8 @@ function featuresNote() {
 }
 // Step 2 of the flow (owner's decision, 29 Nov 2026, as in the browser edition): the features of the dataset chosen in step 1.
 function renderFeatures() {
-  const host = $("#ozellik"); if (!host) return;
-  const head = secHead("ozellik", 2, "Series features", "Describe every series of the chosen dataset: compute its features, read their summary and see the series on a map of principal components. Optional; the forecast steps below do not need it.");
+  const host = $("#features"); if (!host) return;
+  const head = secHead("features", 2, "Series features", "Describe every series of the chosen dataset: compute its features, read their summary and see the series on a map of principal components. Optional; the forecast steps below do not need it.");
   bindNote(head[0], featuresNote);
   if (!S.sel.dataset) {
     S.feat.data = null; S.pca.data = null;

@@ -12,9 +12,9 @@ Timing information: only times measured on the user's own machine and times from
 from __future__ import annotations
 
 GROUPS = (
-    ("yerel", "Local statistical", "A separate model is fitted to each series."),
-    ("aralikli", "Intermittent demand", "Methods for series with many zeros (spare parts, retail)."),
-    ("kuresel", "Global", "A single model is learned from all series (through lagged values)."),
+    ("local", "Local statistical", "A separate model is fitted to each series."),
+    ("intermittent", "Intermittent demand", "Methods for series with many zeros (spare parts, retail)."),
+    ("global", "Global", "A single model is learned from all series (through lagged values)."),
 )
 
 
@@ -207,7 +207,7 @@ LIGHTGBM_PARAMS = [
 
 MODELS: dict[str, dict] = {
     "naive": {
-        "name": "Naive", "group": "yerel", "task": "local",
+        "name": "Naive", "group": "local", "task": "local",
         "summary": "Repeats the last observation unchanged over the horizon.",
         "how": "The forecast equals the last value of the series and is flat over the horizon. It has no parameters.",
         "use": "The simplest benchmark. Hard to beat on series that behave like a random walk.",
@@ -216,7 +216,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["fpp3"], "cost": "Instant.",
     },
     "snaive": {
-        "name": "Seasonal naive", "group": "yerel", "task": "local",
+        "name": "Seasonal naive", "group": "local", "task": "local",
         "summary": "Carries the values of the previous season forward.",
         "how": "Forecast(T+h) = y(T+h−m); m is the integer part of the largest seasonal period (same as the msts frequency in R). "
                "Series for which other models fail also receive this method as a fallback forecast, and these are counted and reported.",
@@ -226,7 +226,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["fpp3"], "cost": "Instant.",
     },
     "ses": {
-        "name": "Simple exponential smoothing (SES)", "group": "yerel", "task": "local",
+        "name": "Simple exponential smoothing (SES)", "group": "local", "task": "local",
         "summary": "Smooths the level component with exponential weights; gives a flat forecast.",
         "how": "The single smoothing parameter (alpha) is chosen by maximum likelihood (alpha in the range 0.0001–0.9999). "
                "There is no trend or seasonality; the forecast is constant over the horizon.",
@@ -238,7 +238,7 @@ MODELS: dict[str, dict] = {
         "cost": "NN5 weekly, 111 series: 0.3 s in R; daily: 0.6 s (measured on your machine).",
     },
     "ets": {
-        "name": "ETS (exponential smoothing state space)", "group": "yerel", "task": "local",
+        "name": "ETS (exponential smoothing state space)", "group": "local", "task": "local",
         "summary": "An exponential smoothing family that selects the error, trend and seasonality form automatically with an information criterion.",
         "how": "All combinations of additive/multiplicative error, trend (possibly damped) and seasonality are fitted; the information criterion picks the best.",
         "use": "A strong general-purpose classical method; common for monthly, quarterly and weekly data.",
@@ -259,7 +259,7 @@ MODELS: dict[str, dict] = {
         "cost": "NN5 weekly, 111 series: 1.8 s in R; daily: 55 s (measured on your machine).",
     },
     "theta": {
-        "name": "Theta", "group": "yerel", "task": "local",
+        "name": "Theta", "group": "local", "task": "local",
         "summary": "Combines simple exponential smoothing with a drift equal to half the slope of the series.",
         "how": "If seasonality is detected by an ACF test, a classical multiplicative decomposition is applied; then the SES forecast and a linear drift with half the slope are added.",
         "use": "The method that won the M3 competition; a fast and robust baseline for short series.",
@@ -269,7 +269,7 @@ MODELS: dict[str, dict] = {
         "cost": "NN5 weekly, 111 series: 0.5 s in R; daily: 1.2 s (measured on your machine).",
     },
     "drift": {
-        "name": "Random walk with drift", "group": "yerel", "task": "local",
+        "name": "Random walk with drift", "group": "local", "task": "local",
         "summary": "Extends the line from the first to the last observation into the future.",
         "how": "Forecast(T+h) = y(T) + h·(y(T) − y(1))/(T − 1); the same rule as R rwf(drift = TRUE). It has no parameters.",
         "use": "A standard benchmark for trended series.",
@@ -278,7 +278,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["fpp3"], "cost": "Instant.",
     },
     "naive2": {
-        "name": "Naive2 (M4 benchmark)", "group": "yerel", "task": "local",
+        "name": "Naive2 (M4 benchmark)", "group": "local", "task": "local",
         "summary": "Seasonally adjusted naive forecast; the reference method of the M4 OWA measure.",
         "how": "If a 90% autocorrelation test (M4 benchmark code, at least 3 periods of data) finds seasonality, a classical multiplicative "
                "decomposition removes it; the last adjusted value is repeated and the seasonal indices are put back.",
@@ -288,7 +288,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["makridakis2020"], "cost": "Instant.",
     },
     "comb_shd": {
-        "name": "Comb S-H-D (M4 benchmark)", "group": "yerel", "task": "local",
+        "name": "Comb S-H-D (M4 benchmark)", "group": "local", "task": "local",
         "summary": "Average of simple, Holt and damped Holt exponential smoothing on the seasonally adjusted series.",
         "how": "Seasonality is removed as in Naive2; SES, Holt (linear trend) and damped Holt forecasts are averaged and the seasonal indices are put back. "
                "Holt parameters are fitted by least squares within the R ets bounds.",
@@ -299,7 +299,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["makridakis2020", "gardner1985"], "cost": "Fast.",
     },
     "dotm": {
-        "name": "Dynamic optimised Theta (DOTM)", "group": "yerel", "task": "local",
+        "name": "Dynamic optimised Theta (DOTM)", "group": "local", "task": "local",
         "summary": "A Theta model whose theta coefficient and parameters are optimised and updated over time.",
         "how": "State-space form of the Theta method with an optimised theta line; seasonality is removed first by classical decomposition when detected.",
         "use": "A strong benchmark in M4 for yearly/quarterly/monthly data; also a component of SCUM.",
@@ -310,7 +310,7 @@ MODELS: dict[str, dict] = {
         "refs": ["fiorucci2016", "nixtla"], "cost": "Fast.",
     },
     "scum": {
-        "name": "SCUM (median of ETS, CES, ARIMA, DOTM)", "group": "yerel", "task": "local",
+        "name": "SCUM (median of ETS, CES, ARIMA, DOTM)", "group": "local", "task": "local",
         "summary": "Point-wise median of four automatic statistical models.",
         "how": "ETS, CES, ARIMA and DOTM are fitted with this engine's settings and the median of their forecasts is taken at each horizon step. "
                "If a component fails the median of the remaining ones is used (a note is recorded); with fewer than two the series falls back.",
@@ -323,7 +323,7 @@ MODELS: dict[str, dict] = {
         "refs": ["petropoulos2020"], "cost": "Slow (sum of the four components).",
     },
     "comb_eat": {
-        "name": "Combination: mean of ETS, ARIMA, Theta", "group": "yerel", "task": "local",
+        "name": "Combination: mean of ETS, ARIMA, Theta", "group": "local", "task": "local",
         "summary": "Equal-weight average of the automatic ETS, ARIMA and Theta forecasts.",
         "how": "ETS, ARIMA and Theta are fitted with this engine's settings and their forecasts are averaged at each horizon step. "
                "If a component fails the mean of the other two is used (a note is recorded); with fewer than two the series falls back.",
@@ -334,7 +334,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["makridakis2000", "petropoulos2020"], "cost": "Slow (sum of the three components).",
     },
     "comb_eat_median": {
-        "name": "Combination: median of ETS, ARIMA, Theta", "group": "yerel", "task": "local",
+        "name": "Combination: median of ETS, ARIMA, Theta", "group": "local", "task": "local",
         "summary": "Pointwise median of the automatic ETS, ARIMA and Theta forecasts.",
         "how": "The same three components as the mean combination; at each horizon step the middle value is taken, so a single "
                "badly wrong component has no effect. With one component failed it is the mean of the other two.",
@@ -344,7 +344,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["petropoulos2020"], "cost": "Slow (sum of the three components).",
     },
     "tbats": {
-        "name": "TBATS", "group": "yerel", "task": "local",
+        "name": "TBATS", "group": "local", "task": "local",
         "summary": "Exponential smoothing with trigonometric seasonality for series with multiple and fractional seasonal periods.",
         "how": "Box-Cox transformation, ARMA errors, trend and trigonometric (Fourier) seasonality; the components to use are selected by AIC. "
                "Periods may be fractional (e.g. 365.25).",
@@ -355,7 +355,7 @@ MODELS: dict[str, dict] = {
         "cost": "In the reference study, NN5, 111 series: about 12 min weekly, about 13 min daily (R). A long run needs confirmation.",
     },
     "arima": {
-        "name": "Auto ARIMA", "group": "yerel", "task": "local",
+        "name": "Auto ARIMA", "group": "local", "task": "local",
         "summary": "ARIMA with automatic selection of the differencing order and the (p,d,q)(P,D,Q) structure.",
         "how": "The differencing order is chosen by unit-root tests, and the orders by stepwise search and an information criterion; drift is allowed. "
                "Fallback chain: first with a log transformation (lambda=0), otherwise raw, otherwise non-seasonal.",
@@ -376,7 +376,7 @@ MODELS: dict[str, dict] = {
         "cost": "NN5 weekly, 111 series: 14 s in R; daily: about 30 min in the reference study (R).",
     },
     "dhr_arima": {
-        "name": "Dynamic harmonic regression (DHR-ARIMA)", "group": "yerel", "task": "local",
+        "name": "Dynamic harmonic regression (DHR-ARIMA)", "group": "local", "task": "local",
         "summary": "Models seasonality with Fourier terms and the remaining structure with a non-seasonal ARIMA.",
         "how": "For each seasonal period, K pairs of sin/cos terms are added as external regressors; the errors are modelled with auto.arima. "
                "K=1 in the original study.",
@@ -393,7 +393,7 @@ MODELS: dict[str, dict] = {
     },
     # ---------------------------------------------------------------- intermittent demand
     "croston_classic": {
-        "name": "Croston (classic)", "group": "aralikli", "task": "local",
+        "name": "Croston (classic)", "group": "intermittent", "task": "local",
         "summary": "Smooths the demand size and the interval between demands separately; gives a flat forecast as a demand rate.",
         "how": "Only non-zero demands are exponentially smoothed; the interval between demands is smoothed separately. Forecast = size / interval, constant over the horizon.",
         "use": "Demand series with many zeros, such as spare parts.",
@@ -404,7 +404,7 @@ MODELS: dict[str, dict] = {
         "refs": ["croston1972", "syntetos2005"], "cost": "Very fast.",
     },
     "croston_sba": {
-        "name": "Croston–SBA", "group": "aralikli", "task": "local",
+        "name": "Croston–SBA", "group": "intermittent", "task": "local",
         "summary": "Applies to Croston the Syntetos–Boylan correction, which reduces its bias.",
         "how": "Shrinks the Croston forecast by the correction factor 1 − alpha/2 (0.95 at the default alpha = 0.1).",
         "use": "To prevent Croston from consistently over-forecasting intermittent demand.",
@@ -414,7 +414,7 @@ MODELS: dict[str, dict] = {
         "refs": ["syntetos2005"], "cost": "Very fast.",
     },
     "croston_optimized": {
-        "name": "Croston (optimised)", "group": "aralikli", "task": "local",
+        "name": "Croston (optimised)", "group": "intermittent", "task": "local",
         "summary": "Classic Croston; the smoothing parameter is optimised per series.",
         "how": "Instead of a fixed smoothing value, the parameter is chosen by the in-sample error, separately for the demand size and for the interval, within the search interval (0.1 to 0.3 by default).",
         "use": "When you do not want to choose the smoothing value by hand.",
@@ -427,7 +427,7 @@ MODELS: dict[str, dict] = {
         "refs": ["croston1972"], "cost": "Fast.",
     },
     "tsb": {
-        "name": "TSB (Teunter–Syntetos–Babai)", "group": "aralikli", "task": "local",
+        "name": "TSB (Teunter–Syntetos–Babai)", "group": "intermittent", "task": "local",
         "summary": "Updates the demand probability every period; for products whose demand stops, the forecast decays towards zero over time.",
         "how": "The demand probability (alpha_p) is smoothed every period, the demand size (alpha_d) only when demand occurs. Forecast = probability × size.",
         "use": "Products at risk of obsolescence: the Croston family does not update its forecast when demand stops.",
@@ -440,7 +440,7 @@ MODELS: dict[str, dict] = {
         "refs": ["teunter2011"], "cost": "Very fast.",
     },
     "adida": {
-        "name": "ADIDA", "group": "aralikli", "task": "local",
+        "name": "ADIDA", "group": "intermittent", "task": "local",
         "summary": "Reduces intermittency by temporal aggregation, forecasts, and then disaggregates the result.",
         "how": "The series is aggregated at one aggregation level (demand becomes less sparse), forecast with a simple method, and the forecast is divided back to the original scale.",
         "use": "An alternative to Croston on very sparse series.",
@@ -449,7 +449,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["nikolopoulos2011"], "cost": "Very fast.",
     },
     "imapa": {
-        "name": "IMAPA", "group": "aralikli", "task": "local",
+        "name": "IMAPA", "group": "intermittent", "task": "local",
         "summary": "Combines the forecasts of several aggregation levels (MAPA for intermittent demand).",
         "how": "Forecasts are made at different aggregation levels and averaged; this reduces the risk of choosing a single level.",
         "use": "To avoid ADIDA's sensitivity to the choice of level.",
@@ -458,7 +458,7 @@ MODELS: dict[str, dict] = {
     },
     # ---------------------------------------------------------------- further classical methods (ports of statsforecast and R)
     "auto_theta": {
-        "name": "Auto Theta", "group": "yerel", "task": "local",
+        "name": "Auto Theta", "group": "local", "task": "local",
         "summary": "Selects the best of the four Theta variants by in-sample error.",
         "how": "Standard, optimised, dynamic standard and dynamic optimised Theta models are tried; the library selects by its criterion.",
         "use": "An automated, more flexible version of Theta.",
@@ -469,7 +469,7 @@ MODELS: dict[str, dict] = {
         "refs": ["assimakopoulos2000", "nixtla"], "cost": "Fast.",
     },
     "auto_ces": {
-        "name": "Complex exponential smoothing (CES)", "group": "yerel", "task": "local",
+        "name": "Complex exponential smoothing (CES)", "group": "local", "task": "local",
         "summary": "Smooths the series in the complex plane (real + imaginary component); selects the seasonality type automatically.",
         "how": "Captures trend and seasonality with complex-valued smoothing instead of separate components as in ETS.",
         "use": "Series with intertwined trend/seasonality where ETS falls short.",
@@ -483,7 +483,7 @@ MODELS: dict[str, dict] = {
         "refs": ["svetunkov2022", "nixtla"], "cost": "Medium (measure with a short trial).",
     },
     "holt_winters": {
-        "name": "Holt–Winters", "group": "yerel", "task": "local",
+        "name": "Holt–Winters", "group": "local", "task": "local",
         "summary": "Tracks level, trend and seasonality with three separate exponential smoothings.",
         "how": "The classical three-component method; if there is no seasonality it reduces to Holt (a note is recorded).",
         "use": "Relatively short series with clear trend and seasonality.",
@@ -497,7 +497,7 @@ MODELS: dict[str, dict] = {
         "refs": ["winters1960", "nixtla"], "cost": "Fast.",
     },
     "mstl": {
-        "name": "MSTL (multiple seasonal-trend decomposition)", "group": "yerel", "task": "local",
+        "name": "MSTL (multiple seasonal-trend decomposition)", "group": "local", "task": "local",
         "summary": "Decomposes the series into trend, several seasonal components and a remainder; trend/remainder are forecast with ETS.",
         "how": "STL decomposition is applied successively for each seasonal period. Periods are rounded to integers; only those with at least two periods of data are used.",
         "use": "Multiple seasonalities in hourly/daily data.",
@@ -506,7 +506,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["bandara2021", "cleveland1990"], "cost": "Medium (measure with a short trial).",
     },
     "stl_ets": {
-        "name": "STL + ETS (stlf)", "group": "yerel", "task": "local",
+        "name": "STL + ETS (stlf)", "group": "local", "task": "local",
         "summary": "R's stlf: STL removes the seasonality, ETS forecasts the seasonally adjusted series, the last seasonal cycle is added back.",
         "how": "Same as R forecast::stlf(y): mstl() with R's stl() settings (s.window 11, 15, … per period; one pass for one period, "
                "two passes for several; periods shorter than half the series), ets(model = \"ZZN\") on trend + remainder, the last "
@@ -517,7 +517,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["cleveland1990", "hyndman2008", "fpp3"], "cost": "Low (NN5 daily, 111 series: 0.1 s in C++).",
     },
     "stl_arima": {
-        "name": "STL + ARIMA", "group": "yerel", "task": "local",
+        "name": "STL + ARIMA", "group": "local", "task": "local",
         "summary": "As STL + ETS, but the seasonally adjusted series is forecast with a non-seasonal auto.arima.",
         "how": "R forecast(mstl(y), method = \"arima\"): the same R STL decomposition, auto.arima(seasonal = FALSE) on trend + remainder, the last seasonal cycle added back.",
         "use": "Seasonal series whose adjusted part has autocorrelation that ETS does not capture.",
@@ -526,7 +526,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["cleveland1990", "hyndman2008", "fpp3"], "cost": "Medium (NN5 daily, 111 series: 2 s in C++).",
     },
     "bagged_ets": {
-        "name": "Bagged ETS", "group": "yerel", "task": "local",
+        "name": "Bagged ETS", "group": "local", "task": "local",
         "summary": "ETS fitted to the series and to bootstrapped copies of it; the forecasts are averaged.",
         "how": "R forecast::baggedETS after set.seed(seed): Box-Cox (Guerrero lambda in [0, 1] for positive data), periodic STL, a moving-block "
                "bootstrap of the remainder (blocks of two seasons) gives n_boot − 1 new series; ets() is fitted to each and to the "
@@ -541,7 +541,7 @@ MODELS: dict[str, dict] = {
         "refs": ["bergmeir2016", "hyndman2008"], "cost": "C++: NN5 weekly 111 series 4 s (R: 200 s).",
     },
     "thief": {
-        "name": "THieF (temporal hierarchies, ETS)", "group": "yerel", "task": "local",
+        "name": "THieF (temporal hierarchies, ETS)", "group": "local", "task": "local",
         "summary": "Forecasts the series at every temporal aggregation level that divides the season (e.g. monthly, 2-monthly, quarterly, …, annual) and reconciles them.",
         "how": "R thief::thief(y, usemodel = \"ets\", comb = \"struc\"): non-overlapping sums at the levels that divide the seasonal period m, ets() at each "
                "level, then the forecasts are made coherent by structural-scaling weighted least squares; the reconciled bottom level is returned.",
@@ -551,7 +551,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["athanasopoulos2017", "hyndman2008"], "cost": "A few ETS fits per series.",
     },
     "mapa": {
-        "name": "MAPA (multiple aggregation prediction)", "group": "yerel", "task": "local",
+        "name": "MAPA (multiple aggregation prediction)", "group": "local", "task": "local",
         "summary": "ETS at temporal aggregation levels 1..m; the level, trend and seasonal components are combined across levels.",
         "how": "R MAPA::mapa(y, comb = \"w.mean\", hybrid = TRUE, model = \"ZZZ\", type = \"ets\"): the series is averaged over 1..m periods, ets() is fitted at "
                "each level, the final states are translated into level / trend / season forecasts, level and trend are averaged, the seasonal parts of "
@@ -562,7 +562,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["kourentzes2014", "hyndman2008"], "cost": "About m ETS fits per series.",
     },
     "auto_mfles": {
-        "name": "Auto MFLES", "group": "yerel", "task": "local",
+        "name": "Auto MFLES", "group": "local", "task": "local",
         "summary": "Gradient-boosted time-series decomposition: trend, seasonal and level steps are learned in sequence.",
         "how": "The library selects its settings by taking the last 'horizon' observations as test windows (n_windows of them); the criterion can be chosen.",
         "use": "To try a quick modern alternative to classical methods.",
@@ -577,7 +577,7 @@ MODELS: dict[str, dict] = {
     },
     # ---------------------------------------------------------------- global
     "holt_ets": {
-        "name": "Holt (ETS with additive trend)", "group": "yerel", "task": "local",
+        "name": "Holt (ETS with additive trend)", "group": "local", "task": "local",
         "summary": "Exponential smoothing of level and trend, with the trend damped or not as the information criterion decides.",
         "how": "ETS(A,A,N) and ETS(A,Ad,N) (or the multiplicative-error forms) are fitted and the one with the lower AICc is kept.",
         "use": "Trended, non-seasonal series; a classical benchmark between SES and the full automatic ETS.",
@@ -588,7 +588,7 @@ MODELS: dict[str, dict] = {
         "refs": ["holt2004", "gardner1985", "nixtla"], "cost": "Fast.",
     },
     "historic_average": {
-        "name": "Historic average", "group": "yerel", "task": "local",
+        "name": "Historic average", "group": "local", "task": "local",
         "summary": "Forecasts every future value with the mean of the whole training series.",
         "how": "The arithmetic mean of all observations is repeated over the horizon (R: meanf).",
         "use": "The simplest benchmark for stationary series without trend or seasonality.",
@@ -597,7 +597,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["fpp3", "nixtla"], "cost": "Very fast.",
     },
     "window_average": {
-        "name": "Window average", "group": "yerel", "task": "local",
+        "name": "Window average", "group": "local", "task": "local",
         "summary": "Forecasts with the mean of the last few observations.",
         "how": "The mean of the last window_size values is repeated over the horizon.",
         "use": "A benchmark that follows level shifts more quickly than the historic average.",
@@ -607,7 +607,7 @@ MODELS: dict[str, dict] = {
         "refs": ["nixtla"], "cost": "Very fast.",
     },
     "seasonal_window_average": {
-        "name": "Seasonal window average", "group": "yerel", "task": "local",
+        "name": "Seasonal window average", "group": "local", "task": "local",
         "summary": "Forecasts each season position with the mean of that position over the last few seasons.",
         "how": "The last window_size full seasons are averaged position by position and the seasonal profile is repeated.",
         "use": "A seasonal benchmark that is less noisy than the seasonal naive method (daily data with weekly cycles, NN5).",
@@ -617,7 +617,7 @@ MODELS: dict[str, dict] = {
         "refs": ["nixtla"], "cost": "Very fast.",
     },
     "seasonal_es": {
-        "name": "Seasonal exponential smoothing (optimised)", "group": "yerel", "task": "local",
+        "name": "Seasonal exponential smoothing (optimised)", "group": "local", "task": "local",
         "summary": "Simple exponential smoothing run separately on each season position, with its own optimised alpha.",
         "how": "The series is split into its m season positions; SES with alpha chosen in [0.01, 0.99] by golden-section search forecasts each one.",
         "use": "Seasonal series whose seasonal pattern changes slowly; a smoother alternative to the seasonal naive method.",
@@ -626,7 +626,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["fpp3", "nixtla"], "cost": "Very fast.",
     },
     "stm": {
-        "name": "Standard Theta model (STM)", "group": "yerel", "task": "local",
+        "name": "Standard Theta model (STM)", "group": "local", "task": "local",
         "summary": "The Theta method written as a state-space model, with the theta coefficient fixed at 2.",
         "how": "The model of Fiorucci et al. (2016): a smoothed level plus (1 − 1/θ) times a linear trend fitted once to the whole series, "
                "θ = 2; the starting level and the smoothing parameter are chosen by minimising the in-sample squared error. Seasonality is "
@@ -640,7 +640,7 @@ MODELS: dict[str, dict] = {
         "refs": ["fiorucci2016", "nixtla"], "cost": "Fast.",
     },
     "otm": {
-        "name": "Optimised Theta model (OTM)", "group": "yerel", "task": "local",
+        "name": "Optimised Theta model (OTM)", "group": "local", "task": "local",
         "summary": "The standard Theta model with the theta coefficient estimated from the data instead of fixed at 2.",
         "how": "As the standard Theta model, but θ ≥ 1 is optimised together with the starting level and the smoothing parameter "
                "(in-sample squared error). θ = 1 gives simple exponential smoothing, larger values give more weight to the long-run trend.",
@@ -653,7 +653,7 @@ MODELS: dict[str, dict] = {
         "refs": ["fiorucci2016", "nixtla"], "cost": "Fast.",
     },
     "dstm": {
-        "name": "Dynamic standard Theta model (DSTM)", "group": "yerel", "task": "local",
+        "name": "Dynamic standard Theta model (DSTM)", "group": "local", "task": "local",
         "summary": "The standard Theta model (θ = 2) with a trend line that is re-estimated at every time point.",
         "how": "As the standard Theta model, but the intercept and slope of the linear trend are updated recursively as each "
                "observation arrives, instead of being fitted once to the whole series.",
@@ -666,7 +666,7 @@ MODELS: dict[str, dict] = {
         "refs": ["fiorucci2016", "nixtla"], "cost": "Fast.",
     },
     "bats": {
-        "name": "BATS (non-seasonal)", "group": "yerel", "task": "local",
+        "name": "BATS (non-seasonal)", "group": "local", "task": "local",
         "summary": "Exponential smoothing in state-space form with an optional Box-Cox transformation, ARMA errors, trend and damping.",
         "how": "The model TBATS compares its seasonal candidates with (R: bats() on the series without a seasonal period): with and "
                "without Box-Cox transformation, trend and damped trend, each also with ARMA errors chosen by auto.arima on the "
@@ -679,7 +679,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["delivera2011"], "cost": "M3 monthly, 1428 series: 23 s in C++, 18 min in R; NN5 daily, 111 series: 9 s and 3.4 min (measured on this machine).",
     },
     "struct_ts": {
-        "name": "Structural time series (StructTS)", "group": "yerel", "task": "local",
+        "name": "Structural time series (StructTS)", "group": "local", "task": "local",
         "summary": "A level, a slope and a seasonal component that each change randomly over time, estimated with the Kalman filter.",
         "how": "The basic structural model of Harvey (1989): local level, local slope and a dummy-variable seasonal, each with its own "
                "disturbance variance plus observation noise; the variances are found by maximum likelihood (R: StructTS, optim "
@@ -695,7 +695,7 @@ MODELS: dict[str, dict] = {
                                               "Period 24 was not timed.",
     },
     "dshw": {
-        "name": "Double seasonal Holt-Winters (DSHW)", "group": "yerel", "task": "local",
+        "name": "Double seasonal Holt-Winters (DSHW)", "group": "local", "task": "local",
         "summary": "Holt-Winters exponential smoothing with two multiplicative seasonal cycles, one nested in the other.",
         "how": "Taylor's (2003) method: a level, a trend and two sets of multiplicative seasonal indices (for example the day within "
                "half-hourly data and the week), plus a first-order autoregressive correction of the errors. The five parameters "
@@ -708,7 +708,7 @@ MODELS: dict[str, dict] = {
         "params": [], "refs": ["taylor2003"], "cost": "M4 hourly, 414 series (700 to 960 values): 0.3 s in C++, 60 min in R (measured on this machine).",
     },
     "nnetar": {
-        "name": "Neural network autoregression (NNAR)", "group": "yerel", "task": "local",
+        "name": "Neural network autoregression (NNAR)", "group": "local", "task": "local",
         "summary": "A small feed-forward neural network per series that predicts the next value from its own lagged values.",
         "how": "R nnetar(): the series is standardised; the inputs are the last p values (p chosen by an autoregression's AIC, on the "
                "seasonally adjusted series when there is a season) and the value one season back; one hidden layer of "
@@ -729,7 +729,7 @@ MODELS: dict[str, dict] = {
                                    "about 420 weights per network): 3.6 min and 15 min (measured on this machine while other jobs ran).",
     },
     "tslm": {
-        "name": "Linear trend with seasonal dummies (TSLM)", "group": "yerel", "task": "local",
+        "name": "Linear trend with seasonal dummies (TSLM)", "group": "local", "task": "local",
         "summary": "An ordinary least-squares regression of the series on a straight time trend and one dummy variable per season.",
         "how": "y(t) = a + b·t + s(season of t) is fitted by least squares (R: tslm(y ~ trend + season)); the forecast extends the line "
                "and repeats the seasonal effects. Seasonal dummies are used when the period is at most 366 and the series holds two "
@@ -748,7 +748,7 @@ MODELS: dict[str, dict] = {
         "refs": ["fpp3"], "cost": "Very fast.",
     },
     "pooled_regression": {
-        "name": "Pooled regression", "group": "kuresel", "task": "global",
+        "name": "Pooled regression", "group": "global", "task": "global",
         "summary": "Learns a single linear model on the lagged values of all series.",
         "how": "Each series is divided by its own mean; rows made of (lag) lagged values are stacked from all series and a linear regression "
                "without intercept is fitted. Forecasting is recursive; the result is rescaled with the series mean.",
@@ -759,7 +759,7 @@ MODELS: dict[str, dict] = {
         "cost": "NN5 weekly, 111 series: 0.2 s; daily: 0.3 s (measured on your machine).",
     },
     "catboost": {
-        "name": "CatBoost", "group": "kuresel", "task": "global",
+        "name": "CatBoost", "group": "global", "task": "global",
         "summary": "Gradient-boosted decision trees on the same lag matrix.",
         "how": "The same data pipeline as pooled regression; a CatBoost regressor instead of the linear model. Forecasting is recursive.",
         "use": "Non-linear relationships; many series.",
@@ -768,7 +768,7 @@ MODELS: dict[str, dict] = {
         "params": CATBOOST_PARAMS, "refs": ["prokhorenkova2018", "montero2021"], "cost": "Depends on the data; try a small subset.",
     },
     "lightgbm": {
-        "name": "LightGBM", "group": "kuresel", "task": "global",
+        "name": "LightGBM", "group": "global", "task": "global",
         "summary": "Histogram-based gradient-boosted trees on the same lag matrix.",
         "how": "The same data pipeline as pooled regression (mean-scaled series, lag matrix of all series stacked); a LightGBM "
                "regressor (L2 loss, leaf-wise trees) instead of the linear model. Forecasting is recursive. Training is "
@@ -780,7 +780,7 @@ MODELS: dict[str, dict] = {
         "params": LIGHTGBM_PARAMS, "refs": ["ke2017", "montero2021"], "cost": "Depends on the data; typically seconds for NN5.",
     },
     "lightgbm_feat": {
-        "name": "LightGBM (M5-style features)", "group": "kuresel", "task": "global",
+        "name": "LightGBM (M5-style features)", "group": "global", "task": "global",
         "summary": "Global LightGBM on lags plus seasonal lags, rolling means / standard deviations and the position in the season.",
         "how": "Mean-scaled series; features per row: lags 1..lag, seasonal lags m and 2m, rolling mean and standard deviation over the last "
                "max(4, m) and 2·max(4, m) values, and t mod m. Seasonal features are used only when the shortest series holds three full "
@@ -791,7 +791,7 @@ MODELS: dict[str, dict] = {
         "params": LIGHTGBM_PARAMS, "refs": ["ke2017", "makridakis2022", "montero2021"], "cost": "About the cost of LightGBM; NN5 daily about 1 s in C++.",
     },
     "lightgbm_direct": {
-        "name": "LightGBM, direct multi-horizon (M5-style features)", "group": "kuresel", "task": "global",
+        "name": "LightGBM, direct multi-horizon (M5-style features)", "group": "global", "task": "global",
         "summary": "One global LightGBM model per forecast step, each predicting its own step directly from the same features.",
         "how": "The features of the M5-style LightGBM (lags, seasonal lags, rolling mean and standard deviation, position in the "
                "season) are taken at the forecast origin. For step k a separate model learns the value k steps after the origin, "

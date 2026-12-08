@@ -92,7 +92,7 @@ def owa(smape: pd.Series | dict, mase: pd.Series | dict, naive2: str = "naive2")
 @dataclass
 class StabilityResult:
     p_first: pd.Series          # P(model ranks first)
-    p_top_k: pd.Series          # P(model ilk k'da)
+    p_top_k: pd.Series          # P(the model is in the first k)
     mean_rank_ci: pd.DataFrame  # 2.5 / 50 / 97.5 % percentiles of the mean rank
     kendall_tau: np.ndarray     # τ between each bootstrap ranking and the full ranking
     k: int

@@ -2,8 +2,8 @@
 
 Expected workbook (the template is written by `build_template`):
   * `Meta`       : key/value rows: dataset_name, frequency, horizon, (optional) description
-  * `Veri_Uzun`  : long format: series_name | date | value | [extra attribute columns]
-  * `Veri_Genis` : wide format: first column date, the other column headers are series names
+  * `Data_Long`  : long format: series_name | date | value | [extra attribute columns]
+  * `Data_Wide` : wide format: first column date, the other column headers are series names
 Only one of the two may hold data. (The sheet names are kept as they are so that filled-in templates keep working.)
 
 Checks (errors are reported with the row/column of the Excel sheet):
@@ -12,7 +12,7 @@ Checks (errors are reported with the row/column of the Excel sheet):
 Monthly/quarterly/yearly dates are moved to the first day of the period (R's `seq(by="1 month")` drifts on month-end
 dates and breaks the tsibble index; hence the normalisation, with a warning).
 
-Messages exist in English (`lang="en"`, the default) and Turkish (`lang="tr"`).
+Messages are in English.
 """
 from __future__ import annotations
 
@@ -32,8 +32,10 @@ from ..tsf import TSFDataset, TSFHeader
 from ..tsf.writer import write_dataset
 
 SHEET_META = "Meta"
-SHEET_LONG = "Veri_Uzun"
-SHEET_WIDE = "Veri_Genis"
+SHEET_LONG = "Data_Long"
+SHEET_WIDE = "Data_Wide"
+# sheet names of the template before December 2026; workbooks made from it are still read
+LEGACY_SHEETS = {"Veri_Uzun": SHEET_LONG, "Veri_Genis": SHEET_WIDE}
 RESERVED_ATTRS = {"series_name", "start_timestamp", "date", "value"}
 MISSING_TOKENS = {"", "?", "na", "n/a", "nan", "null", "none"}
 _PERIOD = {"monthly": "M", "quarterly": "Q", "yearly": "Y"}
@@ -42,80 +44,43 @@ _TR_MAP = str.maketrans({"ı": "i", "İ": "I", "ş": "s", "Ş": "S", "ğ": "g", 
 MAX_LISTED = 12  # at most this many examples are listed per error/warning code
 
 MSG = {
-    "tr": {
-        "no_sheet": "'{sheet}' sayfası bulunamadı. Şablondaki sayfa adlarını değiştirmeyin.",
-        "no_data": "Veri_Uzun ve Veri_Genis sayfalarının ikisi de boş. Verinizi birine yazın.",
-        "both_data": "Hem Veri_Uzun hem Veri_Genis dolu. Yalnızca birini kullanın (diğerini temizleyin).",
-        "meta_missing": "Meta sayfasında '{key}' değeri eksik.",
-        "bad_freq": "Meta: frequency='{v}' geçersiz. Geçerli değerler: {valid}.",
-        "bad_horizon": "Meta: horizon='{v}' pozitif bir tamsayı olmalı.",
-        "long_cols": "Veri_Uzun başlığı 'series_name', 'date', 'value' sütunlarını içermeli (bulunan: {found}).",
-        "bad_attr_name": "Veri_Uzun: '{v}' ek sütun adı yalnızca harf/rakam/alt çizgi içermeli (ve ayrılmış ad olmamalı).",
-        "attr_not_const": "Seri '{s}': '{a}' ek sütunu seri içinde sabit olmalı (farklı değerler: {v}).",
-        "bad_date": "{where}: '{v}' tarih olarak çözümlenemedi. Excel tarih hücresi ya da YYYY-AA-GG biçimi kullanın.",
-        "blank_date": "{where}: tarih boş.",
-        "blank_series": "{where}: series_name boş.",
-        "bad_value": "{where}: '{v}' sayı değil (ondalık için nokta veya sayısal hücre kullanın; eksik için hücreyi boş bırakın).",
-        "inf_value": "{where}: sonsuz değer kabul edilmez.",
-        "dup_dates": "Seri '{s}': aynı tarih birden fazla kez var (ilk: {d}).",
-        "gap": "Seri '{s}': {n} eksik tarih var (ilk: {d}). Boşlukları doldurun ya da dönüştürücüde 'boşlukları eksik değerle doldur' seçeneğini açın.",
-        "gap_filled": "Seri '{s}': {n} eksik tarih eksik değer olarak eklendi (ilk: {d}).",
-        "irregular": "Seri '{s}': tarihler '{f}' frekansına uymuyor (ilk uyumsuz: {d}).",
-        "all_missing": "Seri '{s}': tüm değerler eksik.",
-        "too_short": "Seri '{s}': uzunluk ({n}) ufuktan ({h}) uzun olmalı; eğitim verisi kalmıyor.",
-        "short_warn": "Seri '{s}': uzunluk ({n}) ufkun iki katından ({h2}) kısa; sonuçlar güvenilir olmayabilir.",
-        "dup_names": "Sadeleştirmeden sonra aynı olan seri adları: {v}.",
-        "renamed": "Seri adı ASCII/TSF kurallarına göre değiştirildi: {v}.",
-        "period_normalized": "Seri '{s}': tarihler dönemin 1. gününe çekildi (ilk: {a} -> {b}).",
-        "time_dropped": "Seri '{s}': {f} frekansında saat bilgisi yok sayıldı.",
-        "year_int": "Yıllık veri: tamsayı yıllar ({v}...) 1 Ocak olarak yorumlandı.",
-        "unsorted": "Seri '{s}': satırlar tarihe göre sıralı değildi; sıralandı.",
-        "missing_vals": "Veride eksik değer var ({n}). Modeller çalışmadan önce eksik değer işleme (ör. doğrusal enterpolasyon) gerekir.",
-        "unequal": "Seriler farklı uzunlukta (@equallength=false olarak yazıldı).",
-        "empty": "Dönüştürülecek seri bulunamadı.",
-        "read_fail": "Excel dosyası okunamadı: {v}",
-        "more": "... ve {n} tane daha",
-    },
-    "en": {
-        "no_sheet": "Sheet '{sheet}' not found. Do not rename template sheets.",
-        "no_data": "Both Veri_Uzun and Veri_Genis are empty. Enter your data in one of them.",
-        "both_data": "Both Veri_Uzun and Veri_Genis contain data. Use only one (clear the other).",
-        "meta_missing": "Meta sheet: value for '{key}' is missing.",
-        "bad_freq": "Meta: frequency='{v}' is invalid. Valid values: {valid}.",
-        "bad_horizon": "Meta: horizon='{v}' must be a positive integer.",
-        "long_cols": "Veri_Uzun header must contain 'series_name', 'date', 'value' (found: {found}).",
-        "bad_attr_name": "Veri_Uzun: extra column name '{v}' may only contain letters/digits/underscore (and must not be a reserved name).",
-        "attr_not_const": "Series '{s}': extra column '{a}' must be constant within a series (values: {v}).",
-        "bad_date": "{where}: '{v}' could not be parsed as a date. Use an Excel date cell or YYYY-MM-DD.",
-        "blank_date": "{where}: date is empty.",
-        "blank_series": "{where}: series_name is empty.",
-        "bad_value": "{where}: '{v}' is not a number (use a dot or a numeric cell; leave the cell empty for missing).",
-        "inf_value": "{where}: infinite values are not allowed.",
-        "dup_dates": "Series '{s}': the same date appears more than once (first: {d}).",
-        "gap": "Series '{s}': {n} dates are missing (first: {d}). Fill the gaps or enable 'fill gaps with missing values'.",
-        "gap_filled": "Series '{s}': {n} missing dates were added as missing values (first: {d}).",
-        "irregular": "Series '{s}': dates do not follow frequency '{f}' (first mismatch: {d}).",
-        "all_missing": "Series '{s}': all values are missing.",
-        "too_short": "Series '{s}': length ({n}) must exceed the horizon ({h}); no training data left.",
-        "short_warn": "Series '{s}': length ({n}) is below twice the horizon ({h2}); results may be unreliable.",
-        "dup_names": "Series names that collide after sanitising: {v}.",
-        "renamed": "Series names were changed to fit ASCII/TSF rules: {v}.",
-        "period_normalized": "Series '{s}': dates were moved to the first day of the period (first: {a} -> {b}).",
-        "time_dropped": "Series '{s}': time of day ignored for frequency {f}.",
-        "year_int": "Yearly data: integer years ({v}...) were interpreted as 1 January.",
-        "unsorted": "Series '{s}': rows were not sorted by date; they were sorted.",
-        "missing_vals": "The data contain missing values ({n}). A missing-value treatment (e.g. linear interpolation) is needed before running models.",
-        "unequal": "Series have different lengths (written as @equallength=false).",
-        "empty": "No series to convert.",
-        "read_fail": "Could not read the Excel file: {v}",
-        "more": "... and {n} more",
-    },
+    "no_sheet": "Sheet '{sheet}' not found. Do not rename template sheets.",
+    "no_data": "Both Data_Long and Data_Wide are empty. Enter your data in one of them.",
+    "both_data": "Both Data_Long and Data_Wide contain data. Use only one (clear the other).",
+    "meta_missing": "Meta sheet: value for '{key}' is missing.",
+    "bad_freq": "Meta: frequency='{v}' is invalid. Valid values: {valid}.",
+    "bad_horizon": "Meta: horizon='{v}' must be a positive integer.",
+    "long_cols": "Data_Long header must contain 'series_name', 'date', 'value' (found: {found}).",
+    "bad_attr_name": "Data_Long: extra column name '{v}' may only contain letters/digits/underscore (and must not be a reserved name).",
+    "attr_not_const": "Series '{s}': extra column '{a}' must be constant within a series (values: {v}).",
+    "bad_date": "{where}: '{v}' could not be parsed as a date. Use an Excel date cell or YYYY-MM-DD.",
+    "blank_date": "{where}: date is empty.",
+    "blank_series": "{where}: series_name is empty.",
+    "bad_value": "{where}: '{v}' is not a number (use a dot or a numeric cell; leave the cell empty for missing).",
+    "inf_value": "{where}: infinite values are not allowed.",
+    "dup_dates": "Series '{s}': the same date appears more than once (first: {d}).",
+    "gap": "Series '{s}': {n} dates are missing (first: {d}). Fill the gaps or enable 'fill gaps with missing values'.",
+    "gap_filled": "Series '{s}': {n} missing dates were added as missing values (first: {d}).",
+    "irregular": "Series '{s}': dates do not follow frequency '{f}' (first mismatch: {d}).",
+    "all_missing": "Series '{s}': all values are missing.",
+    "too_short": "Series '{s}': length ({n}) must exceed the horizon ({h}); no training data left.",
+    "short_warn": "Series '{s}': length ({n}) is below twice the horizon ({h2}); results may be unreliable.",
+    "dup_names": "Series names that collide after sanitising: {v}.",
+    "renamed": "Series names were changed to fit ASCII/TSF rules: {v}.",
+    "period_normalized": "Series '{s}': dates were moved to the first day of the period (first: {a} -> {b}).",
+    "time_dropped": "Series '{s}': time of day ignored for frequency {f}.",
+    "year_int": "Yearly data: integer years ({v}...) were interpreted as 1 January.",
+    "unsorted": "Series '{s}': rows were not sorted by date; they were sorted.",
+    "missing_vals": "The data contain missing values ({n}). A missing-value treatment (e.g. linear interpolation) is needed before running models.",
+    "unequal": "Series have different lengths (written as @equallength=false).",
+    "empty": "No series to convert.",
+    "read_fail": "Could not read the Excel file: {v}",
+    "more": "... and {n} more",
 }
 
 
 @dataclass
 class ConversionReport:
-    lang: str = "en"
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     info: dict = field(default_factory=dict)
@@ -131,7 +96,7 @@ class ConversionReport:
         n = self._counts.get(key, 0)
         self._counts[key] = n + 1
         if n < MAX_LISTED:
-            bucket.append(MSG[self.lang][code].format(**kw))
+            bucket.append(MSG[code].format(**kw))
         elif n == MAX_LISTED:
             bucket.append("")  # placeholder; finalize() writes how many more there are
             self._extra_pos[key] = len(bucket) - 1
@@ -146,12 +111,12 @@ class ConversionReport:
         for bucket in (self.errors, self.warnings):
             for (bid, code), pos in self._extra_pos.items():
                 if bid == id(bucket):
-                    bucket[pos] = MSG[self.lang]["more"].format(n=self._counts[(bid, code)] - MAX_LISTED)
+                    bucket[pos] = MSG["more"].format(n=self._counts[(bid, code)] - MAX_LISTED)
         return self
 
     def text(self) -> str:
-        out = [("HATA: " if self.lang == "tr" else "ERROR: ") + e for e in self.errors]
-        out += [("UYARI: " if self.lang == "tr" else "WARNING: ") + w for w in self.warnings]
+        out = ["ERROR: " + e for e in self.errors]
+        out += ["WARNING: " + w for w in self.warnings]
         return "\n".join(out)
 
 
@@ -257,13 +222,15 @@ def excel_to_tsf(
     out_path: str | Path | None = None,
     *,
     fill_gaps: bool = False,
-    lang: str = "en",
 ) -> tuple[TSFDataset | None, ConversionReport]:
     """Converts a workbook that follows the template to a TSFDataset; with `out_path` and no errors the .tsf file is written too."""
-    rep = ConversionReport(lang=lang)
+    rep = ConversionReport()
     sheets = _read_sheets(src, rep)
     if sheets is None:
         return None, rep.finalize()
+    for old, new in LEGACY_SHEETS.items():
+        if old in sheets and new not in sheets:
+            sheets[new] = sheets.pop(old)
     for name in (SHEET_META,):
         if name not in sheets:
             rep.error("no_sheet", sheet=name)

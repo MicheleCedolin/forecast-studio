@@ -30,7 +30,7 @@ def test_groups_text_and_refs_are_complete():
         for k in ("name", "summary", "how", "use", "caution", "cost"):
             assert isinstance(info[k], str) and info[k].strip(), f"{mid}.{k} is empty"
         for r in info["refs"]:
-            assert r in MI.REFS, f"{mid}: bilinmeyen kaynak {r}"
+            assert r in MI.REFS, f"{mid}: unknown reference {r}"
         for eng, note in info["engines"].items():
             assert isinstance(note, str) and note.strip(), f"{mid}.engines.{eng} is empty"
     for k, r in MI.REFS.items():
@@ -92,7 +92,7 @@ def test_build_catalog_marks_availability():
     assert not any(e["available"] for m in off.values() for e in m["engines"].values())
 
 
-@pytest.mark.parametrize("mid", [m for m in MI.MODELS if MI.MODELS[m]["group"] == "aralikli"])
+@pytest.mark.parametrize("mid", [m for m in MI.MODELS if MI.MODELS[m]["group"] == "intermittent"])
 def test_intermittent_group_warns_about_rounding(mid):
     txt = (MI.MODELS[mid]["caution"] + MI.MODELS[mid]["how"] + MI.MODELS[mid]["use"]).lower()
     assert "rounding" in txt, f"{mid}: no warning about rounding to integers"

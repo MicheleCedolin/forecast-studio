@@ -4,22 +4,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tsfstudio.excel import build_template, sanitize_name
-from tsfstudio.excel import excel_to_tsf as _excel_to_tsf
+from tsfstudio.excel import build_template, excel_to_tsf, sanitize_name
 from tsfstudio.tsf import read_tsf
 
 
-def excel_to_tsf(*args, lang="tr", **kw):
-    """Most tests below check the Turkish message catalogue; the library default is English (test_english_is_the_default_language)."""
-    return _excel_to_tsf(*args, lang=lang, **kw)
-
-
-def make_book(path, meta, long=None, wide=None):
+def make_book(path, meta, long=None, wide=None, sheets=("Data_Long", "Data_Wide")):
     """meta: dict, long/wide: list of rows (the first row is the header)."""
     with pd.ExcelWriter(path, engine="openpyxl") as xw:
         pd.DataFrame([["key", "value"]] + [[k, v] for k, v in meta.items()]).to_excel(xw, sheet_name="Meta", header=False, index=False)
-        pd.DataFrame(long if long else [["series_name", "date", "value"]]).to_excel(xw, sheet_name="Veri_Uzun", header=False, index=False)
-        pd.DataFrame(wide if wide else [["date", "S1"]]).to_excel(xw, sheet_name="Veri_Genis", header=False, index=False)
+        pd.DataFrame(long if long else [["series_name", "date", "value"]]).to_excel(xw, sheet_name=sheets[0], header=False, index=False)
+        pd.DataFrame(wide if wide else [["date", "S1"]]).to_excel(xw, sheet_name=sheets[1], header=False, index=False)
     return path
 
 
@@ -73,19 +67,19 @@ def test_wide_format_with_missing_cells(tmp_path):
     ds, rep = excel_to_tsf(p)
     assert rep.ok, rep.text()
     assert ds.n_series == 2 and np.isnan(ds.values[1][3]) and ds.header.missing is True
-    assert any("eksik değer" in w for w in rep.warnings)
+    assert any("missing values" in w for w in rep.warnings)
 
 
 def test_both_sheets_filled_is_error(tmp_path):
     p = make_book(tmp_path / "b.xlsx", META_M, long=long_rows(["A"]), wide=[["date", "A"], [dt.datetime(2020, 1, 1), 1.0]])
     ds, rep = excel_to_tsf(p)
-    assert ds is None and "ikisi" not in rep.text() and "Yalnızca birini" in rep.text()
+    assert ds is None and "Use only one" in rep.text()
 
 
 @pytest.mark.parametrize("meta,needle", [
-    ({**META_M, "frequency": "aylik"}, "frequency='aylik' geçersiz"),
-    ({**META_M, "horizon": 0}, "pozitif bir tamsayı"),
-    ({**META_M, "horizon": 2.5}, "pozitif bir tamsayı"),
+    ({**META_M, "frequency": "fortnightly"}, "frequency='fortnightly' is invalid"),
+    ({**META_M, "horizon": 0}, "must be a positive integer"),
+    ({**META_M, "horizon": 2.5}, "must be a positive integer"),
     ({"dataset_name": "t", "frequency": "monthly"}, "horizon"),
 ])
 def test_meta_errors(tmp_path, meta, needle):
@@ -99,7 +93,7 @@ def test_gap_is_error_unless_fill_requested(tmp_path):
     del rows[5]                                  # delete one month
     p = make_book(tmp_path / "g.xlsx", META_M, long=rows)
     ds, rep = excel_to_tsf(p)
-    assert ds is None and "1 eksik tarih" in rep.text() and "2020-05-01" in rep.text()
+    assert ds is None and "1 dates are missing" in rep.text() and "2020-05-01" in rep.text()
     ds, rep = excel_to_tsf(p, fill_gaps=True)
     assert rep.ok and ds.lengths.tolist() == [12] and np.isnan(ds.values[0][4]) and ds.header.missing
 
@@ -108,13 +102,13 @@ def test_duplicate_date_and_text_value_report_excel_cells(tmp_path):
     # The error report has two stages: cell errors first (to avoid misleading follow-up errors), then, once the cells
     # are fixed, structural errors (duplicate date, gap, irregular frequency...).
     rows = long_rows(["A"], 12)
-    rows[3][1] = rows[2][1]                      # yinelenen tarih
+    rows[3][1] = rows[2][1]                      # duplicate date
     rows[6][2] = "1,5"                           # decimal comma
     ds, rep = excel_to_tsf(make_book(tmp_path / "d.xlsx", META_M, long=rows))
-    assert ds is None and "Veri_Uzun!C7" in rep.text() and "'1,5' sayı değil" in rep.text()
+    assert ds is None and "Data_Long!C7" in rep.text() and "'1,5' is not a number" in rep.text()
     rows[6][2] = 1.5                             # cell error fixed
     ds, rep = excel_to_tsf(make_book(tmp_path / "d2.xlsx", META_M, long=rows))
-    assert ds is None and "aynı tarih birden fazla" in rep.text()
+    assert ds is None and "the same date appears more than once" in rep.text()
 
 
 def test_month_end_dates_are_normalised_with_warning(tmp_path):
@@ -125,50 +119,50 @@ def test_month_end_dates_are_normalised_with_warning(tmp_path):
     ds, rep = excel_to_tsf(p)
     assert rep.ok, rep.text()
     assert ds.attrs["start_timestamp"].iloc[0] == pd.Timestamp("2020-01-01")
-    assert any("1. gününe" in w for w in rep.warnings)
+    assert any("first day of the period" in w for w in rep.warnings)
 
 
 def test_irregular_weekly_and_yearly_integers(tmp_path):
     wk = [["series_name", "date", "value"]] + [["A", dt.datetime(2020, 1, 1) + dt.timedelta(days=7 * i + (1 if i == 4 else 0)), float(i)] for i in range(8)]
     ds, rep = excel_to_tsf(make_book(tmp_path / "wk.xlsx", {**META_M, "frequency": "weekly"}, long=wk))
-    assert ds is None and "frekansına uymuyor" in rep.text()
+    assert ds is None and "do not follow frequency" in rep.text()
     yr = [["series_name", "date", "value"]] + [["A", 2010 + i, float(i)] for i in range(8)]
     ds, rep = excel_to_tsf(make_book(tmp_path / "yr.xlsx", {**META_M, "frequency": "yearly"}, long=yr))
-    assert rep.ok and ds.attrs["start_timestamp"].iloc[0] == pd.Timestamp("2010-01-01") and any("tamsayı yıllar" in w for w in rep.warnings)
+    assert rep.ok and ds.attrs["start_timestamp"].iloc[0] == pd.Timestamp("2010-01-01") and any("integer years" in w for w in rep.warnings)
 
 
 def test_series_too_short_all_missing_and_name_collisions(tmp_path):
     ds, rep = excel_to_tsf(make_book(tmp_path / "s.xlsx", META_M, long=long_rows(["A"], 2)))
-    assert ds is None and "eğitim verisi kalmıyor" in rep.text()
+    assert ds is None and "no training data left" in rep.text()
     rows = long_rows(["A"], 6)
     for r in rows[1:]:
         r[2] = None
     ds, rep = excel_to_tsf(make_book(tmp_path / "am.xlsx", META_M, long=rows))
-    assert ds is None and "tüm değerler eksik" in rep.text()
+    assert ds is None and "all values are missing" in rep.text()
     both = long_rows(["Şeker", "Seker"], 6)
     ds, rep = excel_to_tsf(make_book(tmp_path / "c.xlsx", META_M, long=both))
-    assert ds is None and "aynı olan seri adları" in rep.text()
+    assert ds is None and "collide after sanitising" in rep.text()
 
 
-def test_turkish_names_become_ascii(tmp_path):
+def test_non_ascii_names_become_ascii(tmp_path):
     assert sanitize_name("Çiğdem Işık: Şişli/İstanbul") == "Cigdem_Isik__Sisli_Istanbul"
     ds, rep = excel_to_tsf(make_book(tmp_path / "t.xlsx", META_M, long=long_rows(["Ürün Ağacı"], 8)))
     assert rep.ok and ds.series_names == ["Urun_Agaci"] and any("ASCII" in w for w in rep.warnings)
 
 
-def test_unequal_lengths_flagged_and_english_messages(tmp_path):
+def test_unequal_lengths_flagged(tmp_path):
     rows = long_rows(["A"], 10) + long_rows(["B"], 7)[1:]
     ds, rep = excel_to_tsf(make_book(tmp_path / "u.xlsx", META_M, long=rows))
     assert rep.ok and ds.header.equal_length is False
-    ds, rep = excel_to_tsf(make_book(tmp_path / "en.xlsx", {**META_M, "frequency": "x"}, long=long_rows(["A"])), lang="en")
-    assert ds is None and "is invalid" in rep.text()
+    ds, rep = excel_to_tsf(make_book(tmp_path / "en.xlsx", {**META_M, "frequency": "x"}, long=long_rows(["A"])))
+    assert ds is None and "is invalid" in rep.text() and rep.text().startswith("ERROR: ")
 
 
 def test_unreadable_file_reports_error(tmp_path):
     p = tmp_path / "bad.xlsx"
     p.write_bytes(b"not an excel file")
     ds, rep = excel_to_tsf(p)
-    assert ds is None and "okunamadı" in rep.text()
+    assert ds is None and "Could not read the Excel file" in rep.text()
 
 
 def test_error_listing_is_capped(tmp_path):
@@ -176,9 +170,16 @@ def test_error_listing_is_capped(tmp_path):
     for r in rows[1:]:
         r[2] = "x"
     ds, rep = excel_to_tsf(make_book(tmp_path / "many.xlsx", META_M, long=rows))
-    assert ds is None and len(rep.errors) == 13 and "ve 18 tane daha" in rep.errors[-1]
+    assert ds is None and len(rep.errors) == 13 and "and 18 more" in rep.errors[-1]
 
 
-def test_english_is_the_default_language(tmp_path):
-    ds, rep = _excel_to_tsf(make_book(tmp_path / "d.xlsx", {**META_M, "horizon": 0}, long=long_rows(["A"])))
-    assert ds is None and "must be a positive integer" in rep.text() and rep.text().startswith("ERROR: ")
+def test_sheet_names_of_the_earlier_template_are_still_read(tmp_path):
+    """Workbooks made from the template before December 2026 have the data sheets Veri_Uzun and Veri_Genis."""
+    old = ("Veri_Uzun", "Veri_Genis")
+    ds, rep = excel_to_tsf(make_book(tmp_path / "old.xlsx", META_M, long=long_rows(["A", "B"], 8), sheets=old))
+    assert rep.ok, rep.text()
+    new, _ = excel_to_tsf(make_book(tmp_path / "new.xlsx", META_M, long=long_rows(["A", "B"], 8)))
+    assert ds.series_names == new.series_names and all(np.array_equal(a, b) for a, b in zip(ds.values, new.values))
+    wide = [["date", "A"]] + [[d, float(i)] for i, d in enumerate(months(8))]
+    ds, rep = excel_to_tsf(make_book(tmp_path / "oldw.xlsx", META_M, wide=wide, sheets=old))
+    assert rep.ok and ds.n_series == 1

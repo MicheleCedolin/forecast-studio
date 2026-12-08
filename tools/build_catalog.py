@@ -238,9 +238,9 @@ def main():
     dst.write_text(yaml.safe_dump(out, sort_keys=False, allow_unicode=True, width=120), encoding="utf-8")
     print(f"written: {dst}  | datasets: {len(entries)} | not in the package: {[m['id'] for m in missing]}")
     for p in problems:
-        print("UYARI:", p)
+        print("WARNING:", p)
     total = sum(e["bytes"] for e in entries)
-    print(f"toplam: {total/1e9:.2f} GB")
+    print(f"total: {total/1e9:.2f} GB")
     return 0
 
 

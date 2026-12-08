@@ -1,4 +1,4 @@
-"""Excel template for users (Instructions + Meta + Veri_Uzun + Veri_Genis)."""
+"""Excel template for users (Instructions + Meta + Data_Long + Data_Wide)."""
 from __future__ import annotations
 
 import io
@@ -24,9 +24,9 @@ INSTRUCTIONS = [
     ("", None),
     ("1) Sheets", "h"),
     ("• Meta: the dataset name, the frequency (choose from the drop-down list) and the forecast horizon (how many steps ahead to forecast).", None),
-    ("• Veri_Uzun (\"long data\", recommended): one observation per row — series_name | date | value. You may add extra columns to the right (e.g. region, store); they become series-level attributes and must be constant within each series.", None),
-    ("• Veri_Genis (\"wide data\", alternative): the first column is date and every following column is one series (header = series name). An empty cell = missing value.", None),
-    ("• Write your data in ONE of the two data sheets only. Delete the example rows in the template; leave the data sheet you do not use empty (header row only). The sheet names are kept as they are for compatibility with files made earlier.", None),
+    ("• Data_Long (recommended): one observation per row — series_name | date | value. You may add extra columns to the right (e.g. region, store); they become series-level attributes and must be constant within each series.", None),
+    ("• Data_Wide (alternative): the first column is date and every following column is one series (header = series name). An empty cell = missing value.", None),
+    ("• Write your data in ONE of the two data sheets only. Delete the example rows in the template; leave the data sheet you do not use empty (header row only).", None),
     ("", None),
     ("2) Rules", "h"),
     ("• Dates: an Excel date cell or YYYY-MM-DD (YYYY-MM-DD HH:MM for sub-daily frequencies). The dates of every series must match the chosen frequency, with no duplicates and no gaps.", None),
@@ -104,7 +104,7 @@ def build_template(path: str | Path | None = None) -> bytes | Path:
     wm.data_validation(3, 1, 3, 1, {"validate": "integer", "criteria": ">", "value": 0,
                                     "error_title": "horizon", "error_message": "Enter a positive integer."})
 
-    # ---- Veri_Uzun (filled with an example)
+    # ---- Data_Long (filled with an example)
     wl = wb.add_worksheet(SHEET_LONG)
     ex = _example_long()
     wl.set_column(0, 0, 18)
@@ -123,7 +123,7 @@ def build_template(path: str | Path | None = None) -> bytes | Path:
     wl.write_comment(0, 0, "Delete the example rows and enter your own data.\nNo demand in a period = 0 (an empty cell means a missing value).\nColumns: series_name | date | value | (optional constant attributes, e.g. region).", {"x_scale": 2.2, "y_scale": 1.6})
     wl.write_comment(0, 3, "'region' is an optional attribute column; delete it if you do not need it.", {"x_scale": 2, "y_scale": 1})
 
-    # ---- Veri_Genis (header only)
+    # ---- Data_Wide (header only)
     ww = wb.add_worksheet(SHEET_WIDE)
     ww.set_column(0, 0, 14, f_date)
     ww.set_column(1, 20, 14)
@@ -131,7 +131,7 @@ def build_template(path: str | Path | None = None) -> bytes | Path:
     ww.write(0, 1, "series_1", f_head)
     ww.write(0, 2, "series_2", f_head)
     ww.freeze_panes(1, 1)
-    ww.write_comment(0, 0, "If you use the wide format, clear Veri_Uzun (leave only its header row).\nReplace the headers B1, C1... with your series names.", {"x_scale": 2.2, "y_scale": 1.6})
+    ww.write_comment(0, 0, "If you use the wide format, clear Data_Long (leave only its header row).\nReplace the headers B1, C1... with your series names.", {"x_scale": 2.2, "y_scale": 1.6})
 
     wb.close()
     if buf is not None:

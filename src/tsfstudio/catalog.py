@@ -97,7 +97,7 @@ def _dir(data_dir: "str | os.PathLike | None") -> Path:
 
 
 # ---------------------------------------------------------------------------------------------
-# Yerel dosya durumu
+# State of the local files
 # ---------------------------------------------------------------------------------------------
 def availability(entry: DatasetEntry, data_dir: "str | os.PathLike | None" = None) -> str:
     """'ok' | 'missing' | 'size_mismatch' (compared with the expected byte size)."""

@@ -710,7 +710,7 @@
       if (!sheets.length) throw new ConvertError("The workbook has no sheets.");
       opt.spreadsheet = true;
       const byName = (n) => sheets.find((s) => s.name === n);
-      const meta = byName("Meta"), longS = byName("Veri_Uzun"), wideS = byName("Veri_Genis");
+      const meta = byName("Meta"), longS = byName("Data_Long") || byName("Veri_Uzun"), wideS = byName("Data_Wide") || byName("Veri_Genis");   // the second names: the template before December 2026
       if (meta && (longS || wideS)) {                       // the workbook template of the desktop application
         const kv = {};
         for (const r of await meta.load()) if (r && !blank(r[0])) kv[String(r[0]).trim().toLowerCase()] = r[1];
@@ -724,10 +724,10 @@
         if (!blank(kv.dataset_name)) opt.relation = String(kv.dataset_name);
         const lr = longS ? await longS.load() : [], wr = wideS ? await wideS.load() : [];
         const nl = cleanRows(lr).length, nw = cleanRows(wr).length;
-        if (nl > 1 && nw > 1) throw new ConvertError("Both Veri_Uzun and Veri_Genis hold data. Use only one of them.");
-        if (nl <= 1 && nw <= 1) throw new ConvertError("Veri_Uzun and Veri_Genis are both empty. Enter the data in one of them.");
+        if (nl > 1 && nw > 1) throw new ConvertError("Both Data_Long and Data_Wide hold data. Use only one of them.");
+        if (nl <= 1 && nw <= 1) throw new ConvertError("Data_Long and Data_Wide are both empty. Enter the data in one of them.");
         rows = nl > 1 ? lr : wr;
-        opt.sheet = nl > 1 ? "Veri_Uzun" : "Veri_Genis";
+        opt.sheet = nl > 1 ? longS.name : wideS.name;
       } else {
         for (const s of sheets) {
           const r = await s.load();

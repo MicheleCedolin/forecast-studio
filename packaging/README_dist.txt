@@ -1,19 +1,7 @@
 Forecast Studio {version} (Windows, 64-bit)
 =========================================
 
-[TR] Python kurmadan calisir.
-  1. Bu klasoru OneDrive disinda bir yere acin (ornek: C:\ForecastStudio).
-  2. ForecastStudio.exe dosyasina cift tiklayin. Bir konsol penceresi ve tarayicida arayuz acilir.
-     Ilk acilis 10-20 saniye surebilir.
-  3. data\tsf klasorunde 10 MB'a kadar olan 28 veri kumesi hazirdir (M1, M3, M4 saatlik/haftalik/yillik, NN5,
-     tourism, hospital, car parts, COVID deaths, FRED-MD, KDD Cup ...). Daha buyuk olanlar arayuzde "More datasets
-     from the Monash archive" altinda kaynak baglantisiyla listelenir: .zip dosyasini indirip icindeki .tsf dosyasini
-     data\tsf klasorune acin ve Refresh'e basin. Kendi dosyalarinizi arayuzden de yukleyebilirsiniz (Excel de olur).
-  4. Sonuclar runs\ klasorune yazilir (tahminler, metrics.xlsx, manifest.json).
-  5. Kapatmak icin arayuzdeki "Quit application" dugmesi ya da konsolda Ctrl+C.
-  Windows "bilinmeyen yayimci" uyarisi verirse: "Daha fazla bilgi" -> "Yine de calistir".
-
-[EN] Runs without installing Python.
+Runs without installing Python.
   1. Unzip this folder outside OneDrive (for example C:\ForecastStudio).
   2. Double-click ForecastStudio.exe. A console window opens and the interface opens in your browser.
      The first start can take 10-20 seconds.
@@ -34,7 +22,5 @@ Command line (same commands as `python -m tsfstudio`):
 Engine: the C++ engine (all its local methods, pooled regression and LightGBM; CatBoost is left out to keep the
 package small); the interface lists only the models it can run. The same app runs from source on Windows, Linux and
 macOS, and a browser edition runs at https://michelecedolin.com/forecast-studio (see the README on GitHub).
-[TR] Bu paket C++ motorunu icerir. Ayni uygulama kaynaktan da calisir; tarayici surumu: michelecedolin.com/forecast-studio
 Licence: GNU GPL version 3 or later (LICENSE). Third-party code, data and fonts: NOTICE and licenses\.
-[TR] Lisans: GNU GPL surum 3 veya sonrasi (LICENSE). Ucuncu taraf kod, veri ve yazi tipleri: NOTICE ve licenses\.
 Source code and documentation: https://github.com/MicheleCedolin/forecast-studio

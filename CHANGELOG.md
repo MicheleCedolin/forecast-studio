@@ -49,6 +49,11 @@ every method with its defaults, as before.
 - The Excel template has a third example series, `example_spare_part` (intermittent demand), and states the rule that a
   period without demand is written as 0, while an empty cell is a missing value.
 
+### Changed
+- The data sheets of the Excel template are named `Data_Long` and `Data_Wide`. Workbooks made from the earlier template
+  (sheets `Veri_Uzun` and `Veri_Genis`) are still read, in the desktop edition and on the browser page.
+- The messages of the Excel conversion are in English only; the `--lang` option of `tsfstudio excel` is removed.
+
 ## 0.2.0 (2026-12-02)
 
 Contains tsfcore 0.4.0.

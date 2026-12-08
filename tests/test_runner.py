@@ -132,7 +132,7 @@ def test_run_metrics_agree_with_direct_computation(tmp_path):
 def test_run_unknown_or_unsupported_engine_method(tmp_path):
     ds = make_ds(tmp_path, [saw(40)])
     with pytest.raises(ValueError, match="Unknown engine"):
-        get_engine("yok")
+        get_engine("missing")
     with pytest.raises(RunError, match="does not support"):
         run(ds, RunConfig(method="ets", output_dir=tmp_path / "o"), engine=ToyEngine())
     with pytest.raises(ValueError, match="Unknown engine"):
@@ -160,7 +160,7 @@ def test_cancel_propagates(tmp_path):
     class Slow(ToyEngine):
         def run(self, job, progress=None, cancel=None):
             from tsfstudio.engines import EngineCancelled
-            raise EngineCancelled("iptal")
+            raise EngineCancelled("cancelled")
     ds = make_ds(tmp_path, [saw(40)])
     from tsfstudio.engines import EngineCancelled
     with pytest.raises(EngineCancelled):

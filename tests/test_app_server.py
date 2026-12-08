@@ -123,7 +123,7 @@ def test_client_cannot_name_server_paths(app):
         assert st in (400, 404), bad
 
 
-# ------------------------------------------------------------------------------------------------ veri ve model
+# ------------------------------------------------------------------------------------------------ data and model
 def test_datasets_models_and_detail(app):
     st, d = app.call("datasets")
     ids = {i["id"]: i for i in d["items"]}
@@ -158,7 +158,7 @@ def test_estimate_and_param_validation(app):
     st, e = app.call("estimate", {"config": {**CFG, "max_series": 5}})
     assert e["n_series_run"] == 5
     assert app.call("estimate", {"config": {**CFG, "params": {"yok_boyle": 1}}})[0] == 400
-    assert app.call("estimate", {"config": {**CFG, "method": "yok"}})[0] == 400
+    assert app.call("estimate", {"config": {**CFG, "method": "missing"}})[0] == 400
     assert app.call("estimate", {"config": {**CFG, "horizon": 0}})[0] == 400
     assert app.call("estimate", {"config": {**CFG, "metrics": ["SAHTE"]}})[0] == 400
     assert app.call("estimate", {"config": {**CFG, "engine": "r"}})[0] == 400            # this edition: the C++ engine only
@@ -200,12 +200,12 @@ def test_full_run_results_and_downloads(app):
     assert sum(h["counts"]) + h.get("clipped", 0) == 12
     st, s = app.call(f"runs/{rid}/series?name=S1")
     assert len(s["forecast"]) == 6 == len(s["test"]) == s["horizon"] and set(s["errors"]) == {"SMAPE", "MASE", "MAE"}
-    assert app.call(f"runs/{rid}/series?name=YOK")[0] in (400, 404)
+    assert app.call(f"runs/{rid}/series?name=MISSING")[0] in (400, 404)
     # files: only the outputs listed in the manifest
     for key in ("summary_csv", "errors_per_series_csv", "manifest"):
         st, h, body = app.raw("GET", f"/api/runs/{rid}/file/{key}?t={TOKEN}")
         assert st == 200 and body and "attachment" in {k.lower(): v for k, v in h.items()}["content-disposition"], key
-    for key in ("..%2f..%2fmanifest.json", "yok", "../manifest"):
+    for key in ("..%2f..%2fmanifest.json", "missing", "../manifest"):
         st, _, _ = app.raw("GET", f"/api/runs/{rid}/file/{key}?t={TOKEN}")
         assert st in (400, 404), key
     st, runs = app.call("runs")
@@ -228,14 +228,14 @@ def test_single_concurrent_job_and_cancel(app, monkeypatch):
         return EngineResult(forecasts=np.zeros((n, job.horizon)), elapsed_sec=0.0, versions={})
 
     monkeypatch.setattr(CppEngine, "run", slow)
-    _make_tsf(app.service.uploads_dir / "buyuk.tsf", n=400, name="buyuk")
-    st, j = app.call("run", {"config": {**CFG, "dataset": "upload:buyuk"}})
+    _make_tsf(app.service.uploads_dir / "large.tsf", n=400, name="large")
+    st, j = app.call("run", {"config": {**CFG, "dataset": "upload:large"}})
     assert st == 200
     st, j2 = app.call("run", {"config": CFG})
     assert st == 409 and "in progress" in j2["error"]
     st, sysinfo = app.call("system")                         # a reloaded page finds the running job again (UI review H2)
     assert st == 200 and sysinfo["busy"] is True and sysinfo["job"]["id"] == j["id"]
-    assert sysinfo["job"]["status"] == "running" and sysinfo["job"]["dataset"] == "upload:buyuk"
+    assert sysinfo["job"]["status"] == "running" and sysinfo["job"]["dataset"] == "upload:large"
     time.sleep(0.5)
     st, v = app.call(f"jobs/{j['id']}/cancel", {})
     assert st == 200 and v["cancelling"] is True
@@ -245,7 +245,7 @@ def test_single_concurrent_job_and_cancel(app, monkeypatch):
     st, sysinfo = app.call("system")
     assert sysinfo["busy"] is False and sysinfo["job"] is None
     st, runs = app.call("runs")
-    assert not any(r["dataset"] == "upload:buyuk" for r in runs["runs"])           # a half-finished run does not enter the history
+    assert not any(r["dataset"] == "upload:large" for r in runs["runs"])           # a half-finished run does not enter the history
 
 
 def test_long_run_needs_confirmation(app, monkeypatch):
@@ -298,7 +298,7 @@ def test_upload_tsf_xlsx_and_rejections(app, tmp_path):
     assert j["ok"] and ".." not in j["id"] and not (tmp_path / "kotu.tsf").exists()
     st, _, raw = app.raw("POST", "/api/upload?name=a.exe", b"MZ", {"X-TSF-Token": TOKEN})
     assert json.loads(raw)["ok"] is False
-    st, _, raw = app.raw("POST", "/api/upload?name=bos.tsf", b"@relation x\n@data\n", {"X-TSF-Token": TOKEN})
+    st, _, raw = app.raw("POST", "/api/upload?name=empty.tsf", b"@relation x\n@data\n", {"X-TSF-Token": TOKEN})
     assert json.loads(raw)["ok"] is False                                                           # @frequency yok
     st, _, tpl = app.raw("GET", f"/api/template.xlsx?t={TOKEN}")
     assert st == 200 and tpl[:2] == b"PK"

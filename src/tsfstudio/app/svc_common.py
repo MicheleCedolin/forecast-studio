@@ -70,7 +70,7 @@ def clean(obj):
 
 def _safe_name(name: str) -> str:
     s = re.sub(r"[^A-Za-z0-9_.\-]", "_", Path(name).stem)
-    return s.strip("._") or "veri"
+    return s.strip("._") or "data"
 
 
 # ----------------------------------------------------------------------------------------------------
