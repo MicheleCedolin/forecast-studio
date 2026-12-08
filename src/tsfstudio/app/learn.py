@@ -120,6 +120,13 @@ MAP_TEXT = [
 ]
 
 
+def cpp_settings(mid: str) -> dict:
+    """The settings of a method that the C++ engine accepts, for the browser page (`extra` of build_learn): the same
+    schema as the desktop application's settings step."""
+    keep = ("key", "label", "kind", "default", "help", "min", "max", "step", "choices", "placeholder", "typical")
+    return {"params": [{k: p[k] for k in keep} for p in MI.MODELS[mid]["params"] if "cpp" in p["engines"]]}
+
+
 def build_learn(model_ids: Iterable[str], extra: Callable[[str], dict] | None = None) -> dict:
     """The Learn content for the methods in `model_ids` (registry order), every measure and the series features.
     `extra(mid)` may add fields to a method's entry (the desktop app adds its engines)."""

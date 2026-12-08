@@ -131,6 +131,9 @@
   section > div details, #charBody > details { border-top: 1px solid var(--rule-soft); padding: 8px 0; margin-top: 10px; }
   details > summary { cursor: pointer; font-size: 16px; color: var(--ink-2); }
   details.note ul { padding-left: 22px; }
+  #settingsFields .help { font-size: 14px; color: var(--ink-2); margin: 4px 0 0; }
+  #settingsFields .help b { font-weight: 600; }
+  #settingsFields .changed label { font-weight: 600; }
   /* learn */
   .learn p { margin: 6px 0; }
   .learn details { border-top: 1px solid var(--rule-soft); padding: 8px 0; }
@@ -275,6 +278,11 @@
       <p id="seriesHelp" class="note">Series to run: blank runs every series when the first five series say the run takes under
         45 seconds, otherwise the first 50; type a number to choose.</p>
       <p id="methodInfo" class="note"></p>
+      <details id="methodSettings" hidden><summary>Method settings <span id="settingsCount" class="note"></span></summary>
+        <p class="note">Left as they are, the method runs with its defaults. A changed setting is recorded in the run's manifest.</p>
+        <div id="settingsFields" class="grid"></div>
+        <p><button id="settingsReset" class="chip" type="button">Reset to defaults</button></p>
+      </details>
       <div class="row"><button id="run" class="btn" type="button" disabled>Start run</button>
         <button id="seriesChip" class="chip" type="button" hidden><span></span><span class="chg"> · change</span></button>
         <button id="cancel" class="btn ghost" type="button" hidden>Cancel</button></div>

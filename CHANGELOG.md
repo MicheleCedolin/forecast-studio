@@ -24,8 +24,8 @@ with the Python and R engines is in the `python-edition` branch.
 
 ## Unreleased
 
-On `main` after 0.2.0; not in a release yet. The settings below are in the desktop edition; the browser page runs
-every method with its defaults, as before.
+On `main` after 0.2.0; not in a release yet. The settings below are in the desktop edition and, for the methods the
+browser page runs (all but the global ones), on the browser page too.
 
 ### Added
 - Croston (classic) and Croston–SBA take the smoothing value `alpha` (0.1 before, and still the default); the SBA
@@ -48,6 +48,10 @@ every method with its defaults, as before.
   usually used in practice next to the range the engine accepts.
 - The Excel template has a third example series, `example_spare_part` (intermittent demand), and states the rule that a
   period without demand is written as 0, while an empty cell is a missing value.
+
+- The browser page has a "Method settings" section under the method list, with the same settings, explanations and
+  ranges as the desktop edition. A run with changed settings shows them next to the method's name; untouched, a method
+  runs exactly as before.
 
 ### Changed
 - The data sheets of the Excel template are named `Data_Long` and `Data_Wide`. Workbooks made from the earlier template

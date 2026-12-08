@@ -328,7 +328,74 @@
     });
     p.appendChild(a);
   }
-  $("method").addEventListener("change", methodNote);
+  // Method settings: the schema of learn.json (the desktop application's settings step). Only values that differ from
+  // the default are sent, as "name?key=value&key=value", so an untouched form runs the method exactly as before.
+  const methodParams = () => { const m = learn && learn.models.find((x) => x.id === $("method").value); return (m && m.params) || []; };
+  const settingValue = (p) => { const f = document.getElementById("set-" + p.key); return f ? f.value.trim() : ""; };
+  const isDefault = (p, v) => v === "" || (p.default !== null && p.default !== undefined &&
+    (p.kind === "choice" ? v === String(p.default) : Number(v) === Number(p.default)));
+  function settingsChanged() {
+    let n = 0;
+    for (const p of methodParams()) {
+      const changed = !isDefault(p, settingValue(p));
+      document.getElementById("set-" + p.key).parentNode.classList.toggle("changed", changed);
+      if (changed) n++;
+    }
+    $("settingsCount").textContent = n ? "(" + n + " changed)" : "";
+    $("settingsReset").disabled = !n;
+  }
+  function methodSettings() {
+    const box = $("settingsFields"), ps = methodParams();
+    box.textContent = "";
+    $("methodSettings").hidden = !ps.length;
+    for (const p of ps) {
+      const id = "set-" + p.key;
+      let input;
+      if (p.kind === "choice") {
+        input = el("select", { id });
+        for (const c of p.choices) input.appendChild(el("option", { value: String(c.value), text: c.label }));
+        input.value = String(p.default);
+      } else {
+        input = el("input", { id, type: "number", inputmode: p.kind === "int" ? "numeric" : "decimal", step: p.kind === "int" ? "1" : (p.step || "any") });
+        if (p.min !== null && p.min !== undefined) input.setAttribute("min", p.min);
+        if (p.max !== null && p.max !== undefined) input.setAttribute("max", p.max);
+        if (p.default !== null && p.default !== undefined) input.value = p.default;
+        else if (p.placeholder) input.setAttribute("placeholder", p.placeholder);
+      }
+      input.setAttribute("aria-describedby", id + "-help");
+      input.addEventListener("input", settingsChanged);
+      const help = el("p", { id: id + "-help", class: "help" }, p.help);
+      const range = p.kind === "choice" ? "" : [p.min !== null && p.min !== undefined ? "from " + p.min : "", p.max !== null && p.max !== undefined ? "to " + p.max : ""].filter(Boolean).join(" ");
+      if (range) help.append(" ", el("b", { text: "Accepted: " }), range + ".");
+      if (p.typical) help.append(" ", el("b", { text: "Typical: " }), p.typical + ".");
+      box.appendChild(el("div", {}, el("label", { for: id, text: p.label }), input, help));
+    }
+    settingsChanged();
+  }
+  $("settingsReset").addEventListener("click", methodSettings);
+  // The method as tsf_run takes it, or { error, key }. The rules are those of the desktop engine (cpp_engine.py).
+  function methodSpec() {
+    const id = $("method").value, parts = [], val = {};
+    for (const p of methodParams()) {
+      const v = settingValue(p);
+      val[p.key] = v === "" ? (p.default === null || p.default === undefined ? "" : String(p.default)) : v;
+      if (isDefault(p, v)) continue;
+      if (p.kind !== "choice") {
+        const x = Number(v);
+        if (!Number.isFinite(x) || (p.kind === "int" && !Number.isInteger(x))) return { error: p.label + ": enter " + (p.kind === "int" ? "a whole number." : "a number."), key: p.key };
+        if ((p.min !== null && p.min !== undefined && x < p.min) || (p.max !== null && p.max !== undefined && x > p.max))
+          return { error: p.label + ": " + v + " is outside the accepted range.", key: p.key };
+      }
+      parts.push(p.key + "=" + v);
+    }
+    if (id === "croston_optimized" && !(Number(val.alpha_min) < Number(val.alpha_max)))
+      return { error: "The lower end of the search interval must be below the upper end.", key: "alpha_min" };
+    if (id === "tslm" && val.trend === "no" && val.season === "no") return { error: "The time trend and the seasonal dummies cannot both be switched off.", key: "trend" };
+    if (id === "ets" && val.error === "A" && val.season === "M") return { error: "Additive error with multiplicative seasonality is not allowed: choose error M or automatic.", key: "error" };
+    if (id === "ets" && val.trend === "N" && val.damped === "yes") return { error: "A damped trend needs a trend: choose trend A or automatic.", key: "damped" };
+    return { spec: parts.length ? id + "?" + parts.join("&") : id };
+  }
+  $("method").addEventListener("change", () => { methodNote(); methodSettings(); });
 
   function refLine(key) {
     const r = learn.references[key];
@@ -453,6 +520,7 @@
     }
     sel.value = "ets";
     methodNote();
+    methodSettings();
     buildLearn();
   });
 
@@ -510,7 +578,14 @@
     const future = purpose === "future";
     const h = $("horizon").value ? parseInt($("horizon").value, 10) : 0;
     if (future && !(h >= 1)) { status("Enter how many steps ahead to forecast.", true); $("horizon").focus(); return; }
-    const config = ["method=" + $("method").value, "missing_policy=" + $("missing").value, "threads=1", "eol=lf",
+    const chosen = methodSpec();
+    if (chosen.error) {
+      status(chosen.error, true);
+      $("methodSettings").open = true;
+      document.getElementById("set-" + chosen.key).focus();
+      return;
+    }
+    const config = ["method=" + chosen.spec, "missing_policy=" + $("missing").value, "threads=1", "eol=lf",
                     "dataset_id=" + data.id, "integer_conversion=" + (data.integer ? 1 : 0)];
     if (learn) config.push("metrics=" + (future ? "MAE" : learn.metrics.map((x) => x.id).join(",")));
     if (h >= 1) config.push("horizon=" + h);
@@ -579,7 +654,13 @@
     if (t == null || !TsfConvert.FREQUENCIES.includes(frequency)) return null;
     return TsfConvert.shortDate(TsfConvert.advance(t, position, frequency), frequency);
   }
-  const methodName = (id) => { const m = learn && learn.models.find((x) => x.id === id); return m ? m.name : id; };
+  // `spec` is a method id or "id?key=value&…" (a run with settings): the name, with the changed settings after it.
+  const runMethod = (manifest) => manifest.config.method_spec || manifest.config.method;
+  const methodName = (spec) => {
+    const [id, set] = String(spec).split("?");
+    const m = learn && learn.models.find((x) => x.id === id);
+    return (m ? m.name : id) + (set ? " (" + set.split("&").join(", ") + ")" : "");
+  };
   const parseManifest = (text) => JSON.parse(text.replace(/\bNaN\b|-?\bInfinity\b/g, "null"));
 
   // Dates of a run's series: dateAt(row, position in the series); cut(row) = position of the first forecast step.
@@ -639,7 +720,7 @@
       }
     });
     const info = {
-      purpose: "forecast beyond the end of the data", dataset: manifest.dataset.id, method: manifest.config.method, frequency, horizon: H,
+      purpose: "forecast beyond the end of the data", dataset: manifest.dataset.id, method: runMethod(manifest), frequency, horizon: H,
       series_forecast: rows.length, series_in_file: manifest.dataset.n_series_total,
       excluded: manifest.split.excluded.map((e) => ({ name: e.name, reason: /missing/.test(e.reason) ? e.reason : "too short for this horizon" })),
       missing_values: manifest.config.missing_policy,
@@ -655,7 +736,7 @@
                estimate: msg.estimate, zipName: manifest.run_id + "_forecast" };
 
     const span = anyDate ? " (" + date(0, 0) + (H > 1 ? " to " + date(0, H - 1) : "") + " for " + names[0] + ")" : "";
-    $("runInfo").textContent = manifest.dataset.id + ", " + methodName(manifest.config.method) + ": forecast of " + rows.length + " of " +
+    $("runInfo").textContent = manifest.dataset.id + ", " + methodName(runMethod(manifest)) + ": forecast of " + rows.length + " of " +
       plural(manifest.dataset.n_series_total, "series", "series") + ", " + plural(H, "step") + " after the last observation" + span +
       ". Time on this device: " + F.duration(msg.seconds) + "." + liveLine();
     const w = $("warnings");
@@ -712,7 +793,7 @@
     const H = manifest.split.horizon;
     result = { files, manifest, fc, ac, errors, origIndex, H, estimate: msg.estimate, dates: runDates(msg, origIndex, H, false) };
 
-    $("runInfo").textContent = manifest.dataset.id + ", " + methodName(manifest.config.method) + ": " + manifest.dataset.n_series_run + " of " +
+    $("runInfo").textContent = manifest.dataset.id + ", " + methodName(runMethod(manifest)) + ": " + manifest.dataset.n_series_run + " of " +
       plural(manifest.dataset.n_series_total, "series", "series") + ", horizon " + H + ". Time on this device: " + F.duration(msg.seconds) +
       (result.estimate !== null && result.estimate !== undefined ? " (estimated " + seconds(result.estimate) + ")." : ".") + liveLine();
     const w = $("warnings");
@@ -1142,7 +1223,7 @@
     sel.textContent = "";
     sel.appendChild(el("option", { value: "class", text: "Demand pattern" }));
     if (result && !result.future) {
-      const og = el("optgroup", { label: "Error of the run shown (" + methodName(result.manifest.config.method) + ")" });
+      const og = el("optgroup", { label: "Error of the run shown (" + methodName(runMethod(result.manifest)) + ")" });
       result.errors[0].slice(1).forEach((m) => og.appendChild(el("option", { value: "run:" + m, text: mName(m) })));
       sel.appendChild(og);
     }
@@ -1160,7 +1241,7 @@
     if (kind === "run" && result && !result.future) {
       const j = result.errors[0].indexOf(rest), by = new Map();
       for (let i = 1; i < result.errors.length; i++) by.set(result.errors[i][0], num(result.errors[i][j]));
-      return { kind: "num", label: mName(rest) + " of " + methodName(result.manifest.config.method), values: feat.names.map((n) => (by.has(n) ? by.get(n) : NaN)),
+      return { kind: "num", label: mName(rest) + " of " + methodName(runMethod(result.manifest)), values: feat.names.map((n) => (by.has(n) ? by.get(n) : NaN)),
                partial: by.size < feat.names.length };
     }
     return { kind: "cat", label: "Demand pattern", values: feat.classes };

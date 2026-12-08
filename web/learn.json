@@ -22,7 +22,8 @@
    "caution": "Ignores seasonality and trend.",
    "refs": [
     "fpp3"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "snaive",
@@ -34,7 +35,8 @@
    "caution": "Not meaningful if the series is shorter than one period. It also carries the noise forward unchanged.",
    "refs": [
     "fpp3"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "ses",
@@ -46,6 +48,21 @@
    "caution": "Makes systematic errors if there is trend or seasonality.",
    "refs": [
     "fpp3"
+   ],
+   "params": [
+    {
+     "key": "alpha",
+     "label": "Smoothing (alpha)",
+     "kind": "float",
+     "default": null,
+     "help": "Empty: alpha is estimated for each series (the method as published). A given value is used for every series instead: near 0 the forecast is close to the long-run mean, near 1 it is close to the last observation (1 is the naive forecast). The starting level is still estimated. Accepted range (0, 1].",
+     "min": 0.01,
+     "max": 1,
+     "step": 0.05,
+     "choices": [],
+     "placeholder": "estimated",
+     "typical": "0.1 – 0.3"
+    }
    ]
   },
   {
@@ -59,6 +76,116 @@
    "refs": [
     "hyndman2002",
     "fpp3"
+   ],
+   "params": [
+    {
+     "key": "error",
+     "label": "Error",
+     "kind": "choice",
+     "default": "Z",
+     "help": "Z: selected by the information criterion. A: additive, the size of the error does not depend on the level. M: multiplicative, the error grows with the level (all values must be positive).",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "Z",
+       "label": "Z (select automatically)"
+      },
+      {
+       "value": "A",
+       "label": "A (additive)"
+      },
+      {
+       "value": "M",
+       "label": "M (multiplicative)"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    },
+    {
+     "key": "trend",
+     "label": "Trend",
+     "kind": "choice",
+     "default": "Z",
+     "help": "Z: selected by the information criterion. N: no trend, the forecast has no slope. A: additive (linear) trend.",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "Z",
+       "label": "Z (select automatically)"
+      },
+      {
+       "value": "N",
+       "label": "N (none)"
+      },
+      {
+       "value": "A",
+       "label": "A (additive)"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    },
+    {
+     "key": "season",
+     "label": "Seasonality",
+     "kind": "choice",
+     "default": "Z",
+     "help": "Z: selected by the information criterion. N: none. A: additive, a seasonal swing of constant size. M: multiplicative, the swing grows with the level (needs positive data and error M or Z). A seasonal form cannot be used when the period exceeds 24.",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "Z",
+       "label": "Z (select automatically)"
+      },
+      {
+       "value": "N",
+       "label": "N (none)"
+      },
+      {
+       "value": "A",
+       "label": "A (additive)"
+      },
+      {
+       "value": "M",
+       "label": "M (multiplicative)"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    },
+    {
+     "key": "damped",
+     "label": "Damped trend",
+     "kind": "choice",
+     "default": "auto",
+     "help": "Automatic: damped and undamped trends are both tried. Yes: only models whose trend flattens out over the horizon (usually safer for long horizons). No: the trend continues as a straight line.",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "auto",
+       "label": "Automatic"
+      },
+      {
+       "value": "yes",
+       "label": "Yes"
+      },
+      {
+       "value": "no",
+       "label": "No"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    }
    ]
   },
   {
@@ -72,7 +199,8 @@
    "refs": [
     "assimakopoulos2000",
     "hyndmanbillah2003"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "drift",
@@ -84,7 +212,8 @@
    "caution": "Only the first and last observations determine the slope, so an outlier at either end changes the whole forecast.",
    "refs": [
     "fpp3"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "naive2",
@@ -96,7 +225,8 @@
    "caution": "The seasonality test uses R's default number of autocorrelation lags, so long periods (e.g. 365 in daily data) are treated as non-seasonal.",
    "refs": [
     "makridakis2020"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "comb_shd",
@@ -109,7 +239,8 @@
    "refs": [
     "makridakis2020",
     "gardner1985"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "dotm",
@@ -122,6 +253,30 @@
    "refs": [
     "fiorucci2016",
     "nixtla"
+   ],
+   "params": [
+    {
+     "key": "decomposition_type",
+     "label": "Decomposition",
+     "kind": "choice",
+     "default": "multiplicative",
+     "help": "How the seasonal pattern is removed before the Theta model and put back afterwards. Multiplicative: the seasonal swing grows with the level (needs positive data). Additive: the swing has a constant size.",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "multiplicative",
+       "label": "Multiplicative"
+      },
+      {
+       "value": "additive",
+       "label": "Additive"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    }
    ]
   },
   {
@@ -134,6 +289,21 @@
    "caution": "As slow as its slowest component (ARIMA); measure with a short trial first.",
    "refs": [
     "petropoulos2020"
+   ],
+   "params": [
+    {
+     "key": "arima_max_season",
+     "label": "Largest seasonal period (ARIMA)",
+     "kind": "int",
+     "default": 200,
+     "help": "If the period exceeds this value the ARIMA component is non-seasonal.",
+     "min": 2,
+     "max": 2000,
+     "step": null,
+     "choices": [],
+     "placeholder": null,
+     "typical": null
+    }
    ]
   },
   {
@@ -147,7 +317,8 @@
    "refs": [
     "makridakis2000",
     "petropoulos2020"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "comb_eat_median",
@@ -159,7 +330,8 @@
    "caution": "As slow as its slowest component (ARIMA).",
    "refs": [
     "petropoulos2020"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "tbats",
@@ -171,7 +343,8 @@
    "caution": "Very slow; measure with a short trial first.",
    "refs": [
     "delivera2011"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "arima",
@@ -184,6 +357,78 @@
    "refs": [
     "hyndman2008",
     "fpp3"
+   ],
+   "params": [
+    {
+     "key": "seasonal",
+     "label": "Seasonal terms",
+     "kind": "choice",
+     "default": "yes",
+     "help": "Yes: seasonal differencing and seasonal AR/MA terms may be selected. No: only non-seasonal models are fitted, which is much faster on long periods and misses a seasonal pattern.",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "yes",
+       "label": "Yes"
+      },
+      {
+       "value": "no",
+       "label": "No"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    },
+    {
+     "key": "log_transform",
+     "label": "Log transformation",
+     "kind": "choice",
+     "default": "yes",
+     "help": "Yes: the model is first fitted to the logarithm of the series (as in the reference study), and to the raw series only if that fails. No: the raw series is always used. The logarithm suits series whose variation grows with the level and needs positive values.",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "yes",
+       "label": "Yes (tried first)"
+      },
+      {
+       "value": "no",
+       "label": "No"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    },
+    {
+     "key": "max_p",
+     "label": "Largest AR order (max p)",
+     "kind": "int",
+     "default": 5,
+     "help": "Upper limit of the non-seasonal autoregressive order in the search (R's max.p). A smaller limit gives simpler models and a faster search; a larger one lets the model use a longer memory. The order is also limited to a third of the series length.",
+     "min": 0,
+     "max": 20,
+     "step": null,
+     "choices": [],
+     "placeholder": null,
+     "typical": "2 – 5"
+    },
+    {
+     "key": "max_q",
+     "label": "Largest MA order (max q)",
+     "kind": "int",
+     "default": 5,
+     "help": "Upper limit of the non-seasonal moving-average order in the search (R's max.q). A smaller limit gives simpler models and a faster search.",
+     "min": 0,
+     "max": 20,
+     "step": null,
+     "choices": [],
+     "placeholder": null,
+     "typical": "2 – 5"
+    }
    ]
   },
   {
@@ -197,6 +442,21 @@
    "refs": [
     "hyndman2008",
     "fpp3"
+   ],
+   "params": [
+    {
+     "key": "fourier_k",
+     "label": "Number of Fourier pairs (K)",
+     "kind": "int",
+     "default": 1,
+     "help": "Number of sin/cos pairs per period. A larger K lets the seasonal shape be less smooth and adds two regressors per pair; K cannot exceed half the period. 1 in the original study.",
+     "min": 1,
+     "max": 100,
+     "step": null,
+     "choices": [],
+     "placeholder": null,
+     "typical": "1 – 6"
+    }
    ]
   },
   {
@@ -210,6 +470,21 @@
    "refs": [
     "croston1972",
     "syntetos2005"
+   ],
+   "params": [
+    {
+     "key": "alpha",
+     "label": "Smoothing (alpha)",
+     "kind": "float",
+     "default": 0.1,
+     "help": "One smoothing value for the demand size and for the interval between demands. A larger value follows the most recent demands more closely; a smaller value averages over a longer history. Accepted range (0, 1]. 0.1 is the fixed value of statsforecast.",
+     "min": 0.01,
+     "max": 1,
+     "step": 0.05,
+     "choices": [],
+     "placeholder": null,
+     "typical": "0.05 – 0.30"
+    }
    ]
   },
   {
@@ -222,6 +497,21 @@
    "caution": "Rounding to integers can turn forecasts into 0; turn rounding off.",
    "refs": [
     "syntetos2005"
+   ],
+   "params": [
+    {
+     "key": "alpha",
+     "label": "Smoothing (alpha)",
+     "kind": "float",
+     "default": 0.1,
+     "help": "One smoothing value for the demand size and for the interval between demands. A larger value follows the most recent demands more closely; a smaller value averages over a longer history. Accepted range (0, 1]. 0.1 is the fixed value of statsforecast. The correction factor is 1 − alpha/2.",
+     "min": 0.01,
+     "max": 1,
+     "step": 0.05,
+     "choices": [],
+     "placeholder": null,
+     "typical": "0.05 – 0.30"
+    }
    ]
   },
   {
@@ -234,6 +524,34 @@
    "caution": "On short and very sparse series the optimisation can be unstable. Turn rounding off.",
    "refs": [
     "croston1972"
+   ],
+   "params": [
+    {
+     "key": "alpha_min",
+     "label": "Smallest alpha searched",
+     "kind": "float",
+     "default": 0.1,
+     "help": "Lower end of the interval in which the smoothing value is searched for each series. Accepted range (0, 1], below the largest alpha. 0.1 is the value of statsforecast.",
+     "min": 0.01,
+     "max": 1,
+     "step": 0.05,
+     "choices": [],
+     "placeholder": null,
+     "typical": "0.05 – 0.10"
+    },
+    {
+     "key": "alpha_max",
+     "label": "Largest alpha searched",
+     "kind": "float",
+     "default": 0.3,
+     "help": "Upper end of the search interval. A wider interval lets the method react faster on series whose demand changes, and can make it unstable on short series. Accepted range (0, 1], above the smallest alpha. 0.3 is the value of statsforecast.",
+     "min": 0.01,
+     "max": 1,
+     "step": 0.05,
+     "choices": [],
+     "placeholder": null,
+     "typical": "0.30 – 0.50"
+    }
    ]
   },
   {
@@ -246,6 +564,34 @@
    "caution": "The default 0.1/0.1 is our own choice, not an evidence-based recommendation; tune it on your data. Turn rounding off.",
    "refs": [
     "teunter2011"
+   ],
+   "params": [
+    {
+     "key": "alpha_d",
+     "label": "Size smoothing (alpha_d)",
+     "kind": "float",
+     "default": 0.1,
+     "help": "Smoothing for demand size, updated only in periods with demand. A larger value follows recent demand sizes more closely; a smaller value averages over a longer history. Accepted range (0, 1]. The default is our own choice.",
+     "min": 0.01,
+     "max": 1,
+     "step": 0.05,
+     "choices": [],
+     "placeholder": null,
+     "typical": "0.05 – 0.30"
+    },
+    {
+     "key": "alpha_p",
+     "label": "Probability smoothing (alpha_p)",
+     "kind": "float",
+     "default": 0.1,
+     "help": "Smoothing for the probability of demand, updated every period. A larger value lets the forecast fall faster when demand stops (obsolescence). Accepted range (0, 1]. The default is our own choice.",
+     "min": 0.01,
+     "max": 1,
+     "step": 0.05,
+     "choices": [],
+     "placeholder": null,
+     "typical": "0.05 – 0.30"
+    }
    ]
   },
   {
@@ -258,7 +604,8 @@
    "caution": "The aggregation level is chosen by the library. Turn rounding off.",
    "refs": [
     "nikolopoulos2011"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "imapa",
@@ -270,7 +617,8 @@
    "caution": "Turn rounding off.",
    "refs": [
     "petropoulos2015"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "auto_theta",
@@ -283,6 +631,30 @@
    "refs": [
     "assimakopoulos2000",
     "nixtla"
+   ],
+   "params": [
+    {
+     "key": "decomposition_type",
+     "label": "Decomposition",
+     "kind": "choice",
+     "default": "multiplicative",
+     "help": "How the seasonal pattern is removed before the Theta model and put back afterwards. Multiplicative: the seasonal swing grows with the level (needs positive data). Additive: the swing has a constant size.",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "multiplicative",
+       "label": "Multiplicative"
+      },
+      {
+       "value": "additive",
+       "label": "Additive"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    }
    ]
   },
   {
@@ -296,6 +668,55 @@
    "refs": [
     "svetunkov2022",
     "nixtla"
+   ],
+   "params": [
+    {
+     "key": "model",
+     "label": "Seasonality type",
+     "kind": "choice",
+     "default": "Z",
+     "help": "Z: select automatically; N: none; S: simple; P: partial; F: full.",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "Z",
+       "label": "Z (automatic)"
+      },
+      {
+       "value": "N",
+       "label": "N (none)"
+      },
+      {
+       "value": "S",
+       "label": "S (simple)"
+      },
+      {
+       "value": "P",
+       "label": "P (partial)"
+      },
+      {
+       "value": "F",
+       "label": "F (full)"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    },
+    {
+     "key": "max_season",
+     "label": "Largest seasonal period",
+     "kind": "int",
+     "default": 24,
+     "help": "If the period exceeds this value the model is used non-seasonally. Our own choice.",
+     "min": 2,
+     "max": 2000,
+     "step": null,
+     "choices": [],
+     "placeholder": null,
+     "typical": null
+    }
    ]
   },
   {
@@ -309,6 +730,43 @@
    "refs": [
     "winters1960",
     "nixtla"
+   ],
+   "params": [
+    {
+     "key": "error_type",
+     "label": "Error type",
+     "kind": "choice",
+     "default": "A",
+     "help": "A: additive, the size of the error does not depend on the level. M: multiplicative, the error grows with the level (all values must be positive).",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "A",
+       "label": "Additive"
+      },
+      {
+       "value": "M",
+       "label": "Multiplicative"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    },
+    {
+     "key": "max_season",
+     "label": "Largest seasonal period",
+     "kind": "int",
+     "default": 24,
+     "help": "If the period exceeds this value the model is used non-seasonally. Our own choice.",
+     "min": 2,
+     "max": 2000,
+     "step": null,
+     "choices": [],
+     "placeholder": null,
+     "typical": null
+    }
    ]
   },
   {
@@ -322,7 +780,8 @@
    "refs": [
     "bandara2021",
     "cleveland1990"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "stl_ets",
@@ -336,7 +795,8 @@
     "cleveland1990",
     "hyndman2008",
     "fpp3"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "stl_arima",
@@ -350,7 +810,8 @@
     "cleveland1990",
     "hyndman2008",
     "fpp3"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "bagged_ets",
@@ -363,6 +824,34 @@
    "refs": [
     "bergmeir2016",
     "hyndman2008"
+   ],
+   "params": [
+    {
+     "key": "n_boot",
+     "label": "Number of bootstrap series",
+     "kind": "int",
+     "default": 100,
+     "help": "Including the original series (R's default 100). More series give a steadier average and take proportionally longer.",
+     "min": 1,
+     "max": 1000,
+     "step": null,
+     "choices": [],
+     "placeholder": null,
+     "typical": "30 – 100"
+    },
+    {
+     "key": "seed",
+     "label": "Random seed",
+     "kind": "int",
+     "default": 0,
+     "help": "set.seed() value used before each series.",
+     "min": 0,
+     "max": null,
+     "step": null,
+     "choices": [],
+     "placeholder": null,
+     "typical": null
+    }
    ]
   },
   {
@@ -376,7 +865,8 @@
    "refs": [
     "athanasopoulos2017",
     "hyndman2008"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "mapa",
@@ -389,7 +879,8 @@
    "refs": [
     "kourentzes2014",
     "hyndman2008"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "auto_mfles",
@@ -401,6 +892,51 @@
    "caution": "Requires scikit-learn. A peer-reviewed reference has not been verified; cite the library documentation before using it in a paper.",
    "refs": [
     "nixtla"
+   ],
+   "params": [
+    {
+     "key": "n_windows",
+     "label": "Number of validation windows",
+     "kind": "int",
+     "default": 2,
+     "help": "Number of windows used for selecting the settings. More windows make the choice less dependent on the last observations and take longer; every window needs one more horizon of data.",
+     "min": 1,
+     "max": 10,
+     "step": null,
+     "choices": [],
+     "placeholder": null,
+     "typical": "1 – 3"
+    },
+    {
+     "key": "metric",
+     "label": "Measure",
+     "kind": "choice",
+     "default": "smape",
+     "help": "The measure used when selecting settings on the windows.",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "smape",
+       "label": "sMAPE"
+      },
+      {
+       "value": "mape",
+       "label": "MAPE"
+      },
+      {
+       "value": "mse",
+       "label": "MSE"
+      },
+      {
+       "value": "mae",
+       "label": "MAE"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    }
    ]
   },
   {
@@ -415,6 +951,30 @@
     "holt2004",
     "gardner1985",
     "nixtla"
+   ],
+   "params": [
+    {
+     "key": "error_type",
+     "label": "Error type",
+     "kind": "choice",
+     "default": "A",
+     "help": "A: additive, the size of the error does not depend on the level. M: multiplicative, the error grows with the level (all values must be positive).",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "A",
+       "label": "Additive"
+      },
+      {
+       "value": "M",
+       "label": "Multiplicative"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    }
    ]
   },
   {
@@ -428,7 +988,8 @@
    "refs": [
     "fpp3",
     "nixtla"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "window_average",
@@ -440,6 +1001,21 @@
    "caution": "A series shorter than the window falls back. The default window (4) is our own choice.",
    "refs": [
     "nixtla"
+   ],
+   "params": [
+    {
+     "key": "window_size",
+     "label": "Window size",
+     "kind": "int",
+     "default": 4,
+     "help": "Number of last observations averaged. A small window reacts quickly to changes, a large one gives a smoother forecast. Our own choice.",
+     "min": 1,
+     "max": 10000,
+     "step": null,
+     "choices": [],
+     "placeholder": null,
+     "typical": "2 – 12"
+    }
    ]
   },
   {
@@ -452,6 +1028,21 @@
    "caution": "Needs window_size full seasons, otherwise the series falls back; without a usable season it is the window average.",
    "refs": [
     "nixtla"
+   ],
+   "params": [
+    {
+     "key": "window_size",
+     "label": "Number of seasons",
+     "kind": "int",
+     "default": 2,
+     "help": "How many past seasons are averaged. One season repeats the last season (seasonal naive); more seasons smooth out one unusual season. Our own choice.",
+     "min": 1,
+     "max": 1000,
+     "step": null,
+     "choices": [],
+     "placeholder": null,
+     "typical": "1 – 5"
+    }
    ]
   },
   {
@@ -465,7 +1056,8 @@
    "refs": [
     "fpp3",
     "nixtla"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "stm",
@@ -478,6 +1070,30 @@
    "refs": [
     "fiorucci2016",
     "nixtla"
+   ],
+   "params": [
+    {
+     "key": "decomposition_type",
+     "label": "Decomposition",
+     "kind": "choice",
+     "default": "multiplicative",
+     "help": "How the seasonal pattern is removed before the Theta model and put back afterwards. Multiplicative: the seasonal swing grows with the level (needs positive data). Additive: the swing has a constant size.",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "multiplicative",
+       "label": "Multiplicative"
+      },
+      {
+       "value": "additive",
+       "label": "Additive"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    }
    ]
   },
   {
@@ -491,6 +1107,30 @@
    "refs": [
     "fiorucci2016",
     "nixtla"
+   ],
+   "params": [
+    {
+     "key": "decomposition_type",
+     "label": "Decomposition",
+     "kind": "choice",
+     "default": "multiplicative",
+     "help": "How the seasonal pattern is removed before the Theta model and put back afterwards. Multiplicative: the seasonal swing grows with the level (needs positive data). Additive: the swing has a constant size.",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "multiplicative",
+       "label": "Multiplicative"
+      },
+      {
+       "value": "additive",
+       "label": "Additive"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    }
    ]
   },
   {
@@ -504,6 +1144,30 @@
    "refs": [
     "fiorucci2016",
     "nixtla"
+   ],
+   "params": [
+    {
+     "key": "decomposition_type",
+     "label": "Decomposition",
+     "kind": "choice",
+     "default": "multiplicative",
+     "help": "How the seasonal pattern is removed before the Theta model and put back afterwards. Multiplicative: the seasonal swing grows with the level (needs positive data). Additive: the swing has a constant size.",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "multiplicative",
+       "label": "Multiplicative"
+      },
+      {
+       "value": "additive",
+       "label": "Additive"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    }
    ]
   },
   {
@@ -516,7 +1180,8 @@
    "caution": "Seasonality is ignored: the seasonal BATS model is not offered here, use TBATS for seasonal data. Box-Cox is tried only when all values are positive. Slower than ETS (up to twelve fits per series).",
    "refs": [
     "delivera2011"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "struct_ts",
@@ -528,6 +1193,38 @@
    "caution": "The likelihood is flat for many series, so the optimiser can stop at a boundary (a variance of 0) or at a local optimum. Cost grows with the cube of the period, which is why longer periods are fitted without a seasonal part.",
    "refs": [
     "harvey1989"
+   ],
+   "params": [
+    {
+     "key": "type",
+     "label": "Model",
+     "kind": "choice",
+     "default": "auto",
+     "help": "Automatic: the basic structural model when the period is at most 24 and the series holds two full periods, otherwise the local linear trend. Level: a randomly moving level only, a flat forecast. Trend: level and slope, no seasonal part. BSM: level, slope and seasonal; a series it cannot be fitted to falls back.",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "auto",
+       "label": "Automatic"
+      },
+      {
+       "value": "level",
+       "label": "Local level"
+      },
+      {
+       "value": "trend",
+       "label": "Local linear trend"
+      },
+      {
+       "value": "BSM",
+       "label": "Basic structural model (BSM)"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    }
    ]
   },
   {
@@ -540,7 +1237,8 @@
    "caution": "Needs two seasonal periods where the longer is a whole multiple of the shorter (48 and 336, 24 and 168), strictly positive data and at least two of the longer periods; any other series falls back. Data with one period (monthly, NN5 daily) cannot use it.",
    "refs": [
     "taylor2003"
-   ]
+   ],
+   "params": []
   },
   {
    "id": "nnetar",
@@ -552,6 +1250,60 @@
    "caution": "The networks often stop at the iteration limit and depend on the random starting weights, so the seed changes the forecast; results are reproducible for a given seed. No differencing is applied, so strongly trended series are extrapolated poorly. Short series give few training rows for many weights (overfitting).",
    "refs": [
     "fpp3"
+   ],
+   "params": [
+    {
+     "key": "repeats",
+     "label": "Number of networks",
+     "kind": "int",
+     "default": 20,
+     "help": "Networks fitted from different random starting weights and averaged (R's default 20). More networks give a steadier forecast and take proportionally longer.",
+     "min": 1,
+     "max": 1000,
+     "step": null,
+     "choices": [],
+     "placeholder": null,
+     "typical": "10 – 30"
+    },
+    {
+     "key": "p",
+     "label": "Lagged inputs (p)",
+     "kind": "int",
+     "default": null,
+     "help": "Number of past values the network sees. Empty: chosen for each series by an autoregression's AIC, as R does. More lags let the network use a longer memory and need more data; a series must be longer than p.",
+     "min": 1,
+     "max": 200,
+     "step": null,
+     "choices": [],
+     "placeholder": "automatic",
+     "typical": "1 – 2 × period"
+    },
+    {
+     "key": "size",
+     "label": "Hidden units",
+     "kind": "int",
+     "default": null,
+     "help": "Number of units in the hidden layer. Empty: half the number of inputs, rounded (R's rule). More units make the network more flexible and easier to overfit; the network may not exceed 1000 weights.",
+     "min": 1,
+     "max": 100,
+     "step": null,
+     "choices": [],
+     "placeholder": "automatic",
+     "typical": "2 – 10"
+    },
+    {
+     "key": "seed",
+     "label": "Random seed",
+     "kind": "int",
+     "default": 0,
+     "help": "set.seed() value used before each series.",
+     "min": 0,
+     "max": null,
+     "step": null,
+     "choices": [],
+     "placeholder": null,
+     "typical": null
+    }
    ]
   },
   {
@@ -564,6 +1316,52 @@
    "caution": "The trend is one global straight line and the seasonal pattern never changes, so a level shift or a bend in the trend is extrapolated wrongly; errors grow with the horizon. A long period uses one coefficient per season (52 for weekly data), which overfits short series.",
    "refs": [
     "fpp3"
+   ],
+   "params": [
+    {
+     "key": "trend",
+     "label": "Time trend",
+     "kind": "choice",
+     "default": "yes",
+     "help": "Yes: a straight line in time is part of the model. No: only the seasonal effects around a constant level are fitted (R: tslm(y ~ season)), which avoids extrapolating a slope.",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "yes",
+       "label": "Yes"
+      },
+      {
+       "value": "no",
+       "label": "No"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    },
+    {
+     "key": "season",
+     "label": "Seasonal dummies",
+     "kind": "choice",
+     "default": "yes",
+     "help": "Yes: one coefficient per season when the data allow it (period at most 366, two full periods). No: only the straight line is fitted (R: tslm(y ~ trend)). Trend and seasonal dummies cannot both be switched off.",
+     "min": null,
+     "max": null,
+     "step": null,
+     "choices": [
+      {
+       "value": "yes",
+       "label": "Yes (when possible)"
+      },
+      {
+       "value": "no",
+       "label": "No"
+      }
+     ],
+     "placeholder": null,
+     "typical": null
+    }
    ]
   }
  ],

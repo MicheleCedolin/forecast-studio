@@ -119,9 +119,11 @@ def test_web_learn_json_is_built_from_the_registry():
     tools/build_web_learn.py after changing models_info.py."""
     import json
     from pathlib import Path
-    from tsfstudio.app.learn import build_learn
+    from tsfstudio.app.learn import build_learn, cpp_settings
     from tsfstudio.engines.cpp_engine import CppEngine
     path = Path(__file__).resolve().parents[1] / "web" / "learn.json"
     on_disk = json.loads(path.read_text(encoding="utf-8"))
-    assert on_disk == json.loads(json.dumps(build_learn(CppEngine.LOCAL_METHODS), ensure_ascii=False))
+    assert on_disk == json.loads(json.dumps(build_learn(CppEngine.LOCAL_METHODS, cpp_settings), ensure_ascii=False))
+    by_id = {m["id"]: m for m in on_disk["models"]}
+    assert [p["key"] for p in by_id["croston_sba"]["params"]] == ["alpha"] and by_id["naive"]["params"] == []
     assert "zero_model" not in {m["id"] for m in on_disk["models"]}
