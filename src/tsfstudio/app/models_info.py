@@ -180,7 +180,15 @@ MAX_OBS = P("max_obs", "Last N observations", "int", None,
             "Uses only the last N observations of each series (reduces memory and time). If left empty the whole series is used.",
             min=2, placeholder="all")
 
-CATBOOST_PARAMS = [MAX_OBS]          # the C++ catboost runs CatBoost's defaults (RMSE, random seed 0)
+CATBOOST_PARAMS = [                   # RMSE and random seed 0 are fixed; the rest are CatBoost's defaults unless given
+    MAX_OBS,
+    P("catboost.iterations", "Number of trees (iterations)", "int", None, "Number of boosting rounds. More trees fit the training data more closely and take proportionally longer; with a smaller learning rate more trees are needed. Empty: CatBoost default (1000).",
+      min=1, max=100000, placeholder="1000", typical="200 – 2000"),
+    P("catboost.learning_rate", "Learning rate", "float", None, "How much each tree corrects the trees before it. Smaller values learn more slowly and usually need more trees; large values can overfit. Empty: CatBoost chooses it from the size of the data and the number of trees.",
+      min=0.001, max=1, step=0.01, placeholder="automatic", typical="0.01 – 0.3"),
+    P("catboost.depth", "Tree depth", "int", None, "Depth of each (symmetric) tree. Deeper trees capture more interaction between lags, take longer and overfit small datasets more easily. Empty: CatBoost default (6).",
+      min=1, max=16, placeholder="6", typical="4 – 10"),
+]
 
 LIGHTGBM_PARAMS = [
     MAX_OBS,
@@ -871,12 +879,12 @@ CPP_NOTES = {
     "scum": "Native C++: median of the C++ ets, auto_ces, arima and dotm (ETS and ARIMA reproduce R, CES and DOTM statsforecast).",
     "mstl": _CPP_SF + " The trend forecaster is the C++ (R) ETS.",
     "pooled_regression": "Native C++ least squares (streamed QR); equals R glm to rounding.",
-    "catboost": "C++ drives the official CatBoost 1.2.10 programs (CatBoost's defaults); the same forecasts as the catboost Python package.",
+    "catboost": "C++ drives the official CatBoost 1.2.10 programs (RMSE, random seed 0, CatBoost's defaults unless a setting is given); the same forecasts as the catboost Python package.",
     "lightgbm": "C++ drives LightGBM's C library with the lightgbm Python package's parameter string; the same forecasts bit for bit.",
     "lightgbm_feat": "C++ builds the M5-style features and drives LightGBM's C library; the same forecasts as the lightgbm Python package bit for bit.",
     "lightgbm_direct": "C++ builds the M5-style features and trains one booster per step through LightGBM's C library.",
 }
-CPP_PARAMS = {"pooled_regression": {"max_obs"}, "catboost": {"max_obs"}, "lightgbm": None, "lightgbm_feat": None, "lightgbm_direct": None,
+CPP_PARAMS = {"pooled_regression": {"max_obs"}, "catboost": None, "lightgbm": None, "lightgbm_feat": None, "lightgbm_direct": None,
               "holt_winters": None, "holt_ets": None, "dhr_arima": {"fourier_k"}, "tsb": None, "dotm": None, "auto_theta": None,
               "ses": None, "ets": None, "arima": {"seasonal", "log_transform", "max_p", "max_q"}, "croston_classic": None, "croston_sba": None, "croston_optimized": None, "auto_ces": None, "auto_mfles": None, "window_average": None, "seasonal_window_average": None, "bagged_ets": None,
               "scum": None, "stm": None, "otm": None, "dstm": None, "nnetar": None}  # None: all (each key must be in cpp_engine.CPP_METHOD_PARAMS; checked by a test)

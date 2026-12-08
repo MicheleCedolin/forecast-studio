@@ -119,9 +119,16 @@ std::vector<Vec> catboost_forecast(const std::vector<Vec>& series, int lag, int 
         std::ofstream c(cd);
         c << "0\tLabel\n";
     }
-    const std::string cmd = q(s.exe) + " fit --learn-set " + q(learn) + " --column-description " + q(cd) +
-                            " --loss-function RMSE --random-seed 0 --model-file " + q(model) + " --train-dir " +
-                            q(s.workdir) + " --logging-level Silent --thread-count " + std::to_string(s.threads);
+    std::string cmd = q(s.exe) + " fit --learn-set " + q(learn) + " --column-description " + q(cd) +
+                      " --loss-function RMSE --random-seed 0 --model-file " + q(model) + " --train-dir " +
+                      q(s.workdir) + " --logging-level Silent --thread-count " + std::to_string(s.threads);
+    if (s.iterations > 0) cmd += " --iterations " + std::to_string(s.iterations);
+    if (s.depth > 0) cmd += " --depth " + std::to_string(s.depth);
+    if (s.learning_rate > 0) {
+        char buf[40];
+        std::snprintf(buf, sizeof buf, "%.17g", s.learning_rate);
+        cmd += std::string(" --learning-rate ") + buf;
+    }
     if (run_process(cmd) != 0) throw std::runtime_error("catboost: training failed (catboost fit returned an error)");
     ModelLib lib(s.model_lib);
     void* m = lib.create();

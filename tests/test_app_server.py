@@ -171,8 +171,9 @@ def test_params_are_written_explicitly_and_nested():
     assert out["lightgbm"]["num_leaves"] == 15 and out["max_obs"] == 50
     with pytest.raises(Exception):
         AppService._params(MI.MODELS["lightgbm"], "cpp", {"lightgbm.num_leaves": 99999})
-    with pytest.raises(Exception):                                  # the C++ catboost takes CatBoost's defaults only
-        AppService._params(MI.MODELS["catboost"], "cpp", {"catboost.depth": 4})
+    assert AppService._params(MI.MODELS["catboost"], "cpp", {"catboost.depth": 4})["catboost"] == {"depth": 4}
+    with pytest.raises(Exception):
+        AppService._params(MI.MODELS["catboost"], "cpp", {"catboost.depth": 40})
 
 
 # ------------------------------------------------------------------------------------------------ runs

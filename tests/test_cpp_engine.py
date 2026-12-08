@@ -12,6 +12,7 @@ Skipped when the native library has not been built (cpp/build.ps1, cpp/build.sh)
 import hashlib
 import importlib.metadata
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -271,9 +272,23 @@ def test_catboost_bit_identical_to_python():
     np.testing.assert_array_equal(f, py)
     r = C.CppEngine().run(EngineJob(task="global", method="catboost", train=train, horizon=8, seasonality=(1.0,), lag=12, workers=4))
     np.testing.assert_array_equal(r.forecasts, py)
-    with pytest.raises(Exception, match="defaults"):
-        C.CppEngine().run(EngineJob(task="global", method="catboost", train=train, horizon=8, seasonality=(1.0,), lag=12,
-                                    params={"catboost": {"depth": 4}}))
+    # settings: iterations, learning_rate and depth go to `catboost fit`; the forecasts are those of the catboost Python
+    # package (1.2.10) with the same arguments (tests/golden/python_engine/catboost_settings.npz), bit for bit
+    stored = np.load(PY / "catboost_settings.npz")
+    assert len(stored.files) == 5
+    for key in stored.files:
+        params = {}                                         # the key lists the arguments: "iterations=300_learning_rate=0.1_depth=8"
+        for name in ("iterations", "learning_rate", "depth"):
+            m = re.search(rf"{name}=([0-9.]+)", key)
+            if m:
+                params[name] = float(m.group(1)) if name == "learning_rate" else int(m.group(1))
+        r = C.CppEngine().run(EngineJob(task="global", method="catboost", train=train, horizon=8, seasonality=(1.0,), lag=12,
+                                        workers=4, params={"catboost": params}))
+        np.testing.assert_array_equal(r.forecasts, stored[key], err_msg=key)
+        assert not np.allclose(r.forecasts, py), key
+    for bad in ({"depth": 40}, {"iterations": 0}, {"learning_rate": 2}, {"l2_leaf_reg": 3}, {"depth": 2.5}):
+        with pytest.raises(C.EngineError):
+            C.catboost(train, 12, 8, params=bad)
 
 
 @pytest.mark.parametrize("method", ["stl_ets", "stl_arima"])

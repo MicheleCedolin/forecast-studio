@@ -63,6 +63,10 @@ def load_lib():
             lib.tsf_catboost.argtypes = [dp, i64p, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32,
                                          ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int32, dp,
                                          ctypes.c_char_p, ctypes.c_int32]
+            lib.tsf_catboost_params.restype = ctypes.c_int32
+            lib.tsf_catboost_params.argtypes = [dp, i64p, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32,
+                                                ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int32,
+                                                ctypes.c_int32, ctypes.c_double, ctypes.c_int32, dp, ctypes.c_char_p, ctypes.c_int32]
             lib.tsf_lightgbm.restype = ctypes.c_int32
             lib.tsf_lightgbm.argtypes = [dp, i64p, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32,
                                          ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int32, dp, ctypes.c_char_p, ctypes.c_int32]
@@ -99,6 +103,28 @@ def lightgbm_params(params: dict | None = None, workers: int = 1) -> dict:
     p.update(LIGHTGBM_FIXED)
     p["num_threads"] = int(workers) if workers and int(workers) > 1 else 0
     return p
+
+
+# CatBoost: its defaults (RMSE, random seed 0) unless one of these is given; they go to `catboost fit` as options.
+CATBOOST_KEYS = {"iterations": (int, 1, 100000), "learning_rate": (float, 1e-6, 1.0), "depth": (int, 1, 16)}
+
+
+def catboost_params(params: dict | None = None) -> dict:
+    """The user's CatBoost settings, validated (only the keys in CATBOOST_KEYS; empty values are left out)."""
+    out = {}
+    for k, v in (params or {}).items():
+        if k not in CATBOOST_KEYS:
+            raise ValueError(f"Unknown CatBoost parameter '{k}' (allowed: {', '.join(CATBOOST_KEYS)}).")
+        if v in (None, ""):
+            continue
+        kind, lo, hi = CATBOOST_KEYS[k]
+        x = float(v)
+        if kind is int and x != int(x):
+            raise ValueError(f"CatBoost {k} must be a whole number; given: {v!r}")
+        if not lo <= x <= hi:
+            raise ValueError(f"CatBoost {k} must be in [{lo}, {hi}]; given: {v!r}")
+        out[k] = kind(x)
+    return out
 
 
 def fixed_threads() -> int | None:
@@ -264,8 +290,9 @@ def catboost_paths() -> tuple[Path, Path] | None:
     return None
 
 
-def catboost(train: list[np.ndarray], lag: int, h: int, max_obs: int | None = None, threads: int = -1) -> np.ndarray:
-    """Global CatBoost (CatBoost's defaults, RMSE, random seed 0) trained by the CatBoost command-line program and
+def catboost(train: list[np.ndarray], lag: int, h: int, max_obs: int | None = None, threads: int = -1,
+             params: dict | None = None) -> np.ndarray:
+    """Global CatBoost (RMSE, random seed 0; CatBoost's defaults unless `params` gives iterations, learning_rate, depth) trained by the CatBoost command-line program and
     predicted through its model library, both driven from C++."""
     import tempfile
     lib = load_lib()
@@ -282,12 +309,17 @@ def catboost(train: list[np.ndarray], lag: int, h: int, max_obs: int | None = No
     values = np.ascontiguousarray(np.concatenate([np.asarray(s, dtype=np.float64) for s in train]) if n else np.zeros(0))
     out = np.empty((n, h), dtype=np.float64)
     msg = ctypes.create_string_buffer(1024)
+    try:
+        cb = catboost_params(params)
+    except ValueError as exc:
+        raise EngineError(str(exc)) from exc
     if threads <= 0:   # all cores; the catboost program rejects --thread-count -1 (the Python package accepts it)
         threads = os.cpu_count() or 1
     with tempfile.TemporaryDirectory(prefix="tsf_catboost_") as wd:
-        rc = lib.tsf_catboost(_ptr(values, ctypes.c_double), _ptr(offsets, ctypes.c_int64), n, int(lag), int(h),
-                              int(max_obs or 0), str(paths[0]).encode(), str(paths[1]).encode(), wd.encode(),
-                              int(threads), _ptr(out, ctypes.c_double), msg, 1024)
+        rc = lib.tsf_catboost_params(_ptr(values, ctypes.c_double), _ptr(offsets, ctypes.c_int64), n, int(lag), int(h),
+                                     int(max_obs or 0), str(paths[0]).encode(), str(paths[1]).encode(), wd.encode(),
+                                     int(threads), int(cb.get("iterations", 0)), float(cb.get("learning_rate", 0.0)),
+                                     int(cb.get("depth", 0)), _ptr(out, ctypes.c_double), msg, 1024)
     if rc != 0:
         raise EngineError(msg.value.decode(errors="replace"))
     return out
@@ -440,12 +472,9 @@ class CppEngine(Engine):
             max_obs = int(max_obs) if max_obs else None
             aliased = []
             if job.method == "catboost":
-                if (job.params or {}).get("catboost"):
-                    raise EngineError("The C++ catboost uses CatBoost's defaults (RMSE, random seed 0); custom CatBoost "
-                                      "parameters are not supported.")
                 threads = int(job.workers) if job.workers and int(job.workers) > 1 else -1
                 threads = fixed_threads() or threads
-                f = catboost(list(job.train), int(job.lag), job.horizon, max_obs, threads)
+                f = catboost(list(job.train), int(job.lag), job.horizon, max_obs, threads, (job.params or {}).get("catboost"))
             elif job.method == "lightgbm":
                 f = lightgbm(list(job.train), int(job.lag), job.horizon, max_obs, (job.params or {}).get("lightgbm"),
                              job.workers or 1)

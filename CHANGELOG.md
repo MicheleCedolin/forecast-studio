@@ -36,6 +36,8 @@ every method with its defaults, as before.
   criterion as before.
 - Auto ARIMA takes two switches, seasonal terms (yes / no) and the log transformation that the reference study tries
   first (yes / no), and the largest non-seasonal orders of the search, `max_p` and `max_q` (5 and 5 as before).
+- CatBoost takes the number of trees, the learning rate and the tree depth; left empty, CatBoost's defaults apply as
+  before. With each setting the forecasts equal those of the catboost Python package bit for bit.
 - The settings of ETS, NNAR and auto ARIMA are checked against R's forecast package (`tests/golden/r_settings`).
 - SES takes a fixed `alpha`; left empty, alpha is estimated for each series as before.
 - NNAR takes the number of lagged inputs `p` and the number of hidden units `size`; left empty, both follow R's rules as

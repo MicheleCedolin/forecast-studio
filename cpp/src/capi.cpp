@@ -644,15 +644,25 @@ TSF_API int tsf_pooled_regression(const double* values, const int64_t* offsets, 
 
 // Global CatBoost (training by the CatBoost command-line program, prediction by its model library). out: n_series x h.
 // Returns 0, or 1 on error (message in msg).
+// tsf_catboost_params: iterations, learning_rate, depth > 0 replace CatBoost's defaults (0 keeps the default).
+TSF_API int tsf_catboost_params(const double* values, const int64_t* offsets, int32_t n_series, int32_t lag, int32_t h,
+                                int32_t max_obs, const char* exe, const char* model_lib, const char* workdir, int32_t threads,
+                                int32_t iterations, double learning_rate, int32_t depth, double* out, char* msg, int32_t len);
 TSF_API int tsf_catboost(const double* values, const int64_t* offsets, int32_t n_series, int32_t lag, int32_t h,
                          int32_t max_obs, const char* exe, const char* model_lib, const char* workdir, int32_t threads,
                          double* out, char* msg, int32_t len) {
+    return tsf_catboost_params(values, offsets, n_series, lag, h, max_obs, exe, model_lib, workdir, threads, 0, 0.0, 0, out, msg, len);
+}
+TSF_API int tsf_catboost_params(const double* values, const int64_t* offsets, int32_t n_series, int32_t lag, int32_t h,
+                                int32_t max_obs, const char* exe, const char* model_lib, const char* workdir, int32_t threads,
+                                int32_t iterations, double learning_rate, int32_t depth, double* out, char* msg, int32_t len) {
     tsf::rs::X87Extended fpu_guard;              // R runs with 64-bit x87 precision
     try {
         std::vector<Vec> series(n_series);
         for (int32_t i = 0; i < n_series; ++i) series[i] = Vec(values + offsets[i], values + offsets[i + 1]);
         tsf::CatboostSetup s;
         s.exe = exe; s.model_lib = model_lib; s.workdir = workdir; s.threads = threads;
+        s.iterations = iterations; s.learning_rate = learning_rate; s.depth = depth;
         const std::vector<Vec> f = tsf::catboost_forecast(series, lag, h, max_obs, s);
         for (int32_t i = 0; i < n_series; ++i) std::copy(f[i].begin(), f[i].end(), out + static_cast<int64_t>(i) * h);
         if (msg && len > 0) msg[0] = '\0';
