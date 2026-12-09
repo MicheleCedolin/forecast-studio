@@ -54,6 +54,9 @@ browser page runs (all but the global ones), on the browser page too.
   runs exactly as before.
 
 ### Changed
+- Interface refinements in both editions after a review: keyboard focus is visible on the segmented controls, field
+  borders have more contrast, and on the browser page wide tables keep their first column and show that they scroll,
+  the file button, error messages and the method settings follow the page's style, and touch targets are larger.
 - The data sheets of the Excel template are named `Data_Long` and `Data_Wide`. Workbooks made from the earlier template
   (sheets `Veri_Uzun` and `Veri_Genis`) are still read, in the desktop edition and on the browser page.
 - The messages of the Excel conversion are in English only; the `--lang` option of `tsfstudio excel` is removed.

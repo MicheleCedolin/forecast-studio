@@ -554,3 +554,17 @@ table.t.featsum td.lv { text-align: left; color: var(--ink-2); white-space: norm
   .learn dl.ldl dt { margin-top: 6px; }
   .learn details.litem > summary .leng { margin-left: 0; }
 }
+
+/* ---- refinements of December 2026 (interface review) ---- */
+.seg button:focus-visible { outline-offset: -3px; }                       /* .seg clips an outline drawn outside the button */
+.seg button[aria-pressed=true]:focus-visible { outline-color: var(--hl-ink); }
+a.btn { text-decoration: none; display: inline-block; }
+label.chk, .upload label { font-family: var(--sans); font-size: 14.5px; }
+.engseg button.eng:only-child[aria-pressed=true] { background: transparent; color: var(--ink-2); border-color: var(--field-border); font-weight: 400; }   /* one engine: nothing to choose, no highlight */
+.chip { border-color: var(--field-border); }
+.list { max-height: 352px; }                                               /* half a row shows: the list scrolls */
+input[type=checkbox] { accent-color: var(--ink); }
+@media (max-width: 1180px) {
+  .margin:not(.collapsed) #margin-body h3 { padding-right: 118px; }        /* clear of the Collapse note button */
+  .margin.collapsed #margin-body:has(.pinbar) h3 { display: none; }        /* the pin bar already names the note */
+}

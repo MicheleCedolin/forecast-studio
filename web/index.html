@@ -167,6 +167,36 @@
   .live-status { margin: 10px 0 0; font: 14.5px var(--sans); color: var(--ink-2); overflow-wrap: anywhere; }
   .live-err { color: var(--pen); }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  /* ---- refinements of December 2026 (interface review) ---- */
+  input[type=file] { min-height: 44px; padding: 4px 0; }
+  input[type=file]::file-selector-button { font: 700 14px var(--sans); color: var(--ink); background: transparent; border: 2px solid var(--ink); border-radius: 3px; padding: 8px 14px; margin-right: 12px; cursor: pointer; }
+  /* wide tables: the first column stays, and a shadow at the right edge says there is more */
+  #summary th:first-child, #summary td:first-child, #featTable th:first-child, #featTable td:first-child { position: sticky; left: 0; background: var(--paper); }
+  .scroll { background: linear-gradient(var(--paper), var(--paper)) right / 28px 100% no-repeat local,
+                        linear-gradient(to left, var(--rule), transparent) right / 12px 100% no-repeat scroll; }
+  @media (max-width: 520px) {
+    th, td { padding: 6px 7px; }
+    #featTable td:first-child { white-space: normal; overflow-wrap: anywhere; min-width: 9em; max-width: 40vw; }
+  }
+  #methodSettings { border-top: 1px solid var(--rule-soft); margin-top: 12px; }
+  #methodSettings > summary { padding: 10px 0; }
+  #settingsFields { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); margin-top: 12px; }
+  #settingsFields .changed select, #settingsFields .changed input { border-color: var(--ink); box-shadow: inset 3px 0 0 var(--hl); }
+  #settingsFields [aria-invalid=true] { border-color: var(--pen); box-shadow: inset 3px 0 0 var(--pen); }
+  .chip:disabled { color: var(--pencil); border-bottom-color: var(--rule); cursor: default; }
+  .status.error, .note.error { border-left: 3px solid var(--pen); background: var(--pen-soft); color: var(--ink); padding: 8px 12px; }
+  @media (pointer: coarse) {                                              /* touch: targets of at least 44 px */
+    .btn.small, .pca-legend button, .seg button:not(.btn) { min-height: 44px; }
+    details > summary { padding: 10px 0; }
+    .chip { position: relative; }
+    .chip::after { content: ""; position: absolute; inset: -10px -6px; }
+    .files a { padding: 10px 0; margin-top: 0; }
+    .chk input { width: 20px; height: 20px; flex: none; }
+  }
+  #pcaBox .grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  #pcaBox .grid > div:last-child { grid-column: 1 / -1; }
+  footer.note { border-top: 1px solid var(--rule); padding-top: 12px; font-size: 14.5px; }
+  input[type=checkbox] { accent-color: var(--ink); }
 </style>
 </head>
 <body>

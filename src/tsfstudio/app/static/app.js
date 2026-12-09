@@ -1260,6 +1260,7 @@ function renderResults() {
   const sec = $("#results");
   const r = S.run;
   const head = secHead("results", 6, "Results", r && r.detail.future ? "A forecast of the future: the chart shows each series with its forecast and intervals; the files hold the forecast table."
+    : r ? "Summary, diagnostics, a sample-series chart and per-series errors of the run below."
     : "When a run finishes, the summary, diagnostics, a sample-series chart and per-series errors appear here.");
   if (!r) { sec.replaceChildren(...head, el("p", { class: "empty", text: S.job && S.job.status === "running" ? "Run in progress…" : "No results yet. Start a run or open one from Past runs." })); return; }
   const m = r.detail.manifest, d = r.detail, dg = d.diagnostics || {};

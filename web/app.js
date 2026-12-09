@@ -338,6 +338,7 @@
     let n = 0;
     for (const p of methodParams()) {
       const changed = !isDefault(p, settingValue(p));
+      document.getElementById("set-" + p.key).removeAttribute("aria-invalid");
       document.getElementById("set-" + p.key).parentNode.classList.toggle("changed", changed);
       if (changed) n++;
     }
@@ -582,7 +583,9 @@
     if (chosen.error) {
       status(chosen.error, true);
       $("methodSettings").open = true;
-      document.getElementById("set-" + chosen.key).focus();
+      const bad = document.getElementById("set-" + chosen.key);
+      bad.setAttribute("aria-invalid", "true");
+      bad.focus();
       return;
     }
     const config = ["method=" + chosen.spec, "missing_policy=" + $("missing").value, "threads=1", "eol=lf",
@@ -1716,7 +1719,7 @@
     restoring = !!restore;
     worker = new Worker("worker.js" + V);
     worker.onmessage = onWorkerMessage;
-    worker.onerror = (e) => { endRun(); pendingRun = null; status("The engine could not be loaded: " + (e.message || "unknown error"), true); };
+    worker.onerror = (e) => { endRun(); pendingRun = null; console.error(e.message || e); status("The engine could not be loaded. Check the connection and reload the page.", true); };
   }
   startWorker(false);
   if (location.protocol === "file:") {
