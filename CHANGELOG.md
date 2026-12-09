@@ -22,6 +22,15 @@ with the Python and R engines is in the `python-edition` branch.
 - The `manifest.json` of a desktop run records the Forecast Studio version and the version of the engine. To cite
   results, give the release (or the commit) you used.
 
+## Unreleased (browser page)
+
+### Added
+- The browser page can be installed as an app on phones, tablets and computers (PWA): "Install as an app" on Android,
+  Chrome and Edge, "Add to Home Screen" from Safari's Share menu on iPhone and iPad. Installed, it opens from the home
+  screen in its own window and works without an internet connection (the engine, the page and the Learn texts are kept
+  on the device; an example dataset once it has been used). A new release is downloaded in the background and offered
+  with a "Reload" notice. Forecasts are unchanged.
+
 ## 0.3.0 (2026-12-08)
 
 Contains tsfcore 0.5.0. With every setting left at its default, the forecasts of 0.2.0 are unchanged. The settings below are in the desktop edition and, for the methods the

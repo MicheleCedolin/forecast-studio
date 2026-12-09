@@ -1,0 +1,26 @@
+{
+  "id": "./",
+  "name": "Forecast Studio: time-series forecasting in the browser",
+  "short_name": "Forecast Studio",
+  "description": "Forecast time series on your own device: load an Excel, CSV or Monash .tsf file, choose a method (ETS, ARIMA, Theta, TBATS and more) and see the forecast with prediction intervals. Nothing is uploaded; works offline once installed.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f7f8",
+  "theme_color": "#12294b",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["education", "productivity", "business", "utilities"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Run a forecast", "url": "./" },
+    { "name": "Desktop version for Windows", "url": "./desktop.html" }
+  ],
+  "prefer_related_applications": false
+}

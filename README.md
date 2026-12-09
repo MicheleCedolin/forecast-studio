@@ -79,6 +79,13 @@ It has the same measures, series features, live data sources and Learn texts as 
 (`tools/build_web_learn.py` and `tools/sync_shared_ui.py` keep the shared parts in step). `.github/workflows/pages.yml`
 builds the WebAssembly module and publishes the page with GitHub Pages; `cpp/build_wasm.ps1` is the same build on Windows.
 
+The page is an installable web app (PWA): on Android, Chrome or Edge it offers "Install as an app"; on iPhone and iPad
+it is added with Safari's Share, "Add to Home Screen". Installed, it opens in its own window and works offline: the
+service worker (`web/sw.js`, `web/pwa.js`) keeps the page and the engine on the device, and each example dataset once
+it has been used. The precache list is written at publication (`tools/build_web_sw.py`); the icons come from
+`packaging/assets/make_icons.py`. The manifest (`web/manifest.webmanifest`) is also what PWABuilder needs to package
+the page for Google Play or the App Store.
+
 ## Shared core: tsfcore (`cpp/`)
 
 A C++17 library with a plain C interface: the forecasting methods, the error measures, the `.tsf` reader and the

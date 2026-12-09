@@ -3,6 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#12294b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Forecast Studio">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Forecast Studio in the browser</title>
 <link rel="stylesheet" href="shared/tokens.css?v=__BUILD__">
 <style>
@@ -197,6 +204,13 @@
   #pcaBox .grid > div:last-child { grid-column: 1 / -1; }
   footer.note { border-top: 1px solid var(--rule); padding-top: 12px; font-size: 14.5px; }
   input[type=checkbox] { accent-color: var(--ink); }
+  /* installable app (pwa.js): the masthead button and the notice at the bottom of the page */
+  .masthead .install { margin: 10px 0 0; }
+  .pwanote { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 50; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+    width: max-content; max-width: min(36rem, calc(100vw - 32px)); padding: 10px 12px; background: var(--white); color: var(--ink);
+    border: 1px solid var(--rule); border-left: 4px solid var(--hl); border-radius: 3px; box-shadow: 0 4px 18px rgba(0, 0, 0, .18); font: 15px/1.4 var(--sans); }
+  .pwanote > span { flex: 1 1 12rem; }
+  @media (max-width: 640px) { .pwanote { width: calc(100vw - 32px); bottom: max(16px, env(safe-area-inset-bottom)); } }
 </style>
 </head>
 <body>
@@ -416,5 +430,6 @@
 <script src="convert.js?v=__BUILD__"></script>
 <script src="shared/livedata.js?v=__BUILD__"></script>
 <script src="app.js?v=__BUILD__"></script>
+<script src="pwa.js?v=__BUILD__"></script>
 </body>
 </html>
