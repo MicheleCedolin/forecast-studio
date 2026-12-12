@@ -32,3 +32,18 @@ def test_newest_entry_names_the_core_version():
 
 def test_newest_entry_has_release_notes():
     assert (ROOT / "packaging" / f"RELEASE_NOTES_{__version__}.md").is_file()
+
+
+def test_browser_citation_box_follows_citation_cff():
+    """The "How to cite" box of both browser pages names the version, year and DOI of CITATION.cff."""
+    citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+    version = re.search(r"^version: (\S+)$", citation, flags=re.M).group(1)
+    doi = re.search(r"^doi: (\S+)$", citation, flags=re.M).group(1)
+    released = re.search(r'^date-released: "(\d{4})-', citation, flags=re.M)
+    for page in ("index.html", "desktop.html"):
+        html = (ROOT / "web" / page).read_text(encoding="utf-8")
+        box = html[html.index('id="cite"'):html.index("</section>", html.index('id="cite"'))]
+        assert f"(Version {version})" in box and f"version   = {{{version}}}" in box, page
+        assert f"https://doi.org/{doi}" in box and f"doi       = {{{doi}}}" in box, page
+        if released:
+            assert f"Cedolin, M. ({released.group(1)})" in box and f"year      = {{{released.group(1)}}}" in box, page
