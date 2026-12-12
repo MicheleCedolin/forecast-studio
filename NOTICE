@@ -164,6 +164,9 @@ Latin Modern (src/tsfstudio/app/static/fonts, web/fonts): Copyright 2003-2009 B.
   behalf of TeX Users Groups), GUST Font License 1.0. The files are modified subsets; LICENSE-LatinModern.txt beside
   them describes the changes. Original fonts: https://ctan.org/pkg/lm. Texts: licenses/GUST-Font-License.txt,
   LPPL-1.3c.txt.
+Libre Baskerville Bold (web/fonts, the app name on the browser page): Copyright 2012 The Libre Baskerville Project
+  Authors, SIL Open Font License 1.1. Unchanged Latin and Latin Extended subsets (woff2, from @fontsource); the licence
+  text is web/fonts/LICENSE-LibreBaskerville.txt.
 
 Data
 ====

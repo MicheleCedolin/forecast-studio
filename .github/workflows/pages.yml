@@ -50,6 +50,7 @@ jobs:
           # the licence texts are published with the page (linked at its end)
           cp LICENSE web/LICENSE.txt
           cp NOTICE web/NOTICE.txt
+          cp CITATION.cff web/CITATION.cff                    # offered in the citation box
           cp -r licenses web/licenses
           # stamp the version into the page, so that every file is requested as "<name>?v=<commit>"
           sed -i "s/__BUILD__/${GITHUB_SHA::7}/g" web/index.html web/desktop.html web/app.js web/pwa.js

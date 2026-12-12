@@ -14,6 +14,8 @@
   let result = null;       // the last run: files, manifest, rows, ...
   let pendingRun = null;   // timing of the run in progress
   let seriesToken = 0;
+  // anonymous usage counts (family.js, GoatCounter): only the event name, never data, settings or results
+  const track = (name) => { if (window.fsTrack) window.fsTrack(name); };
 
   // ------------------------------------------------------------------------------------------- small helpers
   function el(tag, attrs, ...kids) {
@@ -241,6 +243,7 @@
     $("example").value = "";
     const bytes = await f.arrayBuffer();
     resetConversion();
+    track("fs-own-file");
     if (TsfConvert.isTsf(f.name, bytes)) { sendFile(f.name, bytes, null); return; }
     table = { name: f.name, bytes };
     convertTable();
@@ -256,6 +259,7 @@
       $("file").value = "";
       resetConversion();
       sendFile(info.file, await r.arrayBuffer(), info);
+      track("fs-example");
     } catch (err) {
       $("dataInfo").textContent = "The example could not be loaded (" + err.message + "); choose a file of your own instead.";
     }
@@ -284,6 +288,7 @@
   })();
   const fetchedAt = (src) => src.fetched_utc.replace("T", " ").replace("Z", " UTC");
   function useLive(r) {
+    track("fs-live-data");
     $("example").value = "";
     $("file").value = "";
     resetConversion();
@@ -610,6 +615,7 @@
     setProgress(0);
     status(pilot ? "Timing " + pilot + " series to estimate the run…" : (future ? "Forecasting " : "Running ") + limit + " series…");
     worker.postMessage({ type: "run", config, pilot, future: future ? h : 0, auto });
+    track(future ? "fs-run-future" : "fs-run-test");
   });
 
   function onEstimate(msg) {
@@ -1201,6 +1207,7 @@
     $("charTsfRow").hidden = false;
     $("charStatus").textContent = "Computing the features of " + data.stats.n_series + " series…";
     worker.postMessage({ type: "features", token: ++featToken, tsfeatures: $("charTsf").checked });
+    track("fs-features");
   }
   $("charRun").addEventListener("click", requestFeatures);
   $("charTsf").addEventListener("change", () => { if (data && $("charRun").hidden) requestFeatures(); });
