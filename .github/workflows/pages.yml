@@ -6,7 +6,7 @@ name: Browser page
 on:
   push:
     branches: [main]
-    paths: ["cpp/**", "web/**", "LICENSE", "NOTICE", "licenses/**", ".github/workflows/pages.yml"]   # web/learn.json: python tools/build_web_learn.py
+    paths: ["cpp/**", "web/**", "LICENSE", "NOTICE", "licenses/**", "tools/build_web_sw.py", ".github/workflows/pages.yml"]   # web/learn.json: python tools/build_web_learn.py
   workflow_dispatch:
 
 permissions:
@@ -53,7 +53,9 @@ jobs:
           cp CITATION.cff web/CITATION.cff                    # offered in the citation box
           cp -r licenses web/licenses
           # stamp the version into the page, so that every file is requested as "<name>?v=<commit>"
-          sed -i "s/__BUILD__/${GITHUB_SHA::7}/g" web/index.html web/desktop.html web/app.js
+          sed -i "s/__BUILD__/${GITHUB_SHA::7}/g" web/index.html web/desktop.html web/app.js web/pwa.js
+          # installable app (PWA): list every file of the finished page in the service worker's offline cache
+          python3 tools/build_web_sw.py
           ls -l web
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
