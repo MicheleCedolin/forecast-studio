@@ -1,0 +1,93 @@
+/* family.css: the shared look of Michele Cedolin's research software
+   (michelecedolin.com, VRP Solver, CLRP Solver, LLRP Solver, Forecast Studio).
+   The solvers carry the same family strip (.fam-bar), footer line (.fam-foot), display face and colours; this copy
+   re-maps Forecast Studio's own tokens (shared/tokens.css) onto them. It is linked after the page's own <style>, so
+   its rules win at equal specificity. Layout, numbering and the Learn tab are untouched.
+   Browser page only: the desktop application keeps shared/tokens.css as it is. */
+@font-face{font-family:'Libre Baskerville';font-style:normal;font-weight:700;font-display:swap;src:url(fonts/libre-baskerville-latin-700-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Libre Baskerville';font-style:normal;font-weight:700;font-display:swap;src:url(fonts/libre-baskerville-latin-ext-700-normal.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+
+:root {
+  --fam-paper: #faf7ef; --fam-panel: #fffdf8; --fam-line: #e2dbc9; --fam-ink: #1b1a17; --fam-soft: #58564d;
+  --fam-accent: #8a2b1c; --fam-accent-hover: #6f2216; --fam-accent-ink: #ffffff; --fam-accent-soft: #f4e7e2; --fam-code: #f2ede1;
+  --fam-data: #24476b; /* chart lines and points, so that data are not drawn in the accent red */
+  --fam-bar: #1b1a17; --fam-bar-ink: #ece6d8; --fam-bar-soft: #b9b2a2;
+  --fam-display: "Libre Baskerville", "Baskerville", "Baskerville Old Face", Georgia, "Times New Roman", serif;
+
+  /* Forecast Studio tokens, re-mapped. --blue keeps its data role (forecast line, histogram, intervals) in the family
+     navy; links, focus rings and the primary button take the accent below. The yellow highlighter becomes a light
+     oxblood (selection, forecast-horizon band, changed settings). */
+  --paper: var(--fam-paper); --white: var(--fam-panel); --ink: var(--fam-ink); --ink-2: #3f3d37; --pencil: var(--fam-soft);
+  --rule: #d6cdb8; --rule-soft: #ebe5d6; --field-border: #857f71; --placeholder: var(--fam-soft);
+  --hl: #e2b4a6; --hl-soft: var(--fam-accent-soft); --hl-ink: var(--fam-ink); --sel-bg: #fbf1ec;
+  --blue: var(--fam-data); --on-ink: var(--fam-paper); --ink-hover: #000000; --hover: rgba(27, 26, 23, .05);
+  --veil: rgba(250, 247, 239, .62); --band-op: .45; --eng-no: #6b675c;
+  --pi80: rgba(36, 71, 107, .24); --pi95: rgba(36, 71, 107, .11);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --fam-paper: #16171b; --fam-panel: #1f2025; --fam-line: #35363d; --fam-ink: #ece6d8; --fam-soft: #aaa496;
+    --fam-accent: #e39a87; --fam-accent-hover: #f0b6a6; --fam-accent-ink: #1a0f0c; --fam-accent-soft: #3a2420; --fam-code: #26272d; --fam-data: #8fb6dd;
+    --fam-bar: #0e0f12; --fam-bar-ink: #ece6d8; --fam-bar-soft: #9d978a;
+    --ink-2: #cfc9bb; --rule: #3c3d44; --rule-soft: #2a2b31; --field-border: #6f6a60; --hl: #7a4034; --hl-soft: #3a2420;
+    --hl-ink: #ece6d8; --sel-bg: #2e1f1b; --ink-hover: #ffffff; --hover: rgba(236, 230, 216, .06); --veil: rgba(31, 32, 37, .6);
+    --band-op: .5; --eng-no: #8f8a7e; --pi80: rgba(143, 182, 221, .30); --pi95: rgba(143, 182, 221, .14);
+  }
+}
+:root[data-theme="dark"] {
+  --fam-paper: #16171b; --fam-panel: #1f2025; --fam-line: #35363d; --fam-ink: #ece6d8; --fam-soft: #aaa496;
+  --fam-accent: #e39a87; --fam-accent-hover: #f0b6a6; --fam-accent-ink: #1a0f0c; --fam-accent-soft: #3a2420; --fam-code: #26272d; --fam-data: #8fb6dd;
+  --fam-bar: #0e0f12; --fam-bar-ink: #ece6d8; --fam-bar-soft: #9d978a;
+  --ink-2: #cfc9bb; --rule: #3c3d44; --rule-soft: #2a2b31; --field-border: #6f6a60; --hl: #7a4034; --hl-soft: #3a2420;
+  --hl-ink: #ece6d8; --sel-bg: #2e1f1b; --ink-hover: #ffffff; --hover: rgba(236, 230, 216, .06); --veil: rgba(31, 32, 37, .6);
+  --band-op: .5; --eng-no: #8f8a7e; --pi80: rgba(143, 182, 221, .30); --pi95: rgba(143, 182, 221, .14);
+}
+
+/* accent roles (the page's own rules use --blue for these) */
+a { color: var(--fam-accent); }
+:focus-visible, h2:focus-visible, .chart svg:focus-visible { outline-color: var(--fam-accent); }
+select:focus, input[type=number]:focus { outline-color: var(--fam-accent); }
+.chip .chg { color: var(--fam-accent); }
+.btn:not(.ghost):not(:disabled) { background: var(--fam-accent); border-color: var(--fam-accent); color: var(--fam-accent-ink); }
+@media (hover: hover) { .btn:not(.ghost):hover:not(:disabled) { background: var(--fam-accent-hover); border-color: var(--fam-accent-hover); } }
+nav button[aria-selected=true] { border-bottom-color: var(--fam-accent); }
+input[type=checkbox], input[type=radio] { accent-color: var(--fam-accent); }
+
+/* display face for the app name and page title */
+h1, .brand { font-family: var(--fam-display); font-weight: 700; letter-spacing: 0; }
+.fam-name { display: inline-flex; align-items: center; gap: .45em; }
+.fam-mark { width: 1.15em; height: 1.15em; flex: none; color: var(--fam-ink); }
+.fam-mark .d { fill: var(--fam-accent); stroke: none; }
+.fam-mark .f { stroke: var(--fam-accent); }
+
+/* family strip */
+.fam-bar { background: var(--fam-bar); color: var(--fam-bar-ink); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+.fam-bar .fam-in { max-width: 1180px; margin: 0 auto; padding: 6px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.fam-bar a { color: var(--fam-bar-ink); text-decoration: none; }
+.fam-bar a:hover, .fam-bar a:focus-visible { text-decoration: underline; }
+.fam-home { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.fam-mono { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 3px; background: var(--fam-accent); color: var(--fam-accent-ink); font: 700 11px/1 var(--fam-display); letter-spacing: .02em; }
+.fam-desk { color: var(--fam-bar-soft); }
+.fam-apps { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; }
+.fam-apps a { color: var(--fam-bar-soft); }
+.fam-apps a[aria-current="page"] { color: var(--fam-bar-ink); font-weight: 600; }
+
+/* footer line */
+.fam-foot { max-width: 1180px; margin: 0 auto; padding: 10px 20px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--fam-soft); font-size: .85rem; }
+.fam-foot .fam-mono { width: 18px; height: 18px; font-size: 9px; }
+.fam-foot a { color: var(--fam-accent); }
+.fam-links { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; }
+.fam-links a { display: inline-block; padding: 4px 0; }
+.fam-contact { flex-basis: 100%; }
+main + .fam-foot { max-width: 900px; padding-left: 16px; padding-right: 16px; font-family: var(--sans); }
+
+/* citation box (footer of both pages) */
+.cite { border-top: 1px solid var(--rule); padding-top: 14px; margin-top: 8px; }
+.cite h2 { font-size: 20px; margin: 0 0 6px; }
+.cite p { margin: 4px 0; }
+.cite pre { background: var(--fam-code); border: 1px solid var(--rule); border-left: 3px solid var(--fam-accent); padding: 10px 12px; overflow-x: auto;
+  font: 13px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; margin: 8px 0; white-space: pre; }
+.cite .row { margin-top: 6px; }
+.cite-ok { font: 14px var(--sans); color: var(--ok); }
+
+@media print { .fam-bar, .cite .row { display: none; } }

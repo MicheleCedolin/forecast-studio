@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Forecast Studio in the browser</title>
 <link rel="stylesheet" href="shared/tokens.css?v=__BUILD__">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%238a2b1c'/%3E%3Ctext x='16' y='21.5' text-anchor='middle' font-family='Libre Baskerville,Baskerville,Georgia,Times New Roman,serif' font-weight='700' font-size='14' fill='%23ffffff'%3EMC%3C/text%3E%3C/svg%3E">
+<meta name="theme-color" content="#1b1a17">
 <style>
   /* Colours, type stacks and the band opacity come from shared/tokens.css (the desktop application's tokens).
      The manuscript style of the desktop application (src/tsfstudio/app/static/app.css): Latin Modern type, navy ink,
@@ -198,11 +200,14 @@
   footer.note { border-top: 1px solid var(--rule); padding-top: 12px; font-size: 14.5px; }
   input[type=checkbox] { accent-color: var(--ink); }
 </style>
+<!-- the family look of Michele Cedolin's research software (the solvers share it); after the page's own rules -->
+<link rel="stylesheet" href="family.css?v=__BUILD__">
 </head>
 <body>
+<div class="fam-bar"><div class="fam-in"><a class="fam-home" href="https://michelecedolin.com/"><span class="fam-mono" aria-hidden="true">MC</span>Michele Cedolin</a><span class="fam-desk">Research software</span><div class="fam-apps" role="navigation" aria-label="Other tools"><a href="https://michelecedolin.com/VRP-Learn/">VRP Solver</a><a href="./" aria-current="page">Forecast Studio</a></div></div></div>
 <main>
   <header class="masthead">
-    <h1>Forecast Studio in the browser</h1>
+    <h1 class="fam-name"><svg class="fam-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18 L6.5 13 L9.5 15 L13 9"/><path class="f" d="M15.5 10.2 L18 12 L21 6.5" stroke-dasharray="2 2.2"/><circle cx="3" cy="18" r="1.2" fill="currentColor"/><rect class="d" x="12" y="8" width="3.4" height="3.4"/></svg>Forecast Studio in the browser</h1>
     <p class="sub">The forecasting engine runs on this device; your data is not sent anywhere.</p>
     <p class="desk">For global models (pooled regression and LightGBM), Excel results, past runs and the
       comparison of several methods, use the <a href="desktop.html">desktop version for Windows</a>
@@ -401,6 +406,26 @@
       <ol id="learnRefs"></ol>
     </section>
   </div>
+  <section id="cite" class="cite" aria-labelledby="citeTitle">
+    <h2 id="citeTitle">How to cite</h2>
+    <!-- version, year and DOI follow CITATION.cff (tests/test_versions.py checks them) -->
+    <p id="citeApa">Cedolin, M. (2026). <i>Forecast Studio</i> (Version 0.3.0) [Computer software]. Zenodo.
+      <a href="https://doi.org/10.5281/zenodo.24748637" target="_blank" rel="noopener">https://doi.org/10.5281/zenodo.24748637</a></p>
+<pre id="citeBib">@software{cedolin_forecast_studio,
+  author    = {Cedolin, Michele},
+  title     = {Forecast Studio},
+  version   = {0.3.0},
+  year      = {2026},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.24748637},
+  url       = {https://michelecedolin.com/forecast-studio}
+}</pre>
+    <div class="row"><button id="citeCopy" class="btn ghost small" type="button">Copy BibTeX</button>
+      <a href="CITATION.cff" download>CITATION.cff</a>
+      <span id="citeOk" class="cite-ok" role="status" hidden>Copied</span></div>
+    <p class="note">The DOI names all versions and leads to the newest; each release has its own DOI on Zenodo. If you use a
+      method in published work, please also cite its original paper (Learn, References).</p>
+  </section>
   <footer class="note">
     <p>Forecast Studio is free software under the <a href="LICENSE.txt">GNU GPL, version 3 or later</a>, without any
       warranty. <a href="https://github.com/MicheleCedolin/forecast-studio" target="_blank" rel="noopener">Source code</a>
@@ -409,12 +434,20 @@
       <a href="https://forecastingdata.org/" target="_blank" rel="noopener">Monash Time Series Forecasting Archive</a>
       (Godahewa et al., 2021), files unchanged, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>
       (<a href="data/README.md">sources</a>).</p>
+    <p>Privacy: the page counts visits and a few actions (example loaded, forecast run, file downloaded) with
+      <a href="https://www.goatcounter.com/" target="_blank" rel="noopener">GoatCounter</a>, without cookies and without
+      storing personal data or IP addresses; only these counts and totals are kept. Your data and results never leave this
+      device (<a href="https://github.com/MicheleCedolin/forecast-studio/blob/main/docs/PRIVACY.md" target="_blank" rel="noopener">privacy statement</a>).</p>
   </footer>
 </main>
+<div class="fam-foot"><span class="fam-mono" aria-hidden="true">MC</span><span>Research software by <a href="https://michelecedolin.com/">Michele Cedolin</a></span><span class="fam-links"><a href="#run" data-tab="run">Forecast</a><a href="#learn" data-tab="learn">Learn</a><a href="desktop.html">Desktop</a><a href="https://github.com/MicheleCedolin/forecast-studio">GitHub</a><a href="https://michelecedolin.com/">michelecedolin.com</a></span><span class="fam-contact">More questions? <a href="mailto:contact@michelecedolin.com">contact@michelecedolin.com</a></span></div>
 <!-- __BUILD__ is replaced by the commit id when the page is published, so a browser never mixes files of two versions -->
 <script src="shared/format.js?v=__BUILD__"></script>
 <script src="convert.js?v=__BUILD__"></script>
 <script src="shared/livedata.js?v=__BUILD__"></script>
 <script src="app.js?v=__BUILD__"></script>
+<script src="family.js?v=__BUILD__"></script>
+<!-- anonymous counts (see the privacy line at the end of the page) -->
+<script data-goatcounter="https://michelecedolin.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </body>
 </html>
