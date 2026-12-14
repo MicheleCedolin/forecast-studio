@@ -1,0 +1,10 @@
+# Source distribution: the Python package, the C++ sources of tsfcore it is built from, and the licence files.
+include LICENSE NOTICE README.md CHANGELOG.md CITATION.cff
+recursive-include licenses *
+include cpp/CMakeLists.txt cpp/README.md cpp/build.sh cpp/build.ps1
+recursive-include cpp/src *
+prune cpp/build
+prune cpp/build_wasm
+# A library built on this machine does not belong in a source distribution.
+exclude src/tsfstudio/native/*.so src/tsfstudio/native/*.dll
+global-exclude __pycache__ *.py[cod]

@@ -17,6 +17,12 @@ the `python-edition` branch.
 
 ## Desktop edition
 
+Install from PyPI (Linux and Windows wheels contain the C++ library; elsewhere it is built during installation, which
+needs CMake and GCC):
+
+    pip install tsfstudio
+    python -m tsfstudio app
+
 A local application: a small Python server (reachable from this computer only) with an interface in the browser
 (`docs/APP.md`). It runs all 49 methods of the C++ engine (44 local, 5 global: pooled regression, LightGBM in three
 forms and CatBoost) on multiple CPU threads.

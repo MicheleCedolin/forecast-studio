@@ -22,6 +22,17 @@ with the Python and R engines is in the `python-edition` branch.
 - The `manifest.json` of a desktop run records the Forecast Studio version and the version of the engine. To cite
   results, give the release (or the commit) you used.
 
+## 0.2.1 (2026-12-14)
+
+Contains tsfcore 0.4.0.
+
+A packaging release: the methods, the forecasts and the interfaces are those of 0.2.0.
+
+### Added
+- The package can be installed with `pip install tsfstudio`. Wheels for Linux (x86-64, glibc 2.28 or later) and
+  Windows (x86-64) contain the native library tsfcore; the source distribution contains the C++ sources and builds the
+  library on installation with CMake and GCC (`setup.py`).
+
 ## 0.2.0 (2026-12-02)
 
 Contains tsfcore 0.4.0.

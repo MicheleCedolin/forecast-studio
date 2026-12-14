@@ -1,0 +1,113 @@
+# Builds the distributions for PyPI and, for a release tag, publishes them.
+#   sdist     the Python package with the C++ sources of tsfcore
+#   linux     wheel for x86-64 with glibc 2.28 or later, built in the manylinux_2_28 image (GCC, libstdc++ linked in)
+#   windows   wheel for x86-64, tsfcore.dll built with MinGW-w64 GCC as for the Windows package
+# Every wheel is installed into a fresh environment and run before it is kept.
+# Publishing uses PyPI's trusted publishing (no token is stored): only for tags v*, in the environment "pypi".
+name: Wheels
+
+on:
+  push:
+    branches: ["release-*"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sdist:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build
+      - run: python -m build --sdist
+      - name: The source distribution installs and runs (the library is built from cpp/)
+        run: |
+          python -m venv /tmp/v && /tmp/v/bin/pip install dist/*.tar.gz
+          cd /tmp && /tmp/v/bin/python -m tsfstudio engines
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-sdist
+          path: dist/*.tar.gz
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: quay.io/pypa/manylinux_2_28_x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build tsfcore and the wheel
+        run: |
+          export PATH=/opt/python/cp312-cp312/bin:$PATH
+          python -m pip install build auditwheel
+          TSF_STATIC_RUNTIME=ON bash cpp/build.sh
+          python -m build --wheel
+          auditwheel repair dist/*.whl -w wheelhouse
+          ls -l wheelhouse
+      - name: The wheel installs and runs
+        run: |
+          /opt/python/cp310-cp310/bin/python -m venv /tmp/v
+          /tmp/v/bin/pip install wheelhouse/*.whl
+          cd /tmp && /tmp/v/bin/python -m tsfstudio engines
+          /tmp/v/bin/python "$GITHUB_WORKSPACE/tools/wheel_check.py"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux
+          path: wheelhouse/*.whl
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-make
+      - name: Build tsfcore.dll and the wheel
+        run: |
+          $env:PATH = "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin;$env:PATH"
+          powershell -ExecutionPolicy Bypass -File cpp/build.ps1
+          python -m pip install build
+          python -m build --wheel
+          Get-ChildItem dist
+      - name: The wheel installs and runs
+        run: |
+          python -m venv $env:RUNNER_TEMP\v
+          $whl = (Get-ChildItem dist\*.whl | Select-Object -First 1).FullName
+          & "$env:RUNNER_TEMP\v\Scripts\pip.exe" install $whl
+          Push-Location $env:RUNNER_TEMP
+          & "$env:RUNNER_TEMP\v\Scripts\python.exe" -m tsfstudio engines
+          & "$env:RUNNER_TEMP\v\Scripts\python.exe" "$env:GITHUB_WORKSPACE\tools\wheel_check.py"
+          Pop-Location
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: dist/*.whl
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [sdist, linux, windows]
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
