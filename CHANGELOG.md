@@ -22,6 +22,17 @@ with the Python and R engines is in the `python-edition` branch.
 - The `manifest.json` of a desktop run records the Forecast Studio version and the version of the engine. To cite
   results, give the release (or the commit) you used.
 
+## 0.2.2 (2026-12-15)
+
+Contains tsfcore 0.4.0.
+
+### Added
+- macOS: `pip install tsfstudio` installs a wheel for macOS 11 or later that contains the native library for Apple
+  silicon and Intel processors (one universal library, built with Apple Clang without fused multiply-add). The
+  optional LightGBM and CatBoost libraries are looked up under their macOS names.
+
+On Windows and Linux the library is built as in 0.2.1 and gives the same forecasts.
+
 ## 0.2.1 (2026-12-14)
 
 Contains tsfcore 0.4.0.

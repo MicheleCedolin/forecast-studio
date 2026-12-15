@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tsfstudio"
-version = "0.2.1"
+version = "0.2.2"
 description = "Forecast Studio (desktop edition): run forecasting models on TSF datasets with the C++ engine and get error measures and analysis outputs"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -15,6 +15,7 @@ keywords = ["forecasting", "time series", "benchmarking", "reproducibility"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Science/Research",
+  "Operating System :: MacOS",
   "Operating System :: Microsoft :: Windows",
   "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3",

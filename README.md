@@ -17,8 +17,8 @@ the `python-edition` branch.
 
 ## Desktop edition
 
-Install from PyPI (Linux and Windows wheels contain the C++ library; elsewhere it is built during installation, which
-needs CMake and GCC):
+Install from PyPI (the wheels for Windows, Linux and macOS contain the C++ library; elsewhere it is built during
+installation, which needs CMake and a C++17 compiler):
 
     pip install tsfstudio
     python -m tsfstudio app

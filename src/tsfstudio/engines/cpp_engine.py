@@ -237,7 +237,7 @@ def catboost_paths() -> tuple[Path, Path] | None:
     """(catboost executable, model library) or None. Looked up in TSFSTUDIO_CATBOOST_DIR, the package's native/catboost
     folder (release build) and the repository's third_party/catboost folder (downloaded from the CatBoost releases)."""
     exe = "catboost.exe" if platform.system() == "Windows" else "catboost"
-    lib = "catboostmodel.dll" if platform.system() == "Windows" else "libcatboostmodel.so"
+    lib = {"Windows": "catboostmodel.dll", "Darwin": "libcatboostmodel.dylib"}.get(platform.system(), "libcatboostmodel.so")
     here = Path(__file__).resolve()
     dirs = [Path(os.environ["TSFSTUDIO_CATBOOST_DIR"])] if os.environ.get("TSFSTUDIO_CATBOOST_DIR") else []
     dirs += [here.parents[1] / "native" / "catboost", here.parents[3] / "third_party" / "catboost"]
@@ -280,7 +280,7 @@ def lightgbm_lib_path() -> Path | None:
     """LightGBM's C library, or None. Looked up in TSFSTUDIO_LIGHTGBM_LIB, the package's native/lightgbm folder (release
     build) and the installed lightgbm Python package (found without importing it)."""
     import importlib.util
-    name = "lib_lightgbm.dll" if platform.system() == "Windows" else "lib_lightgbm.so"
+    name = {"Windows": "lib_lightgbm.dll", "Darwin": "lib_lightgbm.dylib"}.get(platform.system(), "lib_lightgbm.so")
     cands = [Path(os.environ["TSFSTUDIO_LIGHTGBM_LIB"])] if os.environ.get("TSFSTUDIO_LIGHTGBM_LIB") else []
     cands.append(Path(__file__).resolve().parents[1] / "native" / "lightgbm" / name)
     try:

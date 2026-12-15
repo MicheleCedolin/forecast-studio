@@ -5,7 +5,7 @@ ctypes. The wheel therefore belongs to one platform but to no particular Python 
 py3-none-<platform>.
 
 If the library is not there when the package is built (an installation from the source distribution), it is built
-from cpp/ with CMake and a C++17 compiler (GCC; MinGW-w64 GCC on Windows), with the flags of cpp/CMakeLists.txt
+from cpp/ with CMake and a C++17 compiler (GCC; MinGW-w64 GCC on Windows; Apple Clang on macOS), with the flags of cpp/CMakeLists.txt
 unchanged. Set TSFSTUDIO_SKIP_NATIVE_BUILD=1 to skip that step; the package then installs without the library and
 reports the methods as not available until TSFSTUDIO_CPP_LIB points to one.
 """
@@ -39,6 +39,8 @@ def build_native() -> None:
         cfg = ["cmake", "-S", str(ROOT / "cpp"), "-B", tmp, "-DCMAKE_BUILD_TYPE=Release"]
         if platform.system() == "Windows":
             cfg += ["-G", "MinGW Makefiles"]
+        if platform.system() == "Darwin" and os.environ.get("TSF_OSX_ARCHITECTURES"):
+            cfg += ["-DCMAKE_OSX_ARCHITECTURES=" + os.environ["TSF_OSX_ARCHITECTURES"]]      # e.g. "arm64;x86_64"
         subprocess.check_call(cfg)
         subprocess.check_call(["cmake", "--build", tmp, "--config", "Release", "-j", os.environ.get("TSF_BUILD_JOBS", "4")])
         found = sorted(Path(tmp).rglob(LIB_NAME))
