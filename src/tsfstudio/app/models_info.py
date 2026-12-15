@@ -824,7 +824,7 @@ METRICS_INFO = {
                "text": "A form of SMAPE corrected (epsilon = 0.1) so that its denominator does not blow up for small values.",
                "caution": "Reduces SMAPE's zero problem but does not remove it."},
     "MASE": {"name": "MASE", "unit": "scale-free",
-             "text": "Mean absolute error / mean absolute error of the seasonal naive on the training part (lag = seasonal period). Below 1 means better than seasonal naive.",
+             "text": "Mean absolute error / mean absolute error of the seasonal naive on the training part (lag = seasonal period). Below 1: on average the forecast errs less than a one-step seasonal-naive forecast did on the training data.",
              "caution": "If the whole training part is zero the denominator is 0 (the series is excluded). With intermittent demand it can reward zero forecasts."},
     "MAE": {"name": "MAE", "unit": "data unit", "text": "Mean absolute error.",
             "caution": "With intermittent demand it rewards the median (often 0) forecast; it can be meaningless for inventory."},
@@ -867,9 +867,15 @@ def model_param_keys(model_id: str, engine: str | None = None) -> list[str]:
 CPP = "cpp"
 _CPP_R = "Native C++ port of the R code; forecasts equal R's to rounding (cpp/README.md)."
 _CPP_SF = "Native C++ port of statsforecast 2.1.1's model; forecasts equal statsforecast's to rounding (cpp/README.md)."
+_CPP_PY_SES = ("Native C++ port of the Python engine's SES (least squares with a closed-form initial level; alpha by a grid and "
+               "Brent's method); forecasts equal the Python engine's to about 3e-8 (cpp/README.md, row 1). R's ses() fits the same "
+               "model with its own optimiser and starting values, so its forecasts can differ noticeably on some series.")
+_CPP_PY_THETA = ("Native C++: the steps of R's thetaf() (seasonality test, multiplicative decomposition, half the drift) with the "
+                 "Python engine's SES fit; forecasts equal the Python engine's to about 3e-8 (cpp/README.md, row 1). Because the SES "
+                 "fit differs from R's, the forecasts can differ noticeably from R's thetaf() on some series.")
 CPP_NOTES = {
     "naive": "Native C++; closed form.", "snaive": _CPP_R, "drift": "Native C++; closed form, the same rule as R rwf(drift = TRUE).",
-    "ses": _CPP_R, "theta": _CPP_R, "naive2": _CPP_R, "comb_shd": _CPP_R,
+    "ses": _CPP_PY_SES, "theta": _CPP_PY_THETA, "naive2": _CPP_R, "comb_shd": _CPP_R,
     "ets": "Native C++ port of R forecast::ets (incl. its small-sample branch and class-3 mean forecasts); equals R to rounding.",
     "holt_winters": _CPP_R + " error_type M runs R ets(model = \"MAM\").", "holt_ets": _CPP_R + " error_type M runs R ets(model = \"MAN\").",
     "arima": "Native C++ port of R auto.arima with the study's call chain; equals R to rounding.",

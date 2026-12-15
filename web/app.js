@@ -153,7 +153,8 @@
     const len = st.len_min === st.len_max ? st.len_min + " observations each" : st.len_min + "–" + st.len_max + " observations";
     $("dataInfo").textContent = (info ? info.title + ": " : "") + st.n_series + " " + (st.frequency || "") + " series, " + len + ", " +
       pendingLoad.mb.toFixed(2) + " MB" + (st.missing_share > 0 ? ", " + (100 * st.missing_share).toFixed(1) + "% missing" : "") +
-      (data.integer ? "; forecasts are rounded to whole numbers" : "");
+      (data.integer ? "; whole-number data, so forecasts are rounded (see “Round forecasts to whole numbers” below)" : "");
+    $("roundInt").checked = data.integer;
     const h = info && info.horizon ? info.horizon : st.horizon;
     $("horizon").value = h || "";
     if (!h) $("dataInfo").textContent += ". The file names no horizon: enter one below.";
@@ -547,7 +548,9 @@
         "there is nothing to compare with yet. With " + PI_MIN_SERIES + " series or more you also get 80% and 95% prediction intervals " +
         "(the run then takes about twice as long)."
       : "The last values of each series are held back, the method forecasts them from the rest, and the forecast is compared " +
-        "with what really happened. Use this to see how well a method works on your data.";
+        "with what really happened. Use this to see how well a method works on your data. The result also compares the method " +
+        "with seasonal naive, the simplest seasonal benchmark. With " + PI_MIN_SERIES + " series or more you also get 80% and 95% " +
+        "prediction intervals and how often they held the real values (coverage); the run then takes about twice as long.";
     $("run").textContent = future ? "Forecast" : "Start run";
   }
   $("modeTest").addEventListener("click", () => setPurpose("test"));
@@ -594,7 +597,7 @@
       return;
     }
     const config = ["method=" + chosen.spec, "missing_policy=" + $("missing").value, "threads=1", "eol=lf",
-                    "dataset_id=" + data.id, "integer_conversion=" + (data.integer ? 1 : 0)];
+                    "dataset_id=" + data.id, "integer_conversion=" + ($("roundInt").checked ? 1 : 0)];
     if (learn) config.push("metrics=" + (future ? "MAE" : learn.metrics.map((x) => x.id).join(",")));
     if (h >= 1) config.push("horizon=" + h);
     const sl = seriesLimit();
@@ -606,15 +609,18 @@
       if (pilot) auto = { all: sl.n, fallback: AUTO_FALLBACK, maxSeconds: AUTO_SECONDS };
       else { limit = Math.min(limit, AUTO_FALLBACK); config.push("max_series=" + limit); }
     }
-    const intervals = future && Math.min(limit, auto ? AUTO_FALLBACK : limit) >= PI_MIN_SERIES;
+    const intervals = Math.min(limit, auto ? AUTO_FALLBACK : limit) >= PI_MIN_SERIES;
+    // test mode: seasonal naive runs on the same series afterwards, as the benchmark of the relative MASE
+    const benchmark = !future && !!learn && $("method").value !== "snaive";
     if (intervals) config.push("intervals=80,95");
     running = true;
     refresh();
-    pendingRun = { limit, started: performance.now(), estimate: null, timer: null, future, intervals, method: $("method").value };
+    pendingRun = { limit, started: performance.now(), estimate: null, timer: null, future, intervals, method: $("method").value,
+                   rounded: $("roundInt").checked, autoLimited: null };
     $("progress").hidden = false;
     setProgress(0);
     status(pilot ? "Timing " + pilot + " series to estimate the run…" : (future ? "Forecasting " : "Running ") + limit + " series…");
-    worker.postMessage({ type: "run", config, pilot, future: future ? h : 0, auto });
+    worker.postMessage({ type: "run", config, pilot, future: future ? h : 0, auto, benchmark });
     track(future ? "fs-run-future" : "fs-run-test");
   });
 
@@ -622,6 +628,8 @@
     const r = pendingRun;
     if (msg.limit) r.limit = msg.limit;
     r.estimate = (msg.seconds / msg.series) * r.limit;
+    if (msg.limit && data && msg.limit < data.stats.n_series)
+      r.autoLimited = { ran: msg.limit, all: data.stats.n_series, allSeconds: (msg.seconds / msg.series) * data.stats.n_series };
     r.fullStarted = performance.now();
     const all = data && r.limit === data.stats.n_series;
     const tick = () => {
@@ -681,6 +689,59 @@
     const anyDate = !!dated && origIndex.length > 0 && dateAt(0, cut(0)) !== null;
     return { cut, dateAt, anyDate };
   }
+
+  // Notes that both result views add above the results: an automatic series limit, and rounded forecasts that are 0 in
+  // every period (a rate below 0.5 per period rounds to 0, which hides the demand of intermittent series).
+  function resultNotes(w, msg, fcLines) {
+    const a = msg.autoLimited;
+    if (a) w.appendChild(el("p", { class: "note", text: "Only the first " + F.int(a.ran) + " of " + F.int(a.all) + " series ran, to keep the run " +
+      "under about " + AUTO_SECONDS + " seconds on this device (all " + F.int(a.all) + " would take " + seconds(a.allSeconds) +
+      "). To include more, type a number under “Series to run” and start again." }));
+    if (!msg.rounded) return;
+    const rows = fcLines.slice(1).map((l) => parseCsv(l)[0]).filter((r) => r.length > 1);
+    const zero = rows.filter((r) => r.slice(1).every((v) => num(v) === 0)).length;
+    if (zero > 0 && zero >= 0.2 * rows.length)
+      w.appendChild(el("p", { class: "warning", text: F.int(zero) + " of " + plural(rows.length, "series", "series") + " (" +
+        Math.round((100 * zero) / rows.length) + "%) have a forecast of 0 in every period. The forecasts were rounded to whole numbers, and " +
+        "a demand rate below 0.5 per period rounds to 0. To see the rate itself, switch off “Round forecasts to whole numbers” and run again." }));
+  }
+
+  // The relative MASE: mean MASE of the method over mean MASE of seasonal naive, over the series both have a value for.
+  function benchmarkLine(errors, benchText, method) {
+    const p = $("benchLine");
+    p.hidden = true;
+    if (!benchText) return;
+    const b = parseCsv(benchText), col = errors[0].indexOf("MASE"), bcol = b[0].indexOf("MASE");
+    if (col < 1 || bcol < 1) return;
+    const base = new Map(b.slice(1).filter((r) => r[0]).map((r) => [r[0], num(r[bcol])]));
+    let sm = 0, sb = 0, n = 0;
+    for (const r of errors.slice(1)) {
+      const m = num(r[col]), s = base.get(r[0]);
+      if (Number.isFinite(m) && Number.isFinite(s)) { sm += m; sb += s; n++; }
+    }
+    if (!n || !(sb > 0)) return;
+    const rel = sm / sb, pct = Math.round(Math.abs(1 - rel) * 100), name = methodName(method);
+    p.textContent = "Against seasonal naive on the same " + plural(n, "series", "series") + ": relative MASE " + rel.toFixed(2) +
+      " (mean MASE " + F.sig(sm / n) + " against " + F.sig(sb / n) + "). " +
+      (pct === 0 ? name + " is about as accurate as the benchmark." : rel < 1 ? name + "'s scaled errors are " + pct + "% smaller than the benchmark's."
+        : name + "'s scaled errors are " + pct + "% larger than the benchmark's, so the simple benchmark is the better choice for these series.") +
+      " Below 1 means better than seasonal naive.";
+    p.hidden = false;
+  }
+
+  // The summary table shows the main measures first; the button shows the rest.
+  const SUMMARY_MAIN = ["MASE", "WAPE", "SMAPE", "PBias", "Coverage80", "Coverage95"];
+  let summaryAll = false;
+  function summaryRows() {
+    const rows = [...$("summary").querySelectorAll("tr[data-metric]")];
+    const extra = rows.filter((tr) => !SUMMARY_MAIN.includes(tr.dataset.metric));
+    for (const tr of extra) tr.hidden = !summaryAll;
+    const b = $("summaryAll");
+    b.hidden = extra.length === 0 || extra.length === rows.length;
+    b.textContent = summaryAll ? "Show the main measures only" : "Show all " + rows.length + " measures";
+    b.setAttribute("aria-expanded", String(summaryAll));
+  }
+  $("summaryAll").addEventListener("click", () => { summaryAll = !summaryAll; summaryRows(); });
 
   // A forecast of the future: the run's forecasts (and bounds) without anything that compares them with stand-in values.
   function showFuture(msg) {
@@ -755,6 +816,7 @@
         (bounds ? " with prediction intervals" : "") + ", or without values): " +
         manifest.split.excluded.slice(0, 5).map((e) => e.name).join(", ") + (manifest.split.excluded.length > 5 ? ", …" : "") + "." }));
     for (const text of manifest.warnings) if (/fallback/i.test(text)) w.appendChild(el("p", { class: "warning", text }));
+    resultNotes(w, msg, fc);
     if (widened) w.appendChild(el("p", { class: "note", text: "On the last " + H + " observations the method erred mostly to one side, so " +
       widened + " interval bounds fell on the wrong side of the forecast; those were moved to the forecast (the bands there are one-sided)." }));
     if (!bounds) w.appendChild(el("p", { class: "note", text: msg.intervalsAsked
@@ -808,15 +870,19 @@
     const w = $("warnings");
     w.textContent = "";
     for (const text of manifest.warnings) w.appendChild(el("p", { class: "warning", text }));
+    resultNotes(w, msg, fc);
+    benchmarkLine(errors, msg.benchmark, runMethod(manifest));
 
     const table = $("summary");
     table.textContent = "";
     table.appendChild(el("tr", {}, ...["Measure", "Mean", "Median", "Unit", "Valid series", "Excluded"].map((t, i) => el("th", { text: t, class: i === 3 ? "unit" : "" }))));
     parseCsv(files["summary.csv"]).slice(1).forEach((c) => {
       if (!c[0]) return;
-      table.appendChild(el("tr", {}, el("td", { text: mName(c[0]) }), el("td", { text: fmtM(c[0], num(c[1])) }), el("td", { text: fmtM(c[0], num(c[2])) }),
+      table.appendChild(el("tr", { "data-metric": c[0] }, el("td", { text: mName(c[0]) }), el("td", { text: fmtM(c[0], num(c[1])) }), el("td", { text: fmtM(c[0], num(c[2])) }),
                            el("td", { class: "unit", text: F.metricUnit(c[0]) }), el("td", { text: F.int(num(c[3])) }), el("td", { text: F.int(num(c[4])) })));
     });
+
+    summaryRows();
 
     const mSel = $("metricSel"), keep = mSel.value && errors[0][parseInt(mSel.value, 10)];
     mSel.textContent = "";
@@ -1705,6 +1771,8 @@
       status("Finished in " + F.duration(msg.seconds) + ".");
       msg.estimate = r ? r.estimate : null;
       msg.intervalsAsked = !!(r && r.intervals);
+      msg.autoLimited = r ? r.autoLimited : null;
+      msg.rounded = !!(r && r.rounded);
       showResults(msg);
       $("resultsTitle").focus();        // the results are announced by moving there (UI review M9)
     } else if (msg.type === "series") {

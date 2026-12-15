@@ -1386,7 +1386,7 @@
    "id": "MASE",
    "name": "MASE",
    "unit": "scale-free",
-   "text": "Mean absolute error / mean absolute error of the seasonal naive on the training part (lag = seasonal period). Below 1 means better than seasonal naive.",
+   "text": "Mean absolute error / mean absolute error of the seasonal naive on the training part (lag = seasonal period). Below 1: on average the forecast errs less than a one-step seasonal-naive forecast did on the training data.",
    "caution": "If the whole training part is zero the denominator is 0 (the series is excluded). With intermittent demand it can reward zero forecasts.",
    "default": true
   },

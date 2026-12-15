@@ -3,7 +3,7 @@
   "frequency": "daily",
   "horizon": 56,
   "lag": 9,
-  "source": "Kullanıcının R çıktıları (NN5 yarışma verisi)",
+  "source": "R output supplied by the author (NN5 competition data)",
   "methods": [
     "ses",
     "ets",
