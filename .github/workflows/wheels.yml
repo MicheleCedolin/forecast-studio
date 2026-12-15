@@ -100,7 +100,7 @@ jobs:
 
   macos:
     # One wheel for Apple silicon and Intel: a universal library, built with Apple Clang for macOS 11 or later.
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 45
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
