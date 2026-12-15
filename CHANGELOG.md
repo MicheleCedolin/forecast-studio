@@ -31,7 +31,8 @@ Contains tsfcore 0.4.0.
   silicon and Intel processors (one universal library, built with Apple Clang without fused multiply-add). The
   optional LightGBM and CatBoost libraries are looked up under their macOS names.
 
-On Windows and Linux the library is built as in 0.2.1 and gives the same forecasts.
+On Windows and Linux the library is built as in 0.2.1 and gives the same forecasts. On macOS the forecasts are not
+identical to those builds for every method; the release notes give what the test suite shows.
 
 ## 0.2.1 (2026-12-14)
 
