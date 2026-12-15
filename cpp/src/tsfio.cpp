@@ -2,6 +2,7 @@
 #include "tsfio.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -17,6 +18,9 @@
 #endif
 #include <windows.h>
 #endif
+#if defined(__APPLE__)
+#include <xlocale.h>
+#endif
 
 namespace tsf {
 namespace io {
@@ -24,6 +28,49 @@ namespace io {
 namespace {
 
 const double NaN = std::numeric_limits<double>::quiet_NaN();
+
+// ---------------------------------------------------------------------------------------------- numbers <-> text
+// std::from_chars / std::to_chars for double. Apple's C++ library offers them only from recent versions of macOS
+// (to_chars from 13.3, from_chars later still), so on macOS the same results are obtained with the C library in the
+// "C" locale: strtod_l is correctly rounded, and the shortest digits that read back as the same double are found by
+// trying 1 to 17 significant digits. Everywhere else the standard functions are called as before.
+struct NumRead { const char* ptr; std::errc ec; };
+#if defined(__APPLE__)
+locale_t c_locale() { static locale_t loc = newlocale(LC_ALL_MASK, "C", nullptr); return loc; }
+
+NumRead num_from_chars(const char* b, const char* e, double& v) {
+    for (const char* q = b; q < e; ++q)
+        if (*q == 'x' || *q == 'X') return {b, std::errc::invalid_argument};          // no hexadecimal floats
+    if (b == e || *b == '+' || *b == ' ' || *b == '\t') return {b, std::errc::invalid_argument};
+    const std::string z(b, e);
+    char* end = nullptr;
+    errno = 0;
+    const double x = strtod_l(z.c_str(), &end, c_locale());
+    if (end == z.c_str()) return {b, std::errc::invalid_argument};
+    const char* ptr = b + (end - z.c_str());
+    if (errno == ERANGE) return {ptr, std::errc::result_out_of_range};
+    v = x;
+    return {ptr, std::errc()};
+}
+
+char* num_to_chars_scientific(char* buf, char* buf_end, double v) {
+    int n = 0;
+    for (int prec = 0; prec <= 16; ++prec) {                                            // 1 to 17 significant digits
+        n = snprintf_l(buf, static_cast<size_t>(buf_end - buf), c_locale(), "%.*e", prec, v);
+        if (strtod_l(buf, nullptr, c_locale()) == v) break;
+    }
+    return buf + n;
+}
+#else
+NumRead num_from_chars(const char* b, const char* e, double& v) {
+    const auto r = std::from_chars(b, e, v);
+    return {r.ptr, r.ec};
+}
+
+char* num_to_chars_scientific(char* buf, char* buf_end, double v) {
+    return std::to_chars(buf, buf_end, v, std::chars_format::scientific).ptr;
+}
+#endif
 
 // ---------------------------------------------------------------------------------------------- text helpers
 struct NeedUtf8 {};  // a byte that cp1252 does not define: read the file again as UTF-8 (reader.read_tsf does the same)
@@ -168,7 +215,7 @@ bool parse_value_slow(const char* b, const char* e, double& out) {
     if (rest == "inf" || rest == "infinity") { out = neg ? -HUGE_VAL : HUGE_VAL; return true; }
     if (!((*p >= '0' && *p <= '9') || *p == '.')) return false;  // no second sign, no nan(...) payloads
     double v = 0.0;
-    const auto r = std::from_chars(p, e, v);
+    const auto r = num_from_chars(p, e, v);
     if (r.ptr != e) return false;
     if (r.ec == std::errc::result_out_of_range) v = std::strtod(std::string(p, e).c_str(), nullptr);  // overflow -> inf, underflow -> 0
     else if (r.ec != std::errc()) return false;
@@ -322,7 +369,7 @@ Dataset read_impl(const SourceFactory& factory, int64_t max_series, bool header_
                 v = NaN;
             } else {
                 const bool plain = p < q && ((*p >= '0' && *p <= '9') || *p == '-' || *p == '.');
-                const auto r = plain ? std::from_chars(p, q, v) : std::from_chars_result{p, std::errc::invalid_argument};
+                const auto r = plain ? num_from_chars(p, q, v) : NumRead{p, std::errc::invalid_argument};
                 if ((r.ec != std::errc() || r.ptr != q) && !parse_value_slow(p, q, v))
                     throw FormatError(at_line(lineno) + "non-numeric series value ('" + std::string(p, q) + "')");
             }
@@ -552,14 +599,14 @@ std::string py_repr(double v) {
     if (v != v) return "nan";
     if (std::isinf(v)) return v < 0 ? "-inf" : "inf";
     char buf[48];
-    const auto r = std::to_chars(buf, buf + sizeof buf, v, std::chars_format::scientific);  // shortest round-trip digits
+    const char* const r_ptr = num_to_chars_scientific(buf, buf + sizeof buf, v);  // shortest round-trip digits
     const char* p = buf;
     std::string out;
     if (*p == '-') { out.push_back('-'); ++p; }
     std::string digits;
-    for (; p < r.ptr && *p != 'e'; ++p)
+    for (; p < r_ptr && *p != 'e'; ++p)
         if (*p != '.') digits.push_back(*p);
-    const int x = std::atoi(std::string(p + 1, static_cast<const char*>(r.ptr)).c_str());  // decimal exponent of the first digit
+    const int x = std::atoi(std::string(p + 1, static_cast<const char*>(r_ptr)).c_str());  // decimal exponent of the first digit
     const int nd = static_cast<int>(digits.size());
     if (x < -4 || x >= 16) {
         out.push_back(digits[0]);
