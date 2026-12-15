@@ -168,7 +168,17 @@ onmessage = async (event) => {
         }
         const started = performance.now();
         const files = runOnce(config, path);
-        postMessage({ type: "done", files, seconds: (performance.now() - started) / 1000, future: m.future || 0, info: seriesInfo() });
+        const secs = (performance.now() - started) / 1000;
+        // the benchmark of a test run: seasonal naive on the same series and split, MASE only (fast); the page computes
+        // the relative MASE from both runs' errors_per_series.csv. A failure here never spoils the main result.
+        let benchmark = null;
+        if (m.benchmark) {
+          try {
+            const keep = config.filter((l) => !/^(method|metrics|intervals)=/.test(l));
+            benchmark = runOnce(keep.concat("method=snaive", "metrics=MASE"), path)["errors_per_series.csv"] || null;
+          } catch (e) { benchmark = null; }
+        }
+        postMessage({ type: "done", files, seconds: secs, future: m.future || 0, info: seriesInfo(), benchmark });
       } finally {
         if (path) { try { core.FS.unlink(path); } catch (e) { /* gone */ } }
       }

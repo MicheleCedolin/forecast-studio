@@ -30,6 +30,24 @@ with the Python and R engines is in the `python-edition` branch.
   screen in its own window and works without an internet connection (the engine, the page and the Learn texts are kept
   on the device; an example dataset once it has been used). A new release is downloaded in the background and offered
   with a "Reload" notice. Forecasts are unchanged.
+- A test run now also runs seasonal naive on the same series and reports the relative MASE (the method's mean MASE over
+  seasonal naive's), so that a result reads against a simple benchmark.
+- A test run with 10 series or more now also computes 80% and 95% prediction intervals and reports their coverage, MSIS and
+  weighted quantile loss; a forecast of the future already had the intervals. The run takes about twice as long.
+- "Round forecasts to whole numbers" is now a visible switch under Model and settings. It starts on for the example
+  datasets whose values are counts (as before) and off for other files. When at least a fifth of the rounded forecasts are
+  0 in every period, the results say so, since a demand rate below 0.5 per period rounds to 0.
+- When the series limit was set automatically (blank "Series to run"), the results say how many series ran out of how
+  many and how long all of them would take.
+
+### Changed
+- The page says what it is for under its title.
+- The summary of a test run shows the main measures (MASE, WAPE, SMAPE, percent bias and, with intervals, coverage); a
+  button shows all of them.
+- The MASE text in Learn (both editions) says what "below 1" compares with: the one-step seasonal-naive error on the
+  training data.
+- The engine notes of SES and Theta (desktop edition) now say that the C++ engine reproduces the Python engine's fit, not
+  R's ses() and thetaf(); R's forecasts can differ noticeably on some series. Forecasts are unchanged.
 
 ## 0.3.0 (2026-12-08)
 

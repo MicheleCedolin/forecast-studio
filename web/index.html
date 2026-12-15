@@ -220,7 +220,8 @@
 <main>
   <header class="masthead">
     <h1 class="fam-name"><svg class="fam-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18 L6.5 13 L9.5 15 L13 9"/><path class="f" d="M15.5 10.2 L18 12 L21 6.5" stroke-dasharray="2 2.2"/><circle cx="3" cy="18" r="1.2" fill="currentColor"/><rect class="d" x="12" y="8" width="3.4" height="3.4"/></svg>Forecast Studio in the browser</h1>
-    <p class="sub">The forecasting engine runs on this device; your data is not sent anywhere.</p>
+    <p class="sub">Forecast many time series at once, compare how accurate the methods are, and see the uncertainty.
+      The forecasting engine runs on this device; your data is not sent anywhere.</p>
     <p class="desk">For global models (pooled regression and LightGBM), Excel results, past runs and the
       comparison of several methods, use the <a href="desktop.html">desktop version for Windows</a>
       (<a href="https://github.com/MicheleCedolin/forecast-studio/releases/latest" target="_blank" rel="noopener">download</a>).</p>
@@ -322,6 +323,9 @@
           <select id="missing"><option value="error">Stop and tell me</option><option value="locf">Carry last value forward</option>
             <option value="interpolate">Linear interpolation</option><option value="zero">Fill with zero</option></select></div>
       </div>
+      <label class="chk"><input id="roundInt" type="checkbox" aria-describedby="roundHelp"> Round forecasts to whole numbers</label>
+      <p id="roundHelp" class="note" style="margin-top:0">For counts such as units sold. Rounding can turn a low demand rate
+        (below 0.5 per period) into a forecast of 0 in every period; leave it off to keep the average rate.</p>
       <p id="seriesHelp" class="note">Series to run: blank runs every series when the first five series say the run takes under
         45 seconds, otherwise the first 50; type a number to choose.</p>
       <p id="methodInfo" class="note"></p>
@@ -345,7 +349,9 @@
 
       <div id="summaryBlock">
         <h3>Summary of the measures</h3>
+        <p id="benchLine" class="note" hidden></p>
         <div class="scroll"><table id="summary"></table></div>
+        <p><button id="summaryAll" class="chip" type="button" aria-controls="summary" aria-expanded="false" hidden></button></p>
       </div>
 
       <h3 id="fcTitle">Actual values and forecast</h3>
