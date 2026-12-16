@@ -1,0 +1,110 @@
+# Agreement of the C++ library with R, series by series, for the methods that are ports of R functions.
+#
+# For every dataset and method: the released package (tsfstudio 0.2.2 from PyPI) and the R function it was ported
+# from forecast the same training data, and the two sets of forecasts are compared (tools/r_agreement).
+# One job is a dataset and a group of methods, on the four cores of a hosted runner. A job has a time budget; where
+# R does not finish all series of a dataset within it, the series done are a random sample and are reported as one.
+#
+# Runs when started by hand, or on a push to the branch r-agreement. Results: the artifact "r-agreement-summary"
+# and the summary page of the run.
+name: R agreement
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [r-agreement]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: r-agreement-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    # Pinned as in tests.yml: the bit-for-bit checks of tsfcore hold with Ubuntu 24.04's tool chain.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        dataset: [m1_yearly, m1_quarterly, m1_monthly, m3_yearly, m3_quarterly, m3_monthly, m3_other, tourism_yearly,
+                  tourism_quarterly, tourism_monthly, fred_md, nn5_weekly, hospital, m4_weekly, cif_2016]
+        group:
+          - { name: simple, methods: "naive drift historic_average naive2 comb_shd holt_ets holt_winters tslm struct_ts stl_ets stl_arima" }
+          - { name: bats, methods: "bats" }
+          - { name: nnetar, methods: "nnetar" }
+          - { name: temporal, methods: "thief mapa" }
+          - { name: comb_eat, methods: "comb_eat" }
+          - { name: comb_eat_median, methods: "comb_eat_median" }
+    name: ${{ matrix.dataset }} / ${{ matrix.group.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the released package
+        run: |
+          python -m pip install --upgrade pip
+          pip install "tsfstudio==0.2.2" pandas numpy
+          python -m tsfstudio engines
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: |
+            any::forecast
+            any::thief
+            any::MAPA
+      - name: Data
+        run: python tools/r_agreement/agree.py prepare --dataset "${{ matrix.dataset }}" --work work
+      - name: C++ and R
+        run: |
+          set -u
+          methods="${{ matrix.group.methods }}"
+          n=$(echo $methods | wc -w)
+          budget=$(( 290 / n ))                 # minutes of R per method; the job itself may run 355
+          for m in $methods; do
+            python tools/r_agreement/agree.py cpp --dataset "${{ matrix.dataset }}" --method "$m" --work work --workers 4
+            Rscript --vanilla tools/r_agreement/ref_forecast.R "work/prepared/${{ matrix.dataset }}" "$m" \
+              "work/r/${{ matrix.dataset }}/$m" "$budget" 4 || echo "R stopped for $m"
+            python tools/r_agreement/agree.py compare --dataset "${{ matrix.dataset }}" --method "$m" --work work
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result-${{ matrix.dataset }}-${{ matrix.group.name }}
+          path: |
+            work/result
+            work/r/**/worker.txt
+            work/r/**/fallbacks.csv
+          retention-days: 90
+
+  summary:
+    needs: compare
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: result-*
+          path: results
+      - name: Summarise
+        run: |
+          python tools/r_agreement/agree.py summarise --results results --out summary
+          cat summary/r_agreement_by_method.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r-agreement-summary
+          path: summary
+          retention-days: 90
