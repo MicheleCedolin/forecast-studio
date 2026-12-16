@@ -5,14 +5,12 @@
 # For every dataset and method: the released package (tsfstudio 0.2.2 from PyPI) and the library function forecast
 # the same training data, and the two sets of forecasts are compared (tools/r_agreement). All series are compared.
 #
-# Runs when started by hand, or on a push to the branch r-agreement. Results: the artifact
+# Runs when started by hand (the first run was started by a push). Results: the artifact
 # "r-agreement-extra-summary" and the summary page of the run.
 name: R agreement (extra)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [r-agreement]
 
 permissions:
   contents: read

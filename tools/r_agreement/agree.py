@@ -167,7 +167,7 @@ def summarise_cmd(a) -> None:
         dm = g.groupby("dataset")[["mase_cpp", "mase_r"]].mean()
         rows.append({"method": m, "datasets": g["dataset"].nunique(),
                      "datasets_complete": int((u["complete"] == "yes").sum()) if "complete" in u else "",
-                     "series_in_datasets": int(u["n_series"].sum()), "series_compared": len(g),
+                     "series_in_datasets": int(pd.to_numeric(u["n_series"]).sum()), "series_compared": len(g),
                      "identical": int((d < IDENTICAL_PCT).sum()), "within_0.1pct": int((d < 0.1).sum()),
                      "within_1pct": int((d < 1).sum()), "median_disc_pct": float(np.median(d)),
                      "p95_disc_pct": float(np.quantile(d, 0.95)), "max_disc_pct": float(d.max()),

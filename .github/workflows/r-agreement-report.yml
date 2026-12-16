@@ -1,0 +1,61 @@
+# Collects the results of the two agreement runs (r-agreement.yml and r-agreement-extra.yml) into one table and
+# writes it as notices of the run, which can be read without the artifacts.
+#
+# The run numbers below are those of the runs of 16 December 2026. Runs on a push to the branch r-agreement.
+name: R agreement (report)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [r-agreement]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: r, run: "49847458424", pattern: "result-*", reference: R }
+          - { name: extra, run: "49883844038", pattern: "extra-*", reference: reference }
+    name: report / ${{ matrix.part.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ matrix.part.pattern }}
+          path: results
+          run-id: ${{ matrix.part.run }}
+          github-token: ${{ github.token }}
+      - name: Table
+        run: |
+          python tools/r_agreement/agree.py summarise --results results --out summary --reference "${{ matrix.part.reference }}"
+          cat summary/r_agreement_by_method.md >> "$GITHUB_STEP_SUMMARY"
+          python - <<'EOF'
+          import pandas as pd
+          enc = lambda s: s.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+          s = pd.read_csv("summary/r_agreement_by_method.csv")
+          cols = ["method", "datasets", "datasets_complete", "series_in_datasets", "series_compared", "identical",
+                  "within_0.1pct", "within_1pct", "max_disc_pct", "mase_identical_1e-8", "mase_within_1pct",
+                  "mean_mase_cpp", "mean_mase_r", "max_rel_diff_dataset_mean", "only_one_side_without_forecast"]
+          for i in range(0, len(s), 8):
+              print("::notice title=by method " + str(i // 8 + 1) + "::" + enc(s[cols].iloc[i:i + 8].to_csv(index=False, float_format="%.6g")))
+          u = pd.read_csv("summary/r_agreement_units.csv")
+          keep = [c for c in ["dataset", "method", "status", "n_series", "n_done", "n_compared", "n_identical", "complete"] if c in u]
+          odd = u[(u["status"] != "compared") | (u.get("complete", "yes") != "yes")][keep]
+          print("::notice title=units not compared or not complete (" + str(len(odd)) + " of " + str(len(u)) + ")::" + enc(odd.to_csv(index=False)))
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: report-${{ matrix.part.name }}
+          path: summary
+          retention-days: 90

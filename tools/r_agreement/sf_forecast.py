@@ -55,6 +55,8 @@ def main() -> None:
             if not per:
                 raise ValueError("no seasonal period with at least two cycles of data")
             return SM.MSTL(season_length=per if len(per) > 1 else per[0])
+        if method == "ets":          # not a reference: the other implementation of ETS, for the accuracy comparison
+            return SM.AutoETS(season_length=m if (1 < m <= 24 and n >= 2 * m) else 1, model="ZZZ")
         raise SystemExit(f"method '{method}' has no StatsForecast reference in this script")
 
     rows, bad, pos = [], [], 0
