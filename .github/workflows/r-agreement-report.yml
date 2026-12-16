@@ -52,6 +52,28 @@ jobs:
           u = pd.read_csv("summary/r_agreement_units.csv")
           keep = [c for c in ["dataset", "method", "status", "n_series", "n_done", "n_compared", "n_identical", "complete"] if c in u]
           odd = u[(u["status"] != "compared") | (u.get("complete", "yes") != "yes")][keep]
+          import numpy as np
+          t = pd.read_csv("summary/r_agreement_per_series.csv.gz", dtype={"series_name": str})
+          wild = ~np.isfinite(t["mase_r"]) | (t["mase_r"] > 1e6) | ~np.isfinite(t["mase_cpp"]) | (t["mase_cpp"] > 1e6)
+          print("::notice title=series with a MASE above 1e6 on one side (" + str(int(wild.sum())) + ")::" + enc(t[wild].to_csv(index=False, float_format="%.6g")))
+          far = t[~wild & (t["disc_pct"] >= 20) & t["method"].isin(["naive2", "drift", "mapa", "holt_ets", "holt_winters", "bats", "thief", "nnetar"])]
+          print("::notice title=series 20 percent or more apart, selected methods (" + str(len(far)) + ", first 40)::" + enc(far.head(40).to_csv(index=False, float_format="%.6g")))
+          g = t[~wild]
+          rows = []
+          for m, x in g.groupby("method", sort=False):
+              dm = x.groupby("dataset")[["mase_cpp", "mase_r"]].mean()
+              rel = (dm["mase_cpp"] / dm["mase_r"] - 1)
+              same = x["mase_rel_diff"] < 1e-8
+              rows.append({"method": m, "series": len(x), "left_out": int((wild & (t["method"] == m)).sum()),
+                           "mean_mase_cpp": dm["mase_cpp"].mean(), "mean_mase_r": dm["mase_r"].mean(),
+                           "max_abs_rel_diff_dataset_mean": rel.abs().max(), "in_dataset": rel.abs().idxmax(),
+                           "datasets_cpp_lower": int((rel < -1e-10).sum()), "datasets_ref_lower": int((rel > 1e-10).sum()),
+                           "series_cpp_lower": int(((x["mase_cpp"] < x["mase_r"]) & ~same).sum()),
+                           "series_ref_lower": int(((x["mase_cpp"] > x["mase_r"]) & ~same).sum()),
+                           "median_disc_pct": x["disc_pct"].median(), "p95_disc_pct": x["disc_pct"].quantile(0.95)})
+          r = pd.DataFrame(rows)
+          for i in range(0, len(r), 8):
+              print("::notice title=accuracy by method without those series " + str(i // 8 + 1) + "::" + enc(r.iloc[i:i + 8].to_csv(index=False, float_format="%.6g")))
           print("::notice title=units not compared or not complete (" + str(len(odd)) + " of " + str(len(u)) + ")::" + enc(odd.to_csv(index=False)))
           EOF
       - uses: actions/upload-artifact@v4
