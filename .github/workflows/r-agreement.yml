@@ -5,14 +5,12 @@
 # One job is a dataset and a group of methods, on the four cores of a hosted runner. A job has a time budget; where
 # R does not finish all series of a dataset within it, the series done are a random sample and are reported as one.
 #
-# Runs when started by hand, or on a push to the branch r-agreement. Results: the artifact "r-agreement-summary"
+# Runs when started by hand (it takes about five hours; the first run was started by a push). Results: the artifact "r-agreement-summary"
 # and the summary page of the run.
 name: R agreement
 
 on:
   workflow_dispatch:
-  push:
-    branches: [r-agreement]
 
 permissions:
   contents: read

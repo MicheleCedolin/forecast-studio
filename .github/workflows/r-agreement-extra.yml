@@ -1,0 +1,111 @@
+# Agreement of the C++ library with its references, series by series, for the methods that r-agreement.yml does not
+# cover: the three that follow a StatsForecast model (window average, seasonal window average, MSTL) and the pooled
+# regression, which follows R's glm.
+#
+# For every dataset and method: the released package (tsfstudio 0.2.2 from PyPI) and the library function forecast
+# the same training data, and the two sets of forecasts are compared (tools/r_agreement). All series are compared.
+#
+# Runs when started by hand, or on a push to the branch r-agreement. Results: the artifact
+# "r-agreement-extra-summary" and the summary page of the run.
+name: R agreement (extra)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [r-agreement]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: r-agreement-extra-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    # Pinned as in tests.yml: the bit-for-bit checks of tsfcore hold with Ubuntu 24.04's tool chain.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        dataset: [m1_yearly, m1_quarterly, m1_monthly, m3_yearly, m3_quarterly, m3_monthly, m3_other, tourism_yearly,
+                  tourism_quarterly, tourism_monthly, fred_md, nn5_weekly, hospital, m4_weekly, cif_2016]
+        group: [statsforecast, pooled]
+    name: ${{ matrix.dataset }} / ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the released package
+        run: |
+          python -m pip install --upgrade pip
+          pip install "tsfstudio==0.2.2" pandas numpy
+          python -m tsfstudio engines
+      - name: Install StatsForecast
+        if: matrix.group == 'statsforecast'
+        run: pip install statsforecast
+      - uses: r-lib/actions/setup-r@v2
+        if: matrix.group == 'pooled'
+        with:
+          r-version: release
+      - name: Data
+        run: python tools/r_agreement/agree.py prepare --dataset "${{ matrix.dataset }}" --work work
+      - name: C++ and StatsForecast
+        if: matrix.group == 'statsforecast'
+        run: |
+          set -u
+          d="${{ matrix.dataset }}"
+          for m in window_average seasonal_window_average mstl; do
+            python tools/r_agreement/agree.py cpp --dataset "$d" --method "$m" --work work --workers 4
+            python tools/r_agreement/sf_forecast.py "work/prepared/$d" "$m" "work/r/$d/$m" || echo "StatsForecast stopped for $m"
+            python tools/r_agreement/agree.py compare --dataset "$d" --method "$m" --work work
+          done
+      - name: C++ and R glm
+        if: matrix.group == 'pooled'
+        run: |
+          set -u
+          d="${{ matrix.dataset }}"
+          m=pooled_regression
+          python tools/r_agreement/agree.py cpp --dataset "$d" --method "$m" --work work --workers 4
+          if lag=$(python tools/r_agreement/agree.py lag --dataset "$d" --method "$m" --work work); then
+            Rscript --vanilla tools/r_agreement/ref_pooled.R "work/prepared/$d" "work/r/$d/$m" "$lag" || echo "R stopped"
+          fi
+          python tools/r_agreement/agree.py compare --dataset "$d" --method "$m" --work work
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extra-${{ matrix.dataset }}-${{ matrix.group }}
+          path: |
+            work/result
+            work/r/**/worker.txt
+            work/r/**/fallbacks.csv
+            work/cpp/**/not_run.txt
+          retention-days: 90
+
+  summary:
+    needs: compare
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: extra-*
+          path: results
+      - name: Summarise
+        run: |
+          python tools/r_agreement/agree.py summarise --results results --out summary --reference reference
+          cat summary/r_agreement_by_method.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r-agreement-extra-summary
+          path: summary
+          retention-days: 90

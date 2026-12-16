@@ -30,6 +30,11 @@ import pandas as pd
 
 HERE = Path(__file__).resolve().parent
 IDENTICAL_PCT = 1e-6
+GLOBAL = ("pooled_regression",)
+# Number of lags of the global models: the value of the package's catalogue for each dataset (the Monash benchmark's).
+LAG = {"m1_yearly": 2, "m3_yearly": 2, "tourism_yearly": 2, "m3_other": 2, "m1_quarterly": 5, "m3_quarterly": 5,
+       "tourism_quarterly": 5, "m1_monthly": 15, "m3_monthly": 15, "tourism_monthly": 15, "fred_md": 15,
+       "hospital": 15, "cif_2016": 15, "nn5_weekly": 65, "m4_weekly": 65}
 
 
 def datasets() -> dict:
@@ -77,6 +82,8 @@ def cpp_cmd(a) -> None:
     cmd = [sys.executable, "-m", "tsfstudio", "run", "--file", str(Path(a.work) / "data" / ds["file"]),
            "--method", a.method, "--workers", str(a.workers), "--horizon", ds["horizon"],
            "--integer-conversion", "off", "--out", str(out), "--yes"]
+    if a.method in GLOBAL:                      # one model for all series
+        cmd += ["--task", "global", "--lag", str(LAG[a.dataset])]
     p = subprocess.run(cmd, capture_output=True, text=True)
     if p.returncode != 0:                       # e.g. a method that needs a seasonal period on yearly data
         out.mkdir(parents=True, exist_ok=True)
@@ -84,6 +91,14 @@ def cpp_cmd(a) -> None:
         print(f"{a.dataset} {a.method}: the C++ run did not finish: {(p.stderr or p.stdout).strip().splitlines()[-1][:200]}")
     else:
         print(f"{a.dataset} {a.method}: C++ run finished")
+
+
+def lag_cmd(a) -> None:
+    """Prints the lag the C++ run of a global method used (from its manifest), for the reference script."""
+    runs = [d for d in (Path(a.work) / "cpp" / a.dataset / a.method).glob("*") if (d / "manifest.json").is_file()]
+    if not runs:
+        raise SystemExit(f"{a.dataset} {a.method}: no C++ run")
+    print(int(json.loads((runs[0] / "manifest.json").read_text(encoding="utf-8"))["config"]["lag"]))
 
 
 def compare_cmd(a) -> None:
@@ -163,7 +178,8 @@ def summarise_cmd(a) -> None:
                                                            + u.get("only_r_no_forecast", pd.Series(dtype=float)).fillna(0).sum())})
     s = pd.DataFrame(rows)
     s.to_csv(out / "r_agreement_by_method.csv", index=False, float_format="%.10g")
-    L = ["| Method | Datasets (complete) | Series compared | Identical | Within 0.1% | Within 1% | Largest | Mean MASE C++ | Mean MASE R |",
+    L = ["| Method | Datasets (complete) | Series compared | Identical | Within 0.1% | Within 1% | Largest | Mean MASE C++ "
+         f"| Mean MASE {a.reference} |",
          "|:--|--:|--:|--:|--:|--:|--:|--:|--:|"]
     for x in rows:
         L.append(f"| {x['method']} | {x['datasets']} ({x['datasets_complete']}) | {x['series_compared']:,} of {x['series_in_datasets']:,} "
@@ -176,7 +192,7 @@ def summarise_cmd(a) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("prepare", "cpp", "compare"):
+    for name in ("prepare", "cpp", "compare", "lag"):
         p = sub.add_parser(name)
         p.add_argument("--dataset", required=True)
         p.add_argument("--work", default="work")
@@ -187,8 +203,9 @@ def main() -> None:
     p = sub.add_parser("summarise")
     p.add_argument("--results", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--reference", default="R", help="name of the reference in the table heading")
     a = ap.parse_args()
-    {"prepare": prepare_cmd, "cpp": cpp_cmd, "compare": compare_cmd, "summarise": summarise_cmd}[a.cmd](a)
+    {"prepare": prepare_cmd, "cpp": cpp_cmd, "compare": compare_cmd, "lag": lag_cmd, "summarise": summarise_cmd}[a.cmd](a)
 
 
 if __name__ == "__main__":
